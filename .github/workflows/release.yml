@@ -91,3 +91,25 @@ jobs:
             VERSION=${{ steps.version.outputs.version }}
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+      # GHCR packages start private; the dashboard/docs tell users to pull them
+      # anonymously, so publish the package after the first push. The owning
+      # account depends on how GitHub resolves the publisher, so try org then
+      # user; whichever answers is the owner.
+      - name: Make package public
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+          PACKAGE: ${{ matrix.image }}
+        run: |
+          for ep in "orgs/$OWNER" "users/$OWNER"; do
+            if curl -fsSL -X PATCH \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/$ep/packages/container/$PACKAGE/visibility" \
+              -d '{"visibility":"public"}'; then
+              echo "made $PACKAGE public via $ep"
+              exit 0
+            fi
+          done
+          echo "::warning::could not set package visibility for $PACKAGE; set it manually on the package page"
