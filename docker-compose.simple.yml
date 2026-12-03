@@ -26,7 +26,12 @@ services:
       - DATABASE_DSN=host=conman-db port=5432 user=conman password=${POSTGRES_PASSWORD:-conman} dbname=conman sslmode=disable
       - SECRET_KEY=${SECRET_KEY:?Set SECRET_KEY to a random secret, e.g. openssl rand -hex 32}
       - ADMIN_EMAIL=${ADMIN_EMAIL:-admin@example.com}
-      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
+      # No shell default here: `${ADMIN_PASSWORD:-}` expands to the empty string
+      # when only .env (not the shell) defines it, which would blank the password
+      # compose otherwise forwards. Compose substitutes from the environment file
+      # first, so `${ADMIN_PASSWORD}` picks it up from .env and still hard-fails
+      # the whole file with an unbound-variable error if it is set nowhere.
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD}
       - MASTER_API_KEY=${MASTER_API_KEY:?Set MASTER_API_KEY to a random secret, e.g. openssl rand -hex 32}
       - AGENT_TOKEN=${AGENT_TOKEN:?Set AGENT_TOKEN to a random secret, e.g. openssl rand -hex 32}
       - AGENT_SCRAPE_ALLOWLIST=${AGENT_SCRAPE_ALLOWLIST:-conman-local-agent}

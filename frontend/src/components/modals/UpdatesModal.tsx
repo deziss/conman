@@ -20,9 +20,26 @@ interface UpdatesModalProps {
 export const UpdatesModal: React.FC<UpdatesModalProps> = ({ isOpen, onClose }) => {
     const releases = [
         {
-            version: 'v1.4.0',
+            version: 'v1.5.0',
             date: 'December 2026',
             badge: 'Current Version',
+            features: [
+                {
+                    icon: ShieldCheckIcon,
+                    title: 'Reliable First-Boot',
+                    desc: 'ADMIN_PASSWORD is now genuinely read from the environment, so fresh installs bootstrap their administrator instead of restart-looping, and compose passes it through without blanking it.'
+                },
+                {
+                    icon: SparklesIcon,
+                    title: 'Config Regression Guard',
+                    desc: 'A new load-from-environment test fails if any configuration field is added without a viper default entry, so this class of silently-ignored setting can no longer ship.'
+                }
+            ]
+        },
+        {
+            version: 'v1.4.0',
+            date: 'December 2026',
+            badge: 'Previous',
             features: [
                 {
                     icon: ShieldCheckIcon,

@@ -109,7 +109,7 @@ Install the agent on any machine you want to monitor and point it at the server:
 
 ```bash
 # On the host you want to add
-sudo dpkg -i conman-agent_1.4.0_amd64.deb      # or: rpm -i conman-agent-1.4.0-1.x86_64.rpm
+sudo dpkg -i conman-agent_1.5.0_amd64.deb      # or: rpm -i conman-agent-1.5.0-1.x86_64.rpm
 sudo vi /etc/conman-agent/agent.env            # set CONMAN_SERVER_URL and CONMAN_SERVER_TOKEN
 sudo systemctl enable --now conman-agent
 ```
@@ -125,12 +125,12 @@ Before putting an agent on a network you do not control, read [Agent security co
 
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i conman-server_1.4.0_amd64.deb
+sudo dpkg -i conman-server_1.5.0_amd64.deb
 sudo vi /etc/conman/server.env        # Installer generates SECRET_KEY/MASTER_API_KEY; set ADMIN_PASSWORD for a fresh DB and AGENT_TOKEN for agents
 sudo systemctl enable --now conman-server
 
 # RHEL / Fedora
-sudo rpm -i conman-server-1.4.0-1.x86_64.rpm
+sudo rpm -i conman-server-1.5.0-1.x86_64.rpm
 sudo vi /etc/conman/server.env        # Installer generates SECRET_KEY/MASTER_API_KEY; set ADMIN_PASSWORD for a fresh DB and AGENT_TOKEN for agents
 sudo systemctl enable --now conman-server
 ```

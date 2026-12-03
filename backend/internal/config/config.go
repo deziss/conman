@@ -42,6 +42,12 @@ func LoadConfig() {
 	viper.SetDefault("DOCKER_HOST", "unix:///var/run/docker.sock")
 	viper.SetDefault("MASTER_API_KEY", "conman-master-secret-key")
 	viper.SetDefault("ADMIN_EMAIL", "admin@example.com")
+	// A default entry is what makes viper aware of a key: AutomaticEnv only
+	// feeds values into Unmarshal for keys viper already knows (see spf13/viper
+	// #1189). Without this line ADMIN_PASSWORD is silently dropped from the
+	// unmarshalled config, so no fresh install can bootstrap its administrator.
+	// The default itself stays empty — there is no default password any more.
+	viper.SetDefault("ADMIN_PASSWORD", "")
 	viper.SetDefault("STATIC_DIR", "") // Empty means static serving disabled
 	viper.SetDefault("AGENT_TOKEN", "")
 	viper.SetDefault("AGENT_SCRAPE_ALLOWLIST", "")

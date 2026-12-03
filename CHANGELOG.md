@@ -4,7 +4,12 @@ All notable changes to the Conman project are documented in this file.
 
 ## [Unreleased]
 
-## [1.4.0] - 2026-12-03
+## [1.5.0] - 2026-12-03
+
+### Fixed
+
+- **`ADMIN_PASSWORD` was never read from the environment, so a fresh install could not boot.** Removing the `"admin"` default in 1.4.0 also removed the only thing that made viper aware of the key: `AutomaticEnv` feeds values into `Unmarshal` only for keys viper already knows, so `Config.AdminPassword` came back empty no matter what was set, and every new deployment restart-looped on *"set ADMIN_PASSWORD to a strong password"* with a perfectly strong password in front of it. `LoadConfig` now registers `SetDefault("ADMIN_PASSWORD", "")` — the key is known, the value is still empty unless supplied — and `TestLoadConfigReadsAdminPasswordFromEnv` fails if any future `Config` field is added without a matching default. The unit tests missed this because `ensureInitialAdmin` was exercised directly, never through `LoadConfig`.
+- **`docker-compose.simple.yml` blanked `ADMIN_PASSWORD` instead of passing it through.** The service used `${ADMIN_PASSWORD:-}`, and in this Compose version an explicit empty default short-circuits the `.env` lookup, so a password defined in `.env` reached the container as an empty string. It is now plain `${ADMIN_PASSWORD}`, which hard-fails with a clear message when the value is missing rather than silently starting the server with none.
 
 ### Security
 

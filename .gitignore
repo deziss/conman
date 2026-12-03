@@ -8,6 +8,9 @@ pnpm-lock.yaml
 .env.local
 .env.*.local
 *.env.local
+# Local backups of real env files and generated credentials (never commit)
+.env.*.bak
+session-local/
 
 # Build outputs
 dist/
