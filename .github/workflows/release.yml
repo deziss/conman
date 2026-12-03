@@ -1,6 +1,8 @@
 name: Release
 
-# Publishes container images to GHCR when a v* tag is pushed.
+# Publishes container images to GHCR when a v* tag is pushed. Run the workflow
+# manually (workflow_dispatch) to republish images for a given version without
+# cutting a new tag.
 #
 # Images (public on ghcr.io):
 #   ghcr.io/<owner>/conman-server:<version|latest>  — unified frontend+backend image
@@ -15,6 +17,12 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to publish (e.g. 1.4.0) — for rebuilding without a new tag'
+        required: true
+        default: '1.4.0'
 
 permissions:
   contents: read
@@ -34,9 +42,10 @@ jobs:
           - image: conman-server
             context: .
             dockerfile: Dockerfile.unified
+          # build-push-action resolves `file` from the repo root, not the context
           - image: conman-agent
             context: ./agent
-            dockerfile: Dockerfile
+            dockerfile: agent/Dockerfile
 
     steps:
       - uses: actions/checkout@v4
@@ -56,13 +65,19 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.image }}
           tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
+            type=semver,pattern={{version}},enable=${{ github.event_name != 'workflow_dispatch' }}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ github.event_name != 'workflow_dispatch' }}
+            type=raw,value=${{ inputs.version }},enable=${{ github.event_name == 'workflow_dispatch' }}
+            type=raw,value=latest,enable=${{ !contains(github.event.inputs.version, '-') && !contains(github.ref_name, '-') }}
 
       - name: Compute version
         id: version
-        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "version=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Build and push
         uses: docker/build-push-action@v6
