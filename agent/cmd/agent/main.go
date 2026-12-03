@@ -53,6 +53,10 @@ func main() {
 	<-sigCh
 	log.Println("🛑 Shutting down agent...")
 
+	// Cancel the run context first so collector/event/push goroutines stop
+	// before we close the runtime, avoiding RPCs against a closed client.
+	cancel()
+
 	// Give agent time to cleanup
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer shutdownCancel()

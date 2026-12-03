@@ -29,7 +29,13 @@ const SettingsContext = createContext<SettingsContextType | undefined>(undefined
 export const SettingsProvider = ({ children }: { children: ReactNode }) => {
     const [settings, setSettings] = useState<Settings>(() => {
         const saved = localStorage.getItem('conman_settings');
-        return saved ? JSON.parse(saved) : defaultSettings;
+        if (!saved) return defaultSettings;
+        try {
+            return { ...defaultSettings, ...JSON.parse(saved) };
+        } catch {
+            // Corrupted localStorage value: fall back to defaults instead of crashing the app.
+            return defaultSettings;
+        }
     });
 
     useEffect(() => {

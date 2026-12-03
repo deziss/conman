@@ -58,7 +58,7 @@ func (p *PodmanProvider) Info(ctx context.Context) (*protocol.HostInfo, error) {
 			RuntimeType: "podman",
 		}, nil
 	}
-	
+
 	// Reuse Docker provider logic via API
 	dockerProv := &DockerProvider{cli: p.cli}
 	return dockerProv.Info(ctx)
@@ -102,6 +102,9 @@ func (p *PodmanProvider) InspectContainer(ctx context.Context, id string) (*prot
 
 func (p *PodmanProvider) RemoveContainer(ctx context.Context, id string, force bool) error {
 	if p.useCLI {
+		if err := ValidateCLIPositional("container id", id); err != nil {
+			return err
+		}
 		return exec.CommandContext(ctx, "podman", "rm", "-f", id).Run()
 	}
 	dockerProv := &DockerProvider{cli: p.cli}
@@ -134,6 +137,9 @@ func (p *PodmanProvider) InspectImage(ctx context.Context, id string) (*protocol
 
 func (p *PodmanProvider) RemoveImage(ctx context.Context, id string, force bool) error {
 	if p.useCLI {
+		if err := ValidateCLIPositional("image id", id); err != nil {
+			return err
+		}
 		return exec.CommandContext(ctx, "podman", "rmi", "-f", id).Run()
 	}
 	dockerProv := &DockerProvider{cli: p.cli}
@@ -142,6 +148,9 @@ func (p *PodmanProvider) RemoveImage(ctx context.Context, id string, force bool)
 
 func (p *PodmanProvider) PullImage(ctx context.Context, imageStr string) error {
 	if p.useCLI {
+		if err := ValidateCLIPositional("image reference", imageStr); err != nil {
+			return err
+		}
 		return exec.CommandContext(ctx, "podman", "pull", imageStr).Run()
 	}
 	dockerProv := &DockerProvider{cli: p.cli}
@@ -174,6 +183,9 @@ func (p *PodmanProvider) InspectNetwork(ctx context.Context, id string) (*protoc
 
 func (p *PodmanProvider) RemoveNetwork(ctx context.Context, id string) error {
 	if p.useCLI {
+		if err := ValidateCLIPositional("network id", id); err != nil {
+			return err
+		}
 		return exec.CommandContext(ctx, "podman", "network", "rm", id).Run()
 	}
 	dockerProv := &DockerProvider{cli: p.cli}
@@ -182,6 +194,12 @@ func (p *PodmanProvider) RemoveNetwork(ctx context.Context, id string) error {
 
 func (p *PodmanProvider) ConnectContainerToNetwork(ctx context.Context, containerID, networkID string) error {
 	if p.useCLI {
+		if err := ValidateCLIPositional("network id", networkID); err != nil {
+			return err
+		}
+		if err := ValidateCLIPositional("container id", containerID); err != nil {
+			return err
+		}
 		return exec.CommandContext(ctx, "podman", "network", "connect", networkID, containerID).Run()
 	}
 	dockerProv := &DockerProvider{cli: p.cli}
@@ -206,6 +224,9 @@ func (p *PodmanProvider) InspectVolume(ctx context.Context, id string) (*protoco
 
 func (p *PodmanProvider) RemoveVolume(ctx context.Context, id string, force bool) error {
 	if p.useCLI {
+		if err := ValidateCLIPositional("volume id", id); err != nil {
+			return err
+		}
 		return exec.CommandContext(ctx, "podman", "volume", "rm", id).Run()
 	}
 	dockerProv := &DockerProvider{cli: p.cli}
@@ -213,6 +234,9 @@ func (p *PodmanProvider) RemoveVolume(ctx context.Context, id string, force bool
 }
 
 func (p *PodmanProvider) ApplyCompose(ctx context.Context, config string, project string) error {
+	if err := ValidateCLIPositional("project name", project); err != nil {
+		return err
+	}
 	// Write config to a temporary file
 	tmpFile, err := os.CreateTemp("", "podman-compose-*.yaml")
 	if err != nil {
@@ -237,6 +261,9 @@ func (p *PodmanProvider) ApplyCompose(ctx context.Context, config string, projec
 }
 
 func (p *PodmanProvider) RemoveStack(ctx context.Context, project string) error {
+	if err := ValidateCLIPositional("project name", project); err != nil {
+		return err
+	}
 	cmd := exec.CommandContext(ctx, "podman", "compose", "-p", project, "down")
 	output, err := cmd.CombinedOutput()
 	if err != nil {
@@ -249,6 +276,9 @@ func (p *PodmanProvider) RemoveStack(ctx context.Context, project string) error 
 
 func (p *PodmanProvider) ContainerStart(ctx context.Context, id string) error {
 	if p.useCLI {
+		if err := ValidateCLIPositional("container id", id); err != nil {
+			return err
+		}
 		return exec.CommandContext(ctx, "podman", "start", id).Run()
 	}
 	return (&DockerProvider{cli: p.cli}).ContainerStart(ctx, id)
@@ -256,6 +286,9 @@ func (p *PodmanProvider) ContainerStart(ctx context.Context, id string) error {
 
 func (p *PodmanProvider) ContainerStop(ctx context.Context, id string, timeout *int) error {
 	if p.useCLI {
+		if err := ValidateCLIPositional("container id", id); err != nil {
+			return err
+		}
 		args := []string{"stop"}
 		if timeout != nil {
 			args = append(args, fmt.Sprintf("--time=%d", *timeout))
@@ -268,6 +301,9 @@ func (p *PodmanProvider) ContainerStop(ctx context.Context, id string, timeout *
 
 func (p *PodmanProvider) ContainerRestart(ctx context.Context, id string, timeout *int) error {
 	if p.useCLI {
+		if err := ValidateCLIPositional("container id", id); err != nil {
+			return err
+		}
 		args := []string{"restart"}
 		if timeout != nil {
 			args = append(args, fmt.Sprintf("--time=%d", *timeout))
@@ -319,6 +355,9 @@ func (p *PodmanProvider) DownloadContainerFile(ctx context.Context, id string, p
 
 func (p *PodmanProvider) CreateNetwork(ctx context.Context, name string, driver string) (string, error) {
 	if p.useCLI {
+		if err := ValidateCLIPositional("network name", name); err != nil {
+			return "", err
+		}
 		out, err := exec.CommandContext(ctx, "podman", "network", "create", name).Output()
 		if err != nil {
 			return "", err

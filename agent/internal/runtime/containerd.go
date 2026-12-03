@@ -103,6 +103,22 @@ func (c *ContainerdProvider) ServerVersion(ctx context.Context) (string, error) 
 	return ver.Version, nil
 }
 
+// canonicalContainerdState maps a containerd task status to the canonical
+// state vocabulary used across providers:
+// created, running, paused, restarting, exited, dead, removing, unknown.
+func canonicalContainerdState(status string) string {
+	switch status {
+	case "created", "running", "paused", "restarting", "exited", "dead", "removing":
+		return status
+	case "stopped":
+		return "exited"
+	case "pausing":
+		return "paused"
+	default:
+		return "unknown"
+	}
+}
+
 // --- Containers ---
 
 func (c *ContainerdProvider) ListContainers(ctx context.Context, all bool) ([]protocol.Container, error) {
@@ -119,14 +135,20 @@ func (c *ContainerdProvider) ListContainers(ctx context.Context, all bool) ([]pr
 			continue
 		}
 
+		// No task means the container was created but never started.
 		state := "created"
 		status := "created"
 		task, err := ctr.Task(nsCtx, nil)
 		if err == nil {
 			taskStatus, err := task.Status(nsCtx)
 			if err == nil {
-				state = string(taskStatus.Status)
-				status = string(taskStatus.Status)
+				state = canonicalContainerdState(string(taskStatus.Status))
+				status = state
+			} else {
+				// Task exists but its status is unreadable — don't lie that
+				// it was never started.
+				state = "unknown"
+				status = state
 			}
 		}
 
@@ -166,11 +188,14 @@ func (c *ContainerdProvider) InspectContainer(ctx context.Context, id string) (*
 		return nil, err
 	}
 
+	// No task means the container was created but never started.
 	state := "created"
 	task, err := ctr.Task(nsCtx, nil)
 	if err == nil {
 		if taskStatus, err := task.Status(nsCtx); err == nil {
-			state = string(taskStatus.Status)
+			state = canonicalContainerdState(string(taskStatus.Status))
+		} else {
+			state = "unknown"
 		}
 	}
 
@@ -431,6 +456,9 @@ func (c *ContainerdProvider) ApplyCompose(ctx context.Context, config string, pr
 	if _, err := exec.LookPath("nerdctl"); err != nil {
 		return fmt.Errorf("%w: nerdctl not found in PATH (required for compose on containerd)", ErrNotSupported)
 	}
+	if err := ValidateCLIPositional("project name", project); err != nil {
+		return err
+	}
 	cmd := exec.CommandContext(ctx, "nerdctl", "compose", "-p", project, "up", "-d")
 	cmd.Stdin = strings.NewReader(config)
 	output, err := cmd.CombinedOutput()
@@ -443,6 +471,9 @@ func (c *ContainerdProvider) ApplyCompose(ctx context.Context, config string, pr
 func (c *ContainerdProvider) RemoveStack(ctx context.Context, project string) error {
 	if _, err := exec.LookPath("nerdctl"); err != nil {
 		return fmt.Errorf("%w: nerdctl not found in PATH", ErrNotSupported)
+	}
+	if err := ValidateCLIPositional("project name", project); err != nil {
+		return err
 	}
 	cmd := exec.CommandContext(ctx, "nerdctl", "compose", "-p", project, "down")
 	output, err := cmd.CombinedOutput()

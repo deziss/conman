@@ -1,39 +1,23 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import toast from 'react-hot-toast';
 import { CubeIcon, ArrowLeftIcon, StopIcon, ArrowPathIcon } from '@heroicons/react/24/solid';
 import { ClipboardDocumentIcon, CheckIcon, BoltIcon } from '@heroicons/react/24/outline';
-
-interface ContainerInfo {
-    Name: string;
-    State: string;
-    Service: string;
-    // Mirrors service.ContainerInfo.Publishers in backend/internal/service/compose.go
-    Publishers: {
-        URL: string;
-        TargetPort: number;
-        PublishedPort: number;
-        Protocol: string;
-    }[];
-}
-
-interface Stack {
-    ID: number;
-    Name: string;
-    Status: string;
-    Message: string;
-    ComposeContent: string;
-    EnvContent: string;
-    CreatedAt: string;
-    containers: ContainerInfo[];
-}
+import {
+    buildStackUpdatePayload,
+    isEnvAvailable,
+    mergeStackEnvironment,
+    type Stack,
+    type StackEnvironmentState
+} from '../utils/stackEnv';
 
 export const StackDetails = () => {
     const { id } = useParams();
     const navigate = useNavigate();
     const [stack, setStack] = useState<Stack | null>(null);
     const [loading, setLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
     const [activeTab, setActiveTab] = useState<'containers' | 'config' | 'gitops'>('containers');
     const [copied, setCopied] = useState(false);
     const [triggering, setTriggering] = useState(false);
@@ -41,43 +25,81 @@ export const StackDetails = () => {
     // Edit State
     const [editCompose, setEditCompose] = useState('');
     const [editEnv, setEditEnv] = useState('');
+    // null => the .env could not be read (no stacks_secrets:read, or a failed request)
+    const [envState, setEnvState] = useState<StackEnvironmentState>(null);
     const [saving, setSaving] = useState(false);
+    const envAvailable = isEnvAvailable(envState);
+
+    // Refs so the 5s poll (which closes over the initial render) sees current values,
+    // and so it can never clobber in-flight saves or the user's unsaved edits.
+    const savingRef = useRef(false);
+    const dirtyRef = useRef(false);
+    // Generation guard: only the newest fetch may apply its response (poll race protection)
+    const fetchGenRef = useRef(0);
 
     const fetchStack = async () => {
+        const gen = ++fetchGenRef.current;
+        const currentId = id;
         try {
-            const { data } = await api.get(`/stacks/${id}`);
+            const stackResponse = await api.get(`/stacks/${currentId}`);
+            let envContent: StackEnvironmentState = null;
+            try {
+                const environmentResponse = await api.get(`/stacks/${currentId}/environment`);
+                const raw = environmentResponse.data?.env_content;
+                // A missing key means we did not really read the file; keep it unavailable.
+                if (typeof raw === 'string') envContent = raw;
+            } catch (environmentError) {
+                console.warn('Failed to load stack environment', environmentError);
+            }
+            const data = mergeStackEnvironment(
+                stackResponse.data,
+                envContent
+            );
+            if (gen !== fetchGenRef.current) return;
+            // Ignore late responses that no longer match the route
+            if (data?.ID != null && String(data.ID) !== String(currentId)) return;
             setStack(data);
-            // Only update edit state if not dirty? For now just reset on fetch if not saving
-            if (!saving) {
+            setEnvState(envContent);
+            setError(null);
+            // Only seed the editors when the user has nothing in flight and no unsaved edits
+            if (!savingRef.current && !dirtyRef.current) {
                 setEditCompose(data.ComposeContent);
-                setEditEnv(data.EnvContent);
+                if (isEnvAvailable(envContent)) setEditEnv(envContent);
             }
         } catch (error) {
-            toast.error('Failed to load stack details');
+            console.error('Failed to load stack details', error);
+            if (gen !== fetchGenRef.current) return;
+            setError('Failed to load stack details. Check your connection and try again.');
         } finally {
-            setLoading(false);
+            if (gen === fetchGenRef.current) setLoading(false);
         }
     };
 
     useEffect(() => {
+        dirtyRef.current = false;
+        setError(null);
         fetchStack();
         const interval = setInterval(fetchStack, 5000);
         return () => clearInterval(interval);
     }, [id]);
 
     const handleSave = async () => {
+        savingRef.current = true;
         setSaving(true);
         try {
-            await api.put(`/stacks/${id}`, {
+            await api.put(`/stacks/${id}`, buildStackUpdatePayload({
                 name: stack?.Name, // Name doesn't change
-                compose_content: editCompose,
-                env_content: editEnv
-            });
+                composeContent: editCompose,
+                envText: editEnv,
+                envAvailable
+            }));
             toast.success('Configuration saved. Redeploying...');
+            dirtyRef.current = false;
             fetchStack();
-        } catch (error) {
+        } catch {
             toast.error('Failed to save configuration');
         } finally {
+            savingRef.current = false;
             setSaving(false);
         }
     };
@@ -88,7 +110,7 @@ export const StackDetails = () => {
             await api.post(`/stacks/${id}/webhook`);
             toast.success('Deployment triggered successfully via webhook!');
             fetchStack();
-        } catch (error) {
+        } catch {
             toast.error('Failed to trigger webhook deployment');
         } finally {
             setTriggering(false);
@@ -107,12 +129,25 @@ export const StackDetails = () => {
             await api.post(`/stacks/${id}/stop`);
             toast.success('Stopping stack...');
             fetchStack();
-        } catch (error) {
+        } catch {
             toast.error('Failed to stop stack');
         }
     };
 
     if (loading) return <div className="p-6 text-center text-slate-500">Loading...</div>;
+    if (error && !stack) return (
+        <div className="p-6">
+            <div className="max-w-md mx-auto mt-10 text-center rounded-2xl border border-rose-500/30 bg-rose-500/5 p-8 space-y-4">
+                <p className="text-sm text-rose-600 dark:text-rose-400 font-medium">{error}</p>
+                <button
+                    onClick={() => { setError(null); setLoading(true); fetchStack(); }}
+                    className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-sm font-medium transition-colors"
+                >
+                    <ArrowPathIcon className="w-4 h-4" /> Retry
+                </button>
+            </div>
+        </div>
+    );
     if (!stack) return <div className="p-6 text-center text-slate-500">Stack not found</div>;
 
     return (
@@ -155,6 +190,18 @@ export const StackDetails = () => {
                 </div>
             </div>
             
+            {error && stack && (
+                <div className="bg-rose-500/10 border border-rose-500/30 p-3 rounded-lg flex items-center justify-between gap-3 text-sm text-rose-600 dark:text-rose-400">
+                    <span>{error} Showing last known state.</span>
+                    <button
+                        onClick={() => { setError(null); fetchStack(); }}
+                        className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 font-medium transition-colors"
+                    >
+                        <ArrowPathIcon className="w-3.5 h-3.5" /> Retry
+                    </button>
+                </div>
+            )}
+
             {stack.Message && (
                  <div className="bg-slate-50 dark:bg-black/20 p-3 rounded-lg border border-slate-200 dark:border-white/5 font-mono text-sm text-slate-600 dark:text-slate-300">
                     {stack.Message}
@@ -234,7 +281,7 @@ export const StackDetails = () => {
                         </label>
                         <textarea 
                             value={editCompose}
-                            onChange={e => setEditCompose(e.target.value)}
+                            onChange={e => { dirtyRef.current = true; setEditCompose(e.target.value); }}
                             className="flex-1 w-full bg-slate-900 text-slate-100 font-mono text-xs p-4 rounded-xl border border-slate-700 outline-none focus:ring-2 focus:ring-indigo-500 resize-none leading-relaxed"
                             spellCheck={false}
                         />
@@ -246,10 +293,24 @@ export const StackDetails = () => {
                         </label>
                         <textarea 
                             value={editEnv}
-                            onChange={e => setEditEnv(e.target.value)}
-                            className="flex-1 w-full bg-slate-900 text-slate-100 font-mono text-xs p-4 rounded-xl border border-slate-700 outline-none focus:ring-2 focus:ring-indigo-500 resize-none leading-relaxed"
+                            onChange={e => { dirtyRef.current = true; setEditEnv(e.target.value); }}
+                            disabled={!envAvailable}
+                            placeholder={envAvailable ? '' : 'Environment unavailable'}
+                            aria-label=".env content"
+                            className={`flex-1 w-full font-mono text-xs p-4 rounded-xl border outline-none focus:ring-2 focus:ring-indigo-500 resize-none leading-relaxed ${
+                                envAvailable
+                                    ? 'bg-slate-900 text-slate-100 border-slate-700'
+                                    : 'bg-slate-800/50 text-slate-500 border-slate-700/60 cursor-not-allowed'
+                            }`}
                             spellCheck={false}
                         />
+                        {!envAvailable && (
+                            <p className="text-xs text-amber-600 dark:text-amber-400" role="note">
+                                You don&apos;t have permission to view or edit this stack&apos;s <code className="font-mono">.env</code>
+                                {' '}(requires the <code className="font-mono">stacks_secrets:read</code> permission). Saving will keep the
+                                existing <code className="font-mono">.env</code> exactly as it is.
+                            </p>
+                        )}
                         <div className="pt-4 flex justify-end">
                             <button 
                                 onClick={handleSave} 

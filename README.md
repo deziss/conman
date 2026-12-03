@@ -10,7 +10,7 @@
 [![Go](https://img.shields.io/badge/go-1.24-00ADD8?logo=go&logoColor=white)](backend/go.mod)
 [![React](https://img.shields.io/badge/react-19-61DAFB?logo=react&logoColor=black)](frontend/package.json)
 
-[Quick start](#quick-start) · [Features](#what-you-get) · [Installation](docs/INSTALLATION.md) · [Configuration](docs/CONFIGURATION.md) · [API](docs/API.md)
+[Quick start](#quick-start) · [Features](#what-you-get) · [Installation](docs/INSTALLATION.md) · [Configuration](docs/CONFIGURATION.md) · [Agent security](agent/README.md) · [API](docs/API.md)
 
 ![Conman dashboard showing four hosts with live CPU, memory, and disk usage](docs/images/dashboard.png)
 
@@ -69,17 +69,39 @@ You need Docker with the Compose plugin. This brings up the server, the dashboar
 git clone https://github.com/deziss/conman.git
 cd conman
 
+# The compose file attaches the server to an external network so a separately
+# deployed "local stack" backend can reach it. Compose never creates external
+# networks: `up` aborts saying the network is declared external but could not be
+# found. Create it once per host.
+docker network create local_stack_backend
+
 # Conman has no insecure defaults — it will not boot without these.
 export SECRET_KEY=$(openssl rand -hex 32)
 export MASTER_API_KEY=$(openssl rand -hex 32)
+export ADMIN_PASSWORD="$(openssl rand -base64 24)" # used only on first database creation
+export AGENT_TOKEN=$(openssl rand -hex 32)
+printf 'Store this initial admin password securely: %s\n' "$ADMIN_PASSWORD"
 
 docker compose -f docker-compose.simple.yml up -d --build
 ```
 
-Open **http://localhost:5173** and sign in with `admin@example.com` / `admin`.
+Open **http://localhost:5173** and sign in with `admin@example.com` and the
+`ADMIN_PASSWORD` you generated above.
+
+Pre-built images are published on GHCR for every release —
+`ghcr.io/deziss/conman-server` (unified dashboard + API) and
+`ghcr.io/deziss/conman-agent`. To run them instead of building locally, point
+the compose file's images at the registry:
+
+```bash
+export CONMAN_SERVER_IMAGE=ghcr.io/deziss/conman-server:latest
+export CONMAN_AGENT_IMAGE=ghcr.io/deziss/conman-agent:latest
+docker compose -f docker-compose.simple.yml pull --ignore-buildable
+docker compose -f docker-compose.simple.yml up -d
+```
 
 > [!IMPORTANT]
-> Change the admin password before exposing Conman to a network. Set `ADMIN_PASSWORD` and restart — the server re-applies it on every boot, which doubles as password recovery. Keep `SECRET_KEY` and `MASTER_API_KEY` out of version control.
+> `ADMIN_PASSWORD` is required only when creating the first administrator; it is not reapplied on restart. Store it securely. Existing installations with an administrator do not need to set it. Keep `SECRET_KEY`, `MASTER_API_KEY`, `ADMIN_PASSWORD`, and `AGENT_TOKEN` out of version control.
 
 ### Adding another host
 
@@ -87,12 +109,14 @@ Install the agent on any machine you want to monitor and point it at the server:
 
 ```bash
 # On the host you want to add
-sudo dpkg -i conman-agent_1.3.0_amd64.deb      # or: rpm -i conman-agent-1.3.0-1.x86_64.rpm
+sudo dpkg -i conman-agent_1.4.0_amd64.deb      # or: rpm -i conman-agent-1.4.0-1.x86_64.rpm
 sudo vi /etc/conman-agent/agent.env            # set CONMAN_SERVER_URL and CONMAN_SERVER_TOKEN
 sudo systemctl enable --now conman-agent
 ```
 
-`CONMAN_SERVER_TOKEN` must match the server's `AGENT_TOKEN`. The agent detects the container runtime by itself; set `RUNTIME_TYPE` only if you want to force one. It shows up in the dashboard within a few seconds.
+`CONMAN_SERVER_TOKEN` must match the server's `AGENT_TOKEN` (at least 32 characters). Add the agent's advertised hostname/IP to `AGENT_SCRAPE_ALLOWLIST`. Use HTTPS for remote agents; the simple Compose setup opts into HTTP only for its private local network. The agent detects the container runtime by itself; set `RUNTIME_TYPE` only if you want to force one. It shows up in the dashboard within a few seconds.
+
+Before putting an agent on a network you do not control, read [Agent security configuration](agent/README.md) — it covers the scrape listener's TLS/bind requirements, `AGENT_TRUSTED_ORIGINS` for WebSocket access, and the digest-pinned `CONMAN_TRIVY_IMAGE` needed for image scanning.
 
 ## Installing in production
 
@@ -101,13 +125,13 @@ sudo systemctl enable --now conman-agent
 
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i conman-server_1.3.0_amd64.deb
-sudo vi /etc/conman/server.env        # SECRET_KEY and MASTER_API_KEY are auto-generated on first install
+sudo dpkg -i conman-server_1.4.0_amd64.deb
+sudo vi /etc/conman/server.env        # Installer generates SECRET_KEY/MASTER_API_KEY; set ADMIN_PASSWORD for a fresh DB and AGENT_TOKEN for agents
 sudo systemctl enable --now conman-server
 
 # RHEL / Fedora
-sudo rpm -i conman-server-1.3.0-1.x86_64.rpm
-sudo vi /etc/conman/server.env
+sudo rpm -i conman-server-1.4.0-1.x86_64.rpm
+sudo vi /etc/conman/server.env        # Installer generates SECRET_KEY/MASTER_API_KEY; set ADMIN_PASSWORD for a fresh DB and AGENT_TOKEN for agents
 sudo systemctl enable --now conman-server
 ```
 
@@ -121,15 +145,22 @@ The postinstall script generates real random secrets into `/etc/conman/server.en
 SQLite is fine for a handful of hosts. For larger fleets, run PostgreSQL and scale the backend behind Kong:
 
 ```bash
-export AGENT_TOKEN=your-agent-psk
+export AGENT_TOKEN="$(openssl rand -hex 32)"
+export AGENT_SCRAPE_ALLOWLIST=conman-agent,agent-01.example.com,agent-02.example.com
+export AGENT_ALLOW_INSECURE_HTTP=true # explicitly for the local agent on the private Compose network
+export ADMIN_PASSWORD="$(openssl rand -base64 24)" # record this; used only when the database has no admin
 export SECRET_KEY=$(openssl rand -hex 32)
 export MASTER_API_KEY=$(openssl rand -hex 32)
-export POSTGRES_PASSWORD=your-pg-password
+export POSTGRES_PASSWORD=$(openssl rand -hex 32)
+printf 'Store this initial admin password securely: %s\n' "$ADMIN_PASSWORD"
 
 docker compose -f docker-compose.scaled.yml up -d --scale conman-backend=3
 ```
 
-Kong load-balances across the replicas with active health checks.
+Kong load-balances across the replicas with active health checks. The HTTP
+opt-in above is only for the local agent on the private Compose network; use
+HTTPS scrape URLs for remote agents and keep `AGENT_SCRAPE_ALLOWLIST` limited
+to their exact hostnames or CIDRs.
 
 </details>
 
@@ -261,12 +292,13 @@ npx tsc -b && npx vitest run     # typecheck + unit tests
 > [!NOTE]
 > Use `tsc -b`, not `tsc --noEmit`. The root `tsconfig.json` is solution-style (`"files": []` plus `references`), and `--noEmit` does not follow project references — it type-checks nothing and always exits 0. CI and `npm run build` both use `tsc -b`.
 
-CI (`.github/workflows/ci.yml`) runs the backend, agent, and frontend checks on every push and pull request to `main`.
+CI (`.github/workflows/ci.yml`) runs the backend, agent, and frontend checks on every push and pull request to `main`. Pushing a `v*` tag additionally publishes the `conman-server` and `conman-agent` images to GHCR (`.github/workflows/release.yml`) and the GitHub Release ships with them.
 
 ## Documentation
 
 - [Installation guide](docs/INSTALLATION.md) — per-runtime setup, systemd, reverse proxies
 - [Configuration reference](docs/CONFIGURATION.md) — every environment variable
+- [Agent security configuration](agent/README.md) — agent listener TLS, transport pinning, trusted origins, pinned scanner image
 - [API reference](docs/API.md) — REST endpoints, auth, and agent protocol
 - [Agent architecture](agents.md) — collection loop and runtime interface
 - [Theming](docs/THEME_STYLING.md) — design tokens and dark mode

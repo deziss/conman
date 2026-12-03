@@ -20,9 +20,36 @@ interface UpdatesModalProps {
 export const UpdatesModal: React.FC<UpdatesModalProps> = ({ isOpen, onClose }) => {
     const releases = [
         {
+            version: 'v1.4.0',
+            date: 'December 2026',
+            badge: 'Current Version',
+            features: [
+                {
+                    icon: ShieldCheckIcon,
+                    title: 'Authenticated Agent Scrape API',
+                    desc: 'Every agent scrape endpoint now demands the shared PSK, scrape and proxy destinations are validated against an allowlist and SSRF-safe address checks, and agents connect to the server over verified TLS by default.'
+                },
+                {
+                    icon: BellAlertIcon,
+                    title: 'Full RBAC & Secret Hygiene',
+                    desc: 'Stacks, environments, alerts, scanner and license routes are permission-gated; stack .env files and alert channel secrets no longer round-trip in API responses, and the audit trail is admin-only.'
+                },
+                {
+                    icon: ServerStackIcon,
+                    title: 'Hardened Auth & Egress',
+                    desc: 'Login rate limiting with user-enumeration protection, HS256-pinned JWTs, query-string tokens only for WebSocket upgrades, restricted webhook/registry egress, and a token-free Prometheus endpoint by default.'
+                },
+                {
+                    icon: SparklesIcon,
+                    title: 'Reliable Agent Persistence',
+                    desc: 'Agent snapshots are written through a bounded queue with a shutdown budget, so final reports and heartbeats survive restarts, and denied API access now explains the missing permission instead of looking empty.'
+                }
+            ]
+        },
+        {
             version: 'v1.3.0',
             date: 'November 2026',
-            badge: 'Current Version',
+            badge: 'Previous',
             features: [
                 {
                     icon: ServerStackIcon,

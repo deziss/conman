@@ -1,5 +1,9 @@
 #!/bin/bash
 host="http://localhost:8000"
+# Credentials come from the environment (or the local dev admin created by
+# ADMIN_EMAIL/ADMIN_PASSWORD); no hard-coded logins in the repo.
+TEST_EMAIL="${TEST_EMAIL:-${ADMIN_EMAIL:-}}"
+TEST_PASSWORD="${TEST_PASSWORD:-${ADMIN_PASSWORD:-}}"
 
 echo "Testing Go Backend API at $host"
 
@@ -7,7 +11,7 @@ echo "Testing Go Backend API at $host"
 echo -e "\n1. Logging in..."
 response=$(curl -s -X POST $host/api/v1/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin@example.com", "password":"admin"}')
+  -d "{\"username\":\"${TEST_EMAIL}\", \"password\":\"${TEST_PASSWORD}\"}")
 
 echo "Response: $response"
 

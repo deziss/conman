@@ -4,6 +4,7 @@ import { parseContainerPorts, groupPortRanges, type FormattedPort, type PortRang
 import { ArrowTopRightOnSquareIcon, ClipboardDocumentIcon, CheckIcon, MagnifyingGlassIcon } from '@heroicons/react/24/outline';
 import { clsx } from 'clsx';
 import { toast } from 'react-hot-toast';
+import { safeExternalUrl } from '../../lib/url';
 
 interface PortBadgeListProps {
   ports: any;
@@ -109,11 +110,15 @@ export const PortBadgeList: React.FC<PortBadgeListProps> = ({
 
         // Single port - Clean native badge without any intrusive popup
         const port = group.ports[0];
-        if (port.url) {
+        // The URL is built from host/IP-derived data, so it must be validated
+        // before it can become an href; an unsafe value falls back to the plain
+        // (non-clickable) badge below.
+        const portUrl = safeExternalUrl(port.url ?? '');
+        if (portUrl) {
           return (
             <a
               key={group.id}
-              href={port.url}
+              href={portUrl}
               target="_blank"
               rel="noopener noreferrer"
               className={clsx(
@@ -121,7 +126,7 @@ export const PortBadgeList: React.FC<PortBadgeListProps> = ({
                 'bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-500/30 hover:bg-indigo-100 dark:hover:bg-indigo-500/20 hover:text-indigo-900 dark:hover:text-indigo-200',
                 isCompact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[11px]'
               )}
-              title={`Open ${port.url}`}
+              title={`Open ${portUrl}`}
               onClick={(e) => e.stopPropagation()}
             >
               <span>{port.display}</span>
@@ -225,7 +230,9 @@ export const PortBadgeList: React.FC<PortBadgeListProps> = ({
 
             {/* Ports List */}
             <div className="p-3 overflow-y-auto flex-1 space-y-1.5 select-text">
-              {filteredModalPorts.map((p, idx) => (
+              {filteredModalPorts.map((p, idx) => {
+                const portUrl = safeExternalUrl(p.url ?? '');
+                return (
                 <div
                   key={idx}
                   className="flex items-center justify-between gap-2 p-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/50 text-xs font-mono select-text hover:border-slate-300 dark:hover:border-slate-600 transition-colors"
@@ -240,9 +247,9 @@ export const PortBadgeList: React.FC<PortBadgeListProps> = ({
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">
-                    {p.url && (
+                    {portUrl && (
                       <a
-                        href={p.url}
+                        href={portUrl}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 text-[11px] font-sans font-semibold text-indigo-600 dark:text-indigo-400 hover:underline px-2 py-0.5 rounded hover:bg-indigo-50 dark:hover:bg-indigo-950/40"
@@ -261,7 +268,8 @@ export const PortBadgeList: React.FC<PortBadgeListProps> = ({
                     </button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
 
               {filteredModalPorts.length === 0 && (
                 <div className="text-center py-8 text-xs text-slate-400">

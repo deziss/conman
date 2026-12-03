@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useRef, type ReactNode } from 'react';
 import api from '../services/api';
 import type { LicenseInfo } from '../types/license';
 
@@ -20,33 +20,42 @@ const REFRESH_INTERVAL = 30 * 60 * 1000; // 30 minutes
 export const LicenseProvider = ({ children }: { children: ReactNode }) => {
   const [license, setLicense] = useState<LicenseInfo | null>(null);
   const [loading, setLoading] = useState(true);
+  // Generation guard: only the newest fetch may apply its response (poll vs. activate overlap)
+  const fetchGenRef = useRef(0);
 
   const fetchLicense = useCallback(async () => {
     if (!localStorage.getItem('token')) {
       setLoading(false);
       return;
     }
+    const gen = ++fetchGenRef.current;
     try {
       const { data } = await api.get('/license');
+      if (gen !== fetchGenRef.current) return;
       setLicense(data);
     } catch (error) {
       console.error('Failed to fetch license info', error);
-      // Default to community on failure
-      setLicense({
-        tier: 'community',
-        valid: true,
-        max_hosts: 1,
-        current_hosts: 0,
-        features: [],
-        expiry: null,
-        grace_period: false,
-        grace_period_end: null,
-        last_validated: new Date().toISOString(),
-        error: 'Failed to fetch license info',
-        license_key_masked: '',
-      });
+      if (gen !== fetchGenRef.current) return;
+      // Keep the last-good license (e.g. a known Pro license) instead of fabricating a
+      // community fallback over it. Only synthesize community when nothing was ever loaded,
+      // so hasFeature() stays safe.
+      setLicense(prev => prev
+        ? { ...prev, error: 'Failed to fetch license info' }
+        : {
+            tier: 'community',
+            valid: true,
+            max_hosts: 1,
+            current_hosts: 0,
+            features: [],
+            expiry: null,
+            grace_period: false,
+            grace_period_end: null,
+            last_validated: new Date().toISOString(),
+            error: 'Failed to fetch license info',
+            license_key_masked: '',
+          });
     } finally {
-      setLoading(false);
+      if (gen === fetchGenRef.current) setLoading(false);
     }
   }, []);
 
@@ -63,12 +72,15 @@ export const LicenseProvider = ({ children }: { children: ReactNode }) => {
 
   const activateLicense = useCallback(async (key: string): Promise<LicenseInfo> => {
     const { data } = await api.post('/license/activate', { license_key: key });
+    // Supersede any in-flight poll so it can't overwrite the fresh activation result
+    fetchGenRef.current++;
     setLicense(data);
     return data;
   }, []);
 
   const deactivateLicense = useCallback(async () => {
     const { data } = await api.post('/license/deactivate');
+    fetchGenRef.current++;
     setLicense(data);
   }, []);
 

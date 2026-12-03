@@ -27,6 +27,9 @@ FROM golang:1.24-alpine AS backend-builder
 
 WORKDIR /app
 
+# Version stamped into the binary (buildinfo.Version)
+ARG VERSION=dev
+
 # Install build tools for CGO/SQLite
 RUN apk add --no-cache git ca-certificates gcc musl-dev sqlite-dev
 
@@ -40,7 +43,7 @@ COPY backend/ .
 # Build with CGO enabled for SQLite (static linking)
 # Use -ldflags to strip debug info and reduce binary size
 RUN CGO_ENABLED=1 GOOS=linux go build \
-    -ldflags="-s -w -extldflags '-static'" \
+    -ldflags="-s -w -X conman-backend/internal/buildinfo.Version=${VERSION} -extldflags '-static'" \
     -trimpath \
     -o conman-server ./cmd/server
 

@@ -32,10 +32,15 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Debug logs
-    // log.Printf("Login Attempt: %s", req.Username)
+	// log.Printf("Login Attempt: %s", req.Username)
 
 	var user models.User
 	if err := h.DB.Where("email = ?", req.Username).First(&user).Error; err != nil {
+		// security: burn a bcrypt comparison against a fixed dummy hash so
+		// unknown accounts take the same time as wrong passwords (closes the
+		// username-enumeration timing side channel).
+		const dummyHash = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy"
+		_ = bcrypt.CompareHashAndPassword([]byte(dummyHash), []byte(req.Password))
 		ErrorJSON(w, http.StatusUnauthorized, "Invalid credentials")
 		return
 	}

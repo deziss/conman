@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { GlassCard } from '../components/ui/GlassCard';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { AddHostModal } from '../components/AddHostModal';
+import { useHost } from '../contexts/HostContext';
 import { PlusIcon } from '@heroicons/react/24/outline';
 import { 
     ServerStackIcon, 
@@ -19,60 +20,16 @@ import {
 import api from '../services/api';
 import toast from 'react-hot-toast';
 
-interface Container {
-    id: string;
-    name: string;
-    image: string;
-    state: string;
-    status: string;
-}
-
-interface Host {
-    id: string;
-    name: string;
-    host_info?: {
-        hostname?: string;
-        os?: string;
-        runtime_type?: string;
-        runtime_version?: string;
-        docker_version?: string;
-        kernel_version?: string;
-        cpus?: number;
-        memory_total?: number;
-    };
-    runtime_type?: string;
-    status: string;
-    last_heartbeat?: string;
-    last_report?: string;
-    mode?: string;
-    containers?: Container[];
-    images?: any[];
-    volumes?: any[];
-    networks?: any[];
-}
-
 export const Hosts = () => {
-    const [hosts, setHosts] = useState<Host[]>([]);
-    const [loading, setLoading] = useState(true);
+    // Single source of truth: HostContext owns the host list; this page just renders it
+    // and keeps it fresh via the context's refreshHosts.
+    const { hosts, loading, refreshHosts } = useHost();
     const [expandedHost, setExpandedHost] = useState<string | null>(null);
 
-    const fetchHosts = async () => {
-        try {
-            const { data } = await api.get('/agents');
-            setHosts(data || []);
-        } catch (error) {
-            console.error("Failed to fetch hosts", error);
-            setHosts([]);
-        } finally {
-            setLoading(false);
-        }
-    };
-
     useEffect(() => {
-        fetchHosts();
-        const interval = setInterval(fetchHosts, 15000);
+        const interval = setInterval(refreshHosts, 15000);
         return () => clearInterval(interval);
-    }, []);
+    }, [refreshHosts]);
 
     const [confirmDelete, setConfirmDelete] = useState<{ isOpen: boolean; id: string }>({ isOpen: false, id: '' });
     const [isDeleting, setIsDeleting] = useState(false);
@@ -87,12 +44,15 @@ export const Hosts = () => {
         try {
             await api.delete(`/agents/${confirmDelete.id}`);
             toast.success("Host removed");
-            await fetchHosts();
+            await refreshHosts();
+            setConfirmDelete({ isOpen: false, id: '' });
         } catch (error: any) {
-            toast.error(error.response?.data?.error || "Failed to remove host");
+            // Re-throw so ConfirmModal stays open with the error surfaced inline
+            const msg = error.response?.data?.error || "Failed to remove host";
+            toast.error(msg);
+            throw new Error(msg);
         } finally {
             setIsDeleting(false);
-            setConfirmDelete({ isOpen: false, id: '' });
         }
     };
 
@@ -146,7 +106,7 @@ export const Hosts = () => {
                         Add Host
                     </button>
                     <button
-                        onClick={fetchHosts}
+                        onClick={refreshHosts}
                         className="inline-flex items-center gap-2 text-sm px-4 py-2 rounded-lg border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 transition-colors"
                     >
                         <ArrowPathIcon className="w-4 h-4" />
@@ -351,7 +311,7 @@ export const Hosts = () => {
             <AddHostModal
                 isOpen={showAddHost}
                 onClose={() => setShowAddHost(false)}
-                onHostAdded={() => { setShowAddHost(false); fetchHosts(); }}
+                onHostAdded={() => { setShowAddHost(false); refreshHosts(); }}
             />
         </div>
     );

@@ -31,8 +31,8 @@ type Config struct {
 	Mode AgentMode `json:"mode"`
 
 	// Collection intervals
-	CollectInterval time.Duration `json:"collect_interval"`
-	MetricsInterval time.Duration `json:"metrics_interval"`
+	CollectInterval   time.Duration `json:"collect_interval"`
+	MetricsInterval   time.Duration `json:"metrics_interval"`
 	HeartbeatInterval time.Duration `json:"heartbeat_interval"`
 
 	// Scrape server settings (when mode is scrape or hybrid)

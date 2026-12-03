@@ -20,7 +20,7 @@ services:
 
       # Central server connection
       - CONMAN_SERVER_URL=http://host.docker.internal:5173
-      - CONMAN_SERVER_TOKEN=${AGENT_TOKEN:-conman-dev-token}
+      - CONMAN_SERVER_TOKEN=${AGENT_TOKEN:?Set AGENT_TOKEN to the same strong random token configured on the server}
 
       # Communication mode: push, scrape, or hybrid
       - AGENT_MODE=hybrid
@@ -33,6 +33,9 @@ services:
       # Scrape server (for hybrid/scrape mode)
       - SCRAPE_ENABLED=true
       - SCRAPE_PORT=9090
+      - CONMAN_ALLOW_INSECURE_TRANSPORT=true
+      - SCRAPE_BIND_ADDRESS=0.0.0.0
+      - SCRAPE_ALLOW_INSECURE_PLAINTEXT=true
 
       # Push settings (for hybrid/push mode)
       - PUSH_ENABLED=true

@@ -12,6 +12,23 @@ All protected endpoints require one of:
 Agent endpoints require:
 - **Agent Token**: `X-Agent-Token: <token>` (must match server's `AGENT_TOKEN`)
 
+Agent scrape destinations must use HTTP or HTTPS and match the server's
+`AGENT_SCRAPE_ALLOWLIST`. HTTPS is certificate-verified; private HTTP requires
+the explicit `AGENT_ALLOW_INSECURE_HTTP=true` setting.
+
+JWTs arrive in an `Authorization: Bearer` header or the `?token=` query
+parameter — but the query parameter is only honoured on requests whose
+`Upgrade: websocket` header marks a genuine WebSocket handshake, because browsers
+cannot set headers on a handshake. Any other request must use the header, so
+tokens stop leaking into access logs, browser history and `Referer`. (`X-API-Key`
+and `X-Master-Key` are separate credential types, checked before the JWT path;
+`X-Master-Key` also gates `/metrics` and `/health` detail below.)
+
+Authorization is enforced per route group with Casbin RBAC (`<object>:<action>`,
+e.g. `containers:read`, `stacks:write`). Secret-bearing reads use their own
+object, `stacks_secrets:read`, which the built-in `viewer` role does not have;
+only `admin` is granted it by default.
+
 ---
 
 ## Auth
@@ -25,7 +42,7 @@ but holds the user's email address.
 ```json
 {
     "username": "admin@example.com",
-    "password": "admin"
+    "password": "<the ADMIN_PASSWORD set during first startup>"
 }
 ```
 
@@ -39,7 +56,22 @@ but holds the user's email address.
 
 The JWT payload carries `sub` (user ID), `email`, `name`, `role`, and `exp`
 (24h). There is no separate `user` object in the response and no refresh
-token — decode the JWT client-side if you need those fields.
+token — decode the JWT client-side if you need those fields. Tokens are verified
+with `HS256` only; a token asserting another algorithm (e.g. `none`, `RS256`) is
+rejected before its signature is considered.
+
+**Response (429):** this endpoint is rate limited per source IP — roughly one
+login every two seconds, with a burst of 10 — and replies with `Retry-After: 30`
+and `{"error":"Too many requests"}` once the budget is spent. Unknown accounts
+cost the same time as wrong passwords (a bcrypt comparison runs either way), so
+timing does not reveal whether an address is registered.
+
+> [!NOTE]
+> The limiter keys on the TCP source address and ignores `X-Forwarded-For`,
+> because the server has no trusted-proxy list; trusting the header would let an
+> attacker start a fresh bucket per request. Behind Kong, nginx, or another
+> proxy, all logins share one bucket, so enforce the per-client throttle at the
+> proxy.
 
 ---
 
@@ -47,9 +79,12 @@ token — decode the JWT client-side if you need those fields.
 
 ### GET /api/v1/health
 
-Public health check. Returns DB and Docker status.
+Liveness check, reachable without credentials. The *reason* a subsystem is down
+is not: failing checks are reported to loopback callers or requests carrying a
+valid `X-Master-Key` only, because those strings used to echo raw database driver
+and DSN error text.
 
-**Response (200):**
+**Response (200), authenticated or loopback:**
 ```json
 {
     "status": "healthy",
@@ -60,11 +95,19 @@ Public health check. Returns DB and Docker status.
 }
 ```
 
-Status values: `healthy`, `degraded` (Docker down), `unhealthy` (DB down, returns 503).
+Status values: `healthy`, `degraded` (Docker unreachable), `unhealthy` (database
+down, returns 503). A subsystem that is working always appears in `checks` with
+`"ok"`. A failing one is announced only through `status` for anonymous callers —
+the entry that explains why is present only for loopback or `X-Master-Key`
+requests. Compose/Docker healthchecks running on `localhost` keep the full view.
 
 ### GET /metrics
 
-Prometheus-format metrics endpoint (public).
+Prometheus-format metrics endpoint. Not public by default: loopback requests and
+requests with a valid `X-Master-Key` are served, everything else receives `403`
+with `metrics require loopback or X-Master-Key`. Set `METRICS_PUBLIC=true` to
+serve it anonymously (a startup warning is logged) — only do that when the port
+is not routable, since these series describe your fleet's shape.
 
 Metrics exposed:
 - `conman_http_requests_total{method, path, status}`
@@ -113,6 +156,7 @@ List all registered agents.
 ### GET /agents/{id}
 
 Get a specific agent with full state (containers, images, networks, volumes, metrics).
+Agent access tokens and other registration secrets are not returned.
 
 ### DELETE /agents/{id}
 
@@ -339,11 +383,28 @@ directory component) — anything else is rejected with 400.
 
 ### GET /stacks/{id}
 
-Get stack details.
+Get stack details. The response omits `.env` content.
+
+### GET /stacks/{id}/environment
+
+Retrieve a stack's stored `.env` content. Because these values are routinely
+database passwords and API tokens, they are not part of `GET /stacks` or
+`GET /stacks/{id}`; this dedicated endpoint carries them and requires the separate
+`stacks_secrets:read` permission, which the built-in `viewer` role does not have
+(administrators get it by default). Treat the response as secret material.
+
+**Response (200):**
+```json
+{
+    "env_content": "POSTGRES_PASSWORD=...\n"
+}
+```
 
 ### GET /agents/{id}/stacks/{stackName}/config
 
-Get live Compose manifest, `.env` file content, and parsed key-value variables from the agent host.
+Get live Compose manifest, `.env` file content, and parsed key-value variables
+from the agent host. Requires the `stacks_secrets:read` permission, since the
+payload includes the live `.env`.
 
 ### POST /agents/{id}/stacks/{stackName}/config
 
@@ -438,9 +499,19 @@ Query historical metrics for all containers on an agent. Same query parameters a
 
 ## Alerts
 
+Rule and channel `config` blobs routinely hold webhook URLs, signing secrets and
+API keys, so they never round-trip through these endpoints in the clear. Every
+read replaces a secret-bearing value with the literal string `<redacted>` —
+detection is by key name (`token`, `secret`, `password`, `credential`, `key`,
+`authorization`, `cookie`, `auth`, `url`, `endpoint`, and their nested
+equivalents), applied recursively. On `PUT`, sending `<redacted>` back for such a
+key leaves the stored value untouched; any other value replaces it. So the edit
+flow is: read, change the fields you care about, put the whole object back — no
+need to retype secrets you did not mean to change.
+
 ### GET /alerts/rules
 
-List all alert rules.
+List all alert rules, with secret-bearing `config` values replaced by `<redacted>`.
 
 ### POST /alerts/rules
 
@@ -458,7 +529,8 @@ Create an alert rule.
 
 ### PUT /alerts/rules/{id}
 
-Update an alert rule.
+Update an alert rule. A `config` value sent as `<redacted>` keeps the stored
+secret; any other value overwrites it.
 
 ### DELETE /alerts/rules/{id}
 
@@ -466,7 +538,8 @@ Delete an alert rule and its events.
 
 ### GET /alerts/channels
 
-List notification channels.
+List notification channels, with secret-bearing `config` values (webhook URLs,
+tokens, API keys) replaced by `<redacted>`.
 
 ### POST /alerts/channels
 
@@ -563,6 +636,12 @@ Revoke (permanently delete) an API key. Scoped to your own keys only.
 **Requires the `audit_logs` license feature (Enterprise only)** — Pro/Community
 get `403 {"license_required":true,"feature":"audit_logs"}` on both routes.
 
+Both routes additionally require the `activities:read` permission, which the
+bootstrap policies grant to `admin` only. The audit trail records logins with
+source IPs, API-key creation/revocation and configuration changes, so `viewer`,
+`operator` and API-key callers get `403` even on an Enterprise license. Grant
+`activities:read` to another role in the Casbin policy table to open it up.
+
 ### GET /activities
 
 List system activity events (container lifecycle, OOM kills, user actions).
@@ -606,9 +685,9 @@ All errors return JSON:
 Common status codes:
 - `400` -- Bad request (invalid input)
 - `401` -- Unauthorized (missing or invalid token)
-- `403` -- Forbidden (insufficient permissions)
+- `403` -- Forbidden (insufficient permissions, or `/metrics` from a non-loopback caller without `X-Master-Key`)
 - `404` -- Not found
-- `429` -- Rate limited
+- `429` -- Rate limited (`POST /auth/login`, per source IP; response carries `Retry-After: 30`)
 - `500` -- Internal server error
 - `502` -- Bad gateway (agent unreachable)
 - `503` -- Service unavailable (health check failed)

@@ -6,6 +6,10 @@
 #   docker compose -f docker-compose.scaled.yml up -d
 #   # Scale backend instances:
 #   docker compose -f docker-compose.scaled.yml up -d --scale conman-backend=3
+#
+# Before starting, set POSTGRES_PASSWORD, SECRET_KEY, MASTER_API_KEY,
+# AGENT_TOKEN, AGENT_SCRAPE_ALLOWLIST, and AGENT_ALLOW_INSECURE_HTTP.
+# Set ADMIN_PASSWORD only when bootstrapping a database without an admin.
 # =============================================================================
 
 services:
@@ -16,7 +20,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: conman
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-conman}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD to a strong database password}
       POSTGRES_DB: conman
     volumes:
       - conman_pgdata:/var/lib/postgresql/data
@@ -39,12 +43,16 @@ services:
     environment:
       PORT: "5173"
       DATABASE_DRIVER: postgres
-      DATABASE_DSN: host=conman-db port=5432 user=conman password=${POSTGRES_PASSWORD:-conman} dbname=conman sslmode=disable
+      DATABASE_DSN: host=conman-db port=5432 user=conman password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD to a strong database password} dbname=conman sslmode=disable
       SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY to a random secret, e.g. openssl rand -hex 32}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@example.com}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin}
+      # Empty is safe for an existing database; a new database requires a strong explicit password.
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       MASTER_API_KEY: ${MASTER_API_KEY:?Set MASTER_API_KEY to a random secret, e.g. openssl rand -hex 32}
-      AGENT_TOKEN: ${AGENT_TOKEN:-conman-agent-psk}
+      AGENT_TOKEN: ${AGENT_TOKEN:?Set AGENT_TOKEN to a random secret, e.g. openssl rand -hex 32}
+      AGENT_SCRAPE_ALLOWLIST: ${AGENT_SCRAPE_ALLOWLIST:?Set an exact agent hostname/IP or CIDR, e.g. conman-agent}
+      # Choose explicitly: true is only for private-network HTTP; prefer HTTPS.
+      AGENT_ALLOW_INSECURE_HTTP: ${AGENT_ALLOW_INSECURE_HTTP:?Set false for HTTPS, or true only for private-network HTTP}
       STATIC_DIR: /app/static
       CORS_ORIGINS: http://localhost:8080,http://localhost:5173
     healthcheck:
@@ -75,7 +83,8 @@ services:
       - ./kong-scaled.yml:/etc/kong/kong.yml:ro
     ports:
       - "8080:8080"     # Proxy (frontend + API)
-      - "8001:8001"     # Admin API
+      # Admin API intentionally NOT published: Kong's admin endpoint has no
+      # auth here. Reach it with `docker exec` on the host if needed.
     depends_on:
       - conman-backend
     networks:
@@ -94,11 +103,14 @@ services:
     environment:
       AGENT_NAME: "local-agent"
       CONMAN_SERVER_URL: http://kong:8080
-      CONMAN_SERVER_TOKEN: ${AGENT_TOKEN:-conman-agent-psk}
+      CONMAN_SERVER_TOKEN: ${AGENT_TOKEN:?Set AGENT_TOKEN to the same strong random token configured on the server}
+      CONMAN_ALLOW_INSECURE_TRANSPORT: "true"
       AGENT_MODE: hybrid
       COLLECT_INTERVAL: 10s
       SCRAPE_PORT: 5073
       SCRAPE_ENABLED: "true"
+      SCRAPE_BIND_ADDRESS: "0.0.0.0"
+      SCRAPE_ALLOW_INSECURE_PLAINTEXT: "true"
       ADVERTISED_ADDRESS: conman-agent
     depends_on:
       - kong

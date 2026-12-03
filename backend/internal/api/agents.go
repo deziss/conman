@@ -1,20 +1,20 @@
 package api
 
 import (
-	"net/url"
 	"conman-backend/internal/service"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"strconv"
 	"sync"
 	"time"
 
 	"conman-backend/internal/alerts"
 	"conman-backend/internal/buildinfo"
+	"conman-backend/internal/config"
 	"conman-backend/internal/license"
 	"conman-backend/internal/metrics"
 	"conman-backend/internal/models"
@@ -29,41 +29,55 @@ import (
 // AgentHandler handles agent-related API endpoints
 
 // persistJob represents an async DB write operation queued by report ingestion.
+// snapshot carries the ALREADY-marshaled agent state: marshaling must happen
+// under h.mu in the request path, since the worker goroutine would otherwise
+// json.Marshal a live *AgentState while HTTP handlers mutate it under h.mu
+// (data race / "concurrent map iteration and map write" panic on Metrics).
 type persistJob struct {
-	agentID string
-	state   *AgentState                // snapshot to persist (nil = heartbeat-only)
-	metrics []protocol.ContainerMetrics // metrics to write (nil = skip)
+	agentID  string
+	snapshot []byte                      // marshaled AgentState to persist (nil = skip)
+	metrics  []protocol.ContainerMetrics // metrics to write (nil = skip)
+	// Timestamp writes are explicit so each caller updates exactly the columns
+	// it means to: stamping last_report from a registration, for instance,
+	// would claim a report that never arrived.
+	reportedAt      *time.Time // sets last_report when non-nil
+	heartbeatAt     *time.Time // sets last_heartbeat and status when non-nil
+	heartbeatStatus string
 }
 
 type AgentHandler struct {
-	mu           sync.RWMutex
-	agents       map[string]*AgentState
-	DB           *gorm.DB
-	MetricsStore *metrics.MetricsStore
-	License      *license.LicenseService
-	Activity     *service.ActivityService
-	writeQueue   chan persistJob
+	mu              sync.RWMutex
+	agents          map[string]*AgentState
+	DB              *gorm.DB
+	MetricsStore    *metrics.MetricsStore
+	License         *license.LicenseService
+	Activity        *service.ActivityService
+	proxyHTTPClient *http.Client
+	writeQueue      chan persistJob
+	workerWG        sync.WaitGroup
+	stopCh          chan struct{}
+	closeOnce       sync.Once
 }
 
 // AgentState holds the current state of a registered agent
 type AgentState struct {
-	ID            string                 `json:"id"`
-	Name          string                 `json:"name"`
-	HostInfo      *protocol.HostInfo     `json:"host_info"`
-	Stats         *protocol.SystemStats  `json:"stats,omitempty"`
-	LastHeartbeat time.Time              `json:"last_heartbeat"`
-	LastReport    time.Time              `json:"last_report"`
-	Status        string                 `json:"status"`
-	Mode          string                 `json:"mode"`
-	ScrapeURL     string                         `json:"scrape_url,omitempty"`
-	RuntimeType   string                          `json:"runtime_type,omitempty"`
-	Tags          []string                       `json:"tags,omitempty"`
-	Containers    []protocol.Container           `json:"containers,omitempty"`
+	ID            string                               `json:"id"`
+	Name          string                               `json:"name"`
+	HostInfo      *protocol.HostInfo                   `json:"host_info"`
+	Stats         *protocol.SystemStats                `json:"stats,omitempty"`
+	LastHeartbeat time.Time                            `json:"last_heartbeat"`
+	LastReport    time.Time                            `json:"last_report"`
+	Status        string                               `json:"status"`
+	Mode          string                               `json:"mode"`
+	ScrapeURL     string                               `json:"scrape_url,omitempty"`
+	RuntimeType   string                               `json:"runtime_type,omitempty"`
+	Tags          []string                             `json:"tags,omitempty"`
+	Containers    []protocol.Container                 `json:"containers,omitempty"`
 	Metrics       map[string]protocol.ContainerMetrics `json:"metrics,omitempty"` // Added field
-	Images        []protocol.Image               `json:"images,omitempty"`
-	Networks      []protocol.Network             `json:"networks,omitempty"`
-	Volumes       []protocol.Volume              `json:"volumes,omitempty"`
-	Events        []protocol.ContainerEvent      `json:"events,omitempty"`
+	Images        []protocol.Image                     `json:"images,omitempty"`
+	Networks      []protocol.Network                   `json:"networks,omitempty"`
+	Volumes       []protocol.Volume                    `json:"volumes,omitempty"`
+	Events        []protocol.ContainerEvent            `json:"events,omitempty"`
 }
 
 // AgentImageResponse is the API response for images with computed usage status.
@@ -144,33 +158,103 @@ func NewAgentHandler(db *gorm.DB, metricsStore *metrics.MetricsStore, lic *licen
 		License:      lic,
 		Activity:     activity,
 		writeQueue:   make(chan persistJob, writeQueueSize),
+		stopCh:       make(chan struct{}),
 	}
 	h.loadAgents()
 
 	// Start write workers
 	for i := 0; i < writeWorkers; i++ {
+		h.workerWG.Add(1)
 		go h.writeWorker()
 	}
 
 	return h
 }
 
-// writeWorker processes persist jobs from the write queue.
+// Close stops the write workers and gives queued persist jobs a chance to
+// finish before the process exits, so heartbeats/reports accepted just before
+// shutdown are not silently dropped.
+//
+// ctx is a budget for that drain. Callers must give it its own deadline rather
+// than reusing the one that server shutdown already consumed, otherwise the
+// drain starts expired and every queued write is lost anyway.
+//
+// Close is safe to call more than once. A second call waits on the same workers
+// rather than panicking by closing stopCh again, and the workers' drain loop is
+// already done, so it returns once they have exited.
+func (h *AgentHandler) Close(ctx context.Context) error {
+	h.closeOnce.Do(func() { close(h.stopCh) })
+	done := make(chan struct{})
+	go func() {
+		h.workerWG.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// writeWorker processes persist jobs from the write queue until Closed is
+// signalled, draining anything already queued first.
 func (h *AgentHandler) writeWorker() {
-	for job := range h.writeQueue {
-		// Persist agent timestamp
-		h.DB.Model(&models.Agent{}).Where("agent_id = ?", job.agentID).Update("last_report", time.Now())
-
-		// Persist snapshot
-		if job.state != nil {
-			h.persistSnapshot(job.agentID, job.state)
-		}
-
-		// Write metrics
-		if h.MetricsStore != nil && len(job.metrics) > 0 {
-			if err := h.MetricsStore.WriteMetrics(job.agentID, job.metrics); err != nil {
-				log.Printf("Write worker: failed to write metrics for agent %s: %v", job.agentID, err)
+	defer h.workerWG.Done()
+	for {
+		select {
+		case job := <-h.writeQueue:
+			h.processJob(job)
+		case <-h.stopCh:
+			// Drain already-accepted jobs, then exit.
+			for {
+				select {
+				case job := <-h.writeQueue:
+					h.processJob(job)
+				default:
+					return
+				}
 			}
+		}
+	}
+}
+
+// enqueueWrite hands a persist job to the write workers. It never blocks a
+// request handler: when the queue is saturated the job is dropped with a log
+// line rather than stalling the caller. Jobs go through the queue rather than a
+// bare goroutine so that Close() can wait for them before the process exits.
+// The bool reports whether the job was accepted, so paths whose write must not
+// be lost can react to a full queue.
+func (h *AgentHandler) enqueueWrite(job persistJob) bool {
+	select {
+	case h.writeQueue <- job:
+		return true
+	default:
+		log.Printf("Write queue full, dropping persist job for agent %s", job.agentID)
+		return false
+	}
+}
+
+func (h *AgentHandler) processJob(job persistJob) {
+	if job.reportedAt != nil {
+		h.DB.Model(&models.Agent{}).Where("agent_id = ?", job.agentID).Update("last_report", *job.reportedAt)
+	}
+	if job.heartbeatAt != nil {
+		h.DB.Model(&models.Agent{}).Where("agent_id = ?", job.agentID).Updates(map[string]interface{}{
+			"last_heartbeat": *job.heartbeatAt,
+			"status":         job.heartbeatStatus,
+		})
+	}
+
+	// Persist snapshot
+	if job.snapshot != nil {
+		h.persistSnapshot(job.agentID, job.snapshot)
+	}
+
+	// Write metrics
+	if h.MetricsStore != nil && len(job.metrics) > 0 {
+		if err := h.MetricsStore.WriteMetrics(job.agentID, job.metrics); err != nil {
+			log.Printf("Write worker: failed to write metrics for agent %s: %v", job.agentID, err)
 		}
 	}
 }
@@ -231,14 +315,37 @@ func (h *AgentHandler) loadAgents() {
 	}
 }
 
-// persistSnapshot saves the current AgentState to the database as a JSON snapshot.
-func (h *AgentHandler) persistSnapshot(agentID string, state *AgentState) {
-	data, err := json.Marshal(state)
-	if err != nil {
-		log.Printf("Failed to marshal agent snapshot for %s: %v", agentID, err)
-		return
+// cloneForSnapshotLocked returns a snapshot-safe copy of an agent state. The
+// caller must hold h.mu (read or write).
+//
+// Only the Metrics map is ever mutated in place (ReceiveReport adds keys to
+// it); every other field is replaced wholesale with freshly decoded report
+// payloads that nobody writes to afterwards. So a shallow copy plus a cloned
+// metrics map can be marshaled after the lock is released, which keeps JSON
+// encoding — pure CPU work that would otherwise serialize report ingestion
+// across all agents — out of the critical section.
+func cloneForSnapshotLocked(state *AgentState) *AgentState {
+	out := *state
+	if state.Metrics != nil {
+		out.Metrics = make(map[string]protocol.ContainerMetrics, len(state.Metrics))
+		for id, m := range state.Metrics {
+			out.Metrics[id] = m
+		}
 	}
+	// Events grows by append (ReceiveEvent), which can write into the backing
+	// array a previously taken shallow copy still points at.
+	if state.Events != nil {
+		out.Events = make([]protocol.ContainerEvent, len(state.Events))
+		copy(out.Events, state.Events)
+	}
+	return &out
+}
 
+// persistSnapshot saves an already-marshaled AgentState snapshot to the
+// database. Callers marshal a copy taken under h.mu (see
+// cloneForSnapshotLocked), so this worker-side function never touches live
+// shared state.
+func (h *AgentHandler) persistSnapshot(agentID string, data []byte) {
 	snapshot := models.AgentSnapshot{
 		AgentID:    agentID,
 		ReportJSON: data,
@@ -380,6 +487,9 @@ func (h *AgentHandler) RegisterRoutes(r chi.Router, requirePermission func(obj, 
 	r.Group(func(r chi.Router) {
 		r.Use(requirePermission("stacks", "read"))
 		r.Get("/agents/{id}/stacks", h.ProxyListStacks)
+	})
+	r.Group(func(r chi.Router) {
+		r.Use(requirePermission("stacks_secrets", "read"))
 		r.Get("/agents/{id}/stacks/{stackName}/config", h.ProxyGetStackConfig)
 	})
 	// Stacks (write)
@@ -389,7 +499,6 @@ func (h *AgentHandler) RegisterRoutes(r chi.Router, requirePermission func(obj, 
 		r.Post("/agents/{id}/stacks/{stackName}/up", h.ProxyUpStack)
 		r.Post("/agents/{id}/stacks/{stackName}/restart", h.ProxyRestartStack)
 		r.Delete("/agents/{id}/stacks/{stackName}", h.ProxyRemoveStack)
-		r.Get("/agents/{id}/stacks/{stackName}/config", h.ProxyGetStackConfig)
 		r.Post("/agents/{id}/stacks/{stackName}/config", h.ProxyUpdateStackConfig)
 		r.Put("/agents/{id}/stacks/{stackName}/config", h.ProxyUpdateStackConfig)
 	})
@@ -415,6 +524,17 @@ func (h *AgentHandler) Register(w http.ResponseWriter, r *http.Request) {
 	if err := ReadJSONLimit(w, r, &reg, 1<<20); err != nil { // 1 MiB
 		ErrorJSON(w, http.StatusBadRequest, "Invalid request body")
 		return
+	}
+	token, allowlist, allowInsecureHTTP := currentAgentSecurityConfig()
+	if !config.IsStrongAgentToken(token) {
+		ErrorJSON(w, http.StatusForbidden, "Agent authentication is not configured")
+		return
+	}
+	if reg.ScrapeURL != "" {
+		if _, err := validateAgentScrapeURL(reg.ScrapeURL, allowlist, allowInsecureHTTP); err != nil {
+			ErrorJSON(w, http.StatusBadRequest, "Scrape URL is not allowed by server configuration")
+			return
+		}
 	}
 
 	// Persist to DB
@@ -505,10 +625,18 @@ func (h *AgentHandler) Register(w http.ResponseWriter, r *http.Request) {
 
 	h.mu.Lock()
 	h.agents[reg.AgentID] = state
+	snapshotData, snapErr := json.Marshal(cloneForSnapshotLocked(state))
 	h.mu.Unlock()
 
-	// Persist snapshot to DB (async)
-	go h.persistSnapshot(reg.AgentID, state)
+	// Persist snapshot to DB on the write workers, so Close() can drain it.
+	if snapErr != nil {
+		log.Printf("Failed to marshal agent snapshot for %s: %v", reg.AgentID, snapErr)
+	} else if !h.enqueueWrite(persistJob{agentID: reg.AgentID, snapshot: snapshotData}) {
+		// Registration is one-shot and the row matters: if the queue is
+		// saturated, write inline rather than leave the agent with no snapshot
+		// to be restored from on the next boot.
+		h.persistSnapshot(reg.AgentID, snapshotData)
+	}
 
 	log.Printf("Agent registered and persisted: %s (%s)", reg.AgentName, reg.AgentID)
 
@@ -558,9 +686,14 @@ func (h *AgentHandler) RegisterLocalAgent(reg protocol.AgentRegistration) {
 
 	h.mu.Lock()
 	h.agents[reg.AgentID] = state
+	snapshotData, snapErr := json.Marshal(cloneForSnapshotLocked(state))
 	h.mu.Unlock()
 
-	go h.persistSnapshot(reg.AgentID, state)
+	if snapErr != nil {
+		log.Printf("Failed to marshal agent snapshot for %s: %v", reg.AgentID, snapErr)
+	} else if !h.enqueueWrite(persistJob{agentID: reg.AgentID, snapshot: snapshotData}) {
+		h.persistSnapshot(reg.AgentID, snapshotData)
+	}
 }
 
 // ListAgents returns all registered agents. Supports ?tag= and ?runtime= query params for filtering.
@@ -569,7 +702,6 @@ func (h *AgentHandler) ListAgents(w http.ResponseWriter, r *http.Request) {
 	filterRuntime := r.URL.Query().Get("runtime")
 
 	h.mu.RLock()
-	defer h.mu.RUnlock()
 
 	agents := make([]*AgentState, 0, len(h.agents))
 	for _, agent := range h.agents {
@@ -600,11 +732,13 @@ func (h *AgentHandler) ListAgents(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		// Return a copy with computed status to avoid data races
-		agentCopy := *agent
+		// Clone with the computed status so encoding after RUnlock cannot race
+		// with the in-place Metrics mutations ReceiveReport performs.
+		agentCopy := cloneForSnapshotLocked(agent)
 		agentCopy.Status = displayStatus
-		agents = append(agents, &agentCopy)
+		agents = append(agents, agentCopy)
 	}
+	h.mu.RUnlock()
 
 	WriteJSON(w, http.StatusOK, agents)
 }
@@ -615,14 +749,17 @@ func (h *AgentHandler) GetAgent(w http.ResponseWriter, r *http.Request) {
 
 	h.mu.RLock()
 	agent, exists := h.agents[id]
-	h.mu.RUnlock()
-
 	if !exists {
+		h.mu.RUnlock()
 		ErrorJSON(w, http.StatusNotFound, "Agent not found")
 		return
 	}
-
-	WriteJSON(w, http.StatusOK, agent)
+	// Clone under the read lock, then encode after releasing it: a slow client
+	// must not hold the lock (and thereby block report ingestion for every
+	// agent) for the duration of the response write.
+	agentCopy := cloneForSnapshotLocked(agent)
+	h.mu.RUnlock()
+	WriteJSON(w, http.StatusOK, agentCopy)
 }
 
 // DeleteAgent removes an agent and all associated data.
@@ -652,7 +789,7 @@ func (h *AgentHandler) UpdateAgentTags(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Tags []string `json:"tags"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := ReadJSON(w, r, &body); err != nil {
 		ErrorJSON(w, http.StatusBadRequest, "Invalid request body")
 		return
 	}
@@ -685,6 +822,15 @@ func (h *AgentHandler) Heartbeat(w http.ResponseWriter, r *http.Request) {
 	if err := ReadJSONLimit(w, r, &heartbeat, 1<<20); err != nil { // 1 MiB
 		ErrorJSON(w, http.StatusBadRequest, "Invalid request body")
 		return
+	}
+
+	// Sanitize status: an agent sending arbitrary strings would otherwise
+	// propagate invalid states through the UI and DB.
+	switch heartbeat.Status {
+	case "healthy", "degraded", "unhealthy":
+	default:
+		log.Printf("Heartbeat from %s: invalid status %q, defaulting to healthy", id, heartbeat.Status)
+		heartbeat.Status = "healthy"
 	}
 
 	h.mu.Lock()
@@ -724,13 +870,15 @@ func (h *AgentHandler) Heartbeat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Persist
-	go func() {
-		h.DB.Model(&models.Agent{}).Where("agent_id = ?", id).Updates(map[string]interface{}{
-			"last_heartbeat": time.Now(),
-			"status":         heartbeat.Status,
-		})
-	}()
+	// Persist on the write workers rather than an untracked goroutine, so a
+	// heartbeat accepted moments before shutdown is drained by Close() instead
+	// of being killed mid-write.
+	persistedAt := time.Now()
+	h.enqueueWrite(persistJob{
+		agentID:         id,
+		heartbeatAt:     &persistedAt,
+		heartbeatStatus: heartbeat.Status,
+	})
 
 	h.updateGauges()
 	WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -748,6 +896,10 @@ func (h *AgentHandler) ReceiveReport(w http.ResponseWriter, r *http.Request) {
 		ErrorJSON(w, http.StatusBadRequest, "Invalid request body")
 		return
 	}
+
+	var snapshotData []byte
+	var snapErr error
+	var agentSnapshot *AgentState
 
 	h.mu.Lock()
 	agent, exists := h.agents[id]
@@ -787,7 +939,7 @@ func (h *AgentHandler) ReceiveReport(w http.ResponseWriter, r *http.Request) {
 		if report.Stats != nil {
 			agent.Stats = report.Stats
 		}
-		
+
 		// Map metrics by container ID
 		if len(report.Metrics) > 0 {
 			if agent.Metrics == nil {
@@ -797,28 +949,35 @@ func (h *AgentHandler) ReceiveReport(w http.ResponseWriter, r *http.Request) {
 				agent.Metrics[m.ContainerID] = m
 			}
 		}
+
+		// Clone while holding the write lock; marshal after releasing it (see
+		// cloneForSnapshotLocked) so encoding cost does not serialize report
+		// ingestion for every other agent.
+		agentSnapshot = cloneForSnapshotLocked(agent)
 	}
 	h.mu.Unlock()
+
+	if agentSnapshot != nil {
+		snapshotData, snapErr = json.Marshal(agentSnapshot)
+	}
 
 	if !exists {
 		ErrorJSON(w, http.StatusNotFound, "Agent not registered")
 		return
 	}
 
-	// Enqueue DB writes via worker pool (non-blocking)
-	h.mu.RLock()
-	snapshotAgent := h.agents[id]
-	h.mu.RUnlock()
-
-	select {
-	case h.writeQueue <- persistJob{
-		agentID: id,
-		state:   snapshotAgent,
-		metrics: report.Metrics,
-	}:
-	default:
-		log.Printf("Write queue full, dropping persist job for agent %s", id)
+	if snapErr != nil {
+		log.Printf("Failed to marshal agent snapshot for %s: %v", id, snapErr)
 	}
+
+	// Enqueue DB writes via worker pool (non-blocking)
+	now := time.Now()
+	h.enqueueWrite(persistJob{
+		agentID:    id,
+		snapshot:   snapshotData,
+		metrics:    report.Metrics,
+		reportedAt: &now,
+	})
 
 	h.updateGauges()
 	WriteJSON(w, http.StatusAccepted, map[string]string{"status": "accepted"})
@@ -859,11 +1018,13 @@ func (h *AgentHandler) ReceiveEvent(w http.ResponseWriter, r *http.Request) {
 func (h *AgentHandler) GetAgentContainers(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 
+	// Build the response under the read lock (it only reads fields that
+	// ReceiveReport replaces wholesale under the write lock), then release
+	// before writing so a slow client cannot block report ingestion.
 	h.mu.RLock()
 	agent, exists := h.agents[id]
-	h.mu.RUnlock()
-
 	if !exists {
+		h.mu.RUnlock()
 		ErrorJSON(w, http.StatusNotFound, "Agent not found")
 		return
 	}
@@ -904,6 +1065,7 @@ func (h *AgentHandler) GetAgentContainers(w http.ResponseWriter, r *http.Request
 			NetworkTx:   networkTx,
 		})
 	}
+	h.mu.RUnlock()
 
 	WriteJSON(w, http.StatusOK, result)
 }
@@ -912,11 +1074,12 @@ func (h *AgentHandler) GetAgentContainers(w http.ResponseWriter, r *http.Request
 func (h *AgentHandler) GetAgentImages(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 
+	// ReceiveReport replaces these slices wholesale under the write lock, so
+	// the references read here stay immutable once the lock is released.
 	h.mu.RLock()
 	agent, exists := h.agents[id]
-	h.mu.RUnlock()
-
 	if !exists {
+		h.mu.RUnlock()
 		ErrorJSON(w, http.StatusNotFound, "Agent not found")
 		return
 	}
@@ -950,6 +1113,7 @@ func (h *AgentHandler) GetAgentImages(w http.ResponseWriter, r *http.Request) {
 			UpdateAvailable: false,
 		})
 	}
+	h.mu.RUnlock()
 
 	WriteJSON(w, http.StatusOK, result)
 }
@@ -958,34 +1122,39 @@ func (h *AgentHandler) GetAgentImages(w http.ResponseWriter, r *http.Request) {
 func (h *AgentHandler) GetAgentNetworks(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 
+	// Copy the reference under the lock; ReceiveReport replaces the slice
+	// wholesale under the write lock, so encoding it after unlock is safe.
 	h.mu.RLock()
 	agent, exists := h.agents[id]
-	h.mu.RUnlock()
-
 	if !exists {
+		h.mu.RUnlock()
 		ErrorJSON(w, http.StatusNotFound, "Agent not found")
 		return
 	}
+	networks := agent.Networks
+	h.mu.RUnlock()
 
-	WriteJSON(w, http.StatusOK, agent.Networks)
+	WriteJSON(w, http.StatusOK, networks)
 }
 
 // GetAgentVolumes returns volumes from a specific agent
 func (h *AgentHandler) GetAgentVolumes(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 
+	// Copy the reference under the lock; ReceiveReport replaces the slice
+	// wholesale under the write lock, so encoding it after unlock is safe.
 	h.mu.RLock()
 	agent, exists := h.agents[id]
-	h.mu.RUnlock()
-
 	if !exists {
+		h.mu.RUnlock()
 		ErrorJSON(w, http.StatusNotFound, "Agent not found")
 		return
 	}
+	volumes := agent.Volumes
+	h.mu.RUnlock()
 
-	WriteJSON(w, http.StatusOK, agent.Volumes)
+	WriteJSON(w, http.StatusOK, volumes)
 }
-
 
 // GetAgentStates implements alerts.AgentStateProvider for the alert evaluator.
 func (h *AgentHandler) GetAgentStates() map[string]alerts.AgentInfo {
@@ -1093,17 +1262,6 @@ func (h *AgentHandler) parseMetricsQuery(r *http.Request) metrics.QueryParams {
 	return params
 }
 
-// scrapeURLtoWS converts an http/https scrape URL to a ws/wss WebSocket URL.
-func scrapeURLtoWS(scrapeURL string) string {
-	if len(scrapeURL) >= 8 && scrapeURL[:8] == "https://" {
-		return "wss://" + scrapeURL[8:]
-	}
-	if len(scrapeURL) >= 7 && scrapeURL[:7] == "http://" {
-		return "ws://" + scrapeURL[7:]
-	}
-	return "ws://" + scrapeURL
-}
-
 // wsDialer is a shared dialer with a sensible handshake timeout.
 var wsDialer = &websocket.Dialer{HandshakeTimeout: 10 * time.Second}
 
@@ -1136,15 +1294,16 @@ func (h *AgentHandler) ProxyStreamExec(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	targetURL := scrapeURLtoWS(agent.ScrapeURL) + "/api/exec?id=" + containerID
+	query := url.Values{}
+	query.Set("id", containerID)
 	if shell := r.URL.Query().Get("shell"); shell != "" {
-		targetURL += "&shell=" + url.QueryEscape(shell)
+		query.Set("shell", shell)
 	}
 
-	agentConn, _, err := wsDialer.DialContext(r.Context(), targetURL, nil)
+	agentConn, _, err := h.dialAgentWebSocket(r, agent.ScrapeURL, "/api/exec", query)
 	if err != nil {
-		log.Printf("ProxyStreamExec: dial failed: %v", err)
-		http.Error(w, "Failed to connect to agent: "+err.Error(), http.StatusBadGateway)
+		log.Printf("ProxyStreamExec: agent %s dial failed: %v", agentID, err)
+		http.Error(w, "Failed to connect to agent", http.StatusBadGateway)
 		return
 	}
 	defer agentConn.Close()
@@ -1155,6 +1314,10 @@ func (h *AgentHandler) ProxyStreamExec(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer clientConn.Close()
+	// security: cap inbound frames and detect dead peers with ping/pong.
+	wsConfigure(clientConn, wsReadLimitExecInput)
+	defer wsKeepalive(clientConn, 30*time.Second, 90*time.Second)()
+	_ = clientConn.SetReadDeadline(time.Now().Add(90 * time.Second))
 
 	// Pipe
 	errCh := make(chan error, 2)
@@ -1192,46 +1355,13 @@ func (h *AgentHandler) ProxyStreamExec(w http.ResponseWriter, r *http.Request) {
 
 // ProxyListContainerFiles proxies file listing to an agent
 func (h *AgentHandler) ProxyListContainerFiles(w http.ResponseWriter, r *http.Request) {
-	agentID := chi.URLParam(r, "id")
 	containerID := chi.URLParam(r, "containerId")
 	path := r.URL.Query().Get("path")
 
-	h.mu.RLock()
-	agent, exists := h.agents[agentID]
-	h.mu.RUnlock()
-
-	if !exists {
-		http.Error(w, "Agent not found", http.StatusNotFound)
-		return
-	}
-
-	if agent.ScrapeURL == "" {
-		http.Error(w, "Agent scrape URL not configured", http.StatusBadGateway)
-		return
-	}
-
-	// Construct Agent HTTP URL (properly encoded — containerID/path are user input)
 	q := url.Values{}
 	q.Set("id", containerID)
 	q.Set("path", path)
-	targetURL := agent.ScrapeURL + "/api/files?" + q.Encode()
-
-	client := &http.Client{Timeout: 15 * time.Second}
-	resp, err := client.Get(targetURL)
-	if err != nil {
-		http.Error(w, "Failed to contact agent", http.StatusBadGateway)
-		return
-	}
-	defer resp.Body.Close()
-
-	// Copy headers
-	for k, v := range resp.Header {
-		w.Header()[k] = v
-	}
-	w.WriteHeader(resp.StatusCode)
-
-	// Copy body
-	io.Copy(w, resp.Body)
+	h.proxyRequest(w, r, http.MethodGet, "/api/files?"+q.Encode())
 }
 
 // ProxyStreamLogs proxies log streaming to an agent
@@ -1239,10 +1369,9 @@ func (h *AgentHandler) ProxyStreamLogs(w http.ResponseWriter, r *http.Request) {
 	agentID := chi.URLParam(r, "id")
 	containerID := chi.URLParam(r, "containerId")
 
-	// Pass through query params (tail, since) — strip the user JWT so it's not forwarded
-	params := r.URL.Query()
-	params.Del("token")
-	query := params.Encode()
+	// Pass through non-sensitive log filters only; credentials in query
+	// parameters are stripped by dialAgentWebSocket.
+	query := r.URL.Query()
 
 	h.mu.RLock()
 	agent, exists := h.agents[agentID]
@@ -1269,17 +1398,11 @@ func (h *AgentHandler) ProxyStreamLogs(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Build target WebSocket URL — scrapeURL is http/https, convert to ws/wss
-	targetURL := scrapeURLtoWS(agent.ScrapeURL) + "/api/logs?id=" + containerID
-	if query != "" {
-		targetURL += "&" + query
-	}
-
-	log.Printf("ProxyStreamLogs: agent=%s container=%s -> %s", agentID, containerID, targetURL)
-
-	agentConn, _, err := wsDialer.DialContext(r.Context(), targetURL, nil)
+	query.Set("id", containerID)
+	agentConn, _, err := h.dialAgentWebSocket(r, agent.ScrapeURL, "/api/logs", query)
 	if err != nil {
-		log.Printf("ProxyStreamLogs: dial failed: %v", err)
-		http.Error(w, "Failed to connect to agent: "+err.Error(), http.StatusBadGateway)
+		log.Printf("ProxyStreamLogs: agent %s dial failed: %v", agentID, err)
+		http.Error(w, "Failed to connect to agent", http.StatusBadGateway)
 		return
 	}
 	defer agentConn.Close()
@@ -1291,6 +1414,8 @@ func (h *AgentHandler) ProxyStreamLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer clientConn.Close()
+	wsConfigure(clientConn, wsReadLimitRelay)
+	defer wsPingCloser(clientConn, 30*time.Second)()
 
 	// Bidirectional pipe — stop on first error in either direction
 	errCh := make(chan error, 2)
@@ -1351,12 +1476,12 @@ func (h *AgentHandler) ProxyStreamStats(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	targetURL := scrapeURLtoWS(agent.ScrapeURL) + "/api/stats?id=" + containerID
-
-	agentConn, _, err := wsDialer.DialContext(r.Context(), targetURL, nil)
+	query := url.Values{}
+	query.Set("id", containerID)
+	agentConn, _, err := h.dialAgentWebSocket(r, agent.ScrapeURL, "/api/stats", query)
 	if err != nil {
-		log.Printf("ProxyStreamStats: dial failed: %v", err)
-		http.Error(w, "Failed to connect to agent: "+err.Error(), http.StatusBadGateway)
+		log.Printf("ProxyStreamStats: agent %s dial failed: %v", agentID, err)
+		http.Error(w, "Failed to connect to agent", http.StatusBadGateway)
 		return
 	}
 	defer agentConn.Close()
@@ -1367,6 +1492,10 @@ func (h *AgentHandler) ProxyStreamStats(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	defer clientConn.Close()
+	// security: cap inbound frames; a failed keepalive ping closes the
+	// socket so a zombie browser tab can't pin the agent connection open.
+	wsConfigure(clientConn, wsReadLimitRelay)
+	defer wsPingCloser(clientConn, 30*time.Second)()
 
 	// Pipe
 	errCh := make(chan error, 2)
@@ -1387,7 +1516,7 @@ func (h *AgentHandler) ProxyStreamStats(w http.ResponseWriter, r *http.Request) 
 
 	go func() {
 		for {
-		    // We don't expect input from client for stats, but keep pipe open
+			// We don't expect input from client for stats, but keep pipe open
 			_, _, err := clientConn.ReadMessage()
 			if err != nil {
 				errCh <- err
@@ -1398,10 +1527,3 @@ func (h *AgentHandler) ProxyStreamStats(w http.ResponseWriter, r *http.Request) 
 
 	<-errCh
 }
-
-
-
-
-
-
-

@@ -299,6 +299,6 @@ func TestContainerStats(t *testing.T) {
 		t.Errorf("Stats container ID mismatch: got %s, want %s", stats.ContainerID, container.ID)
 	}
 
-	t.Logf("Container %s stats: CPU=%.2f%%, Memory=%.2f%%", 
+	t.Logf("Container %s stats: CPU=%.2f%%, Memory=%.2f%%",
 		container.Name, stats.CPUPercent, stats.MemoryPercent)
 }

@@ -5,6 +5,8 @@ import (
 	"conman-backend/internal/license"
 	"net/http"
 	"strings"
+
+	"github.com/go-chi/chi/v5"
 )
 
 type LicenseHandler struct {
@@ -13,6 +15,20 @@ type LicenseHandler struct {
 
 func NewLicenseHandler(svc *license.LicenseService) *LicenseHandler {
 	return &LicenseHandler{Service: svc}
+}
+
+func (h *LicenseHandler) RegisterRoutes(r chi.Router, requirePermission func(obj, act string) func(http.Handler) http.Handler) {
+	r.Group(func(r chi.Router) {
+		r.Use(requirePermission("license", "read"))
+		r.Get("/license", h.GetLicenseInfo)
+		r.Get("/license/plans", h.GetPlans)
+	})
+	r.Group(func(r chi.Router) {
+		r.Use(requirePermission("license", "write"))
+		r.Post("/license/activate", h.ActivateLicense)
+		r.Post("/license/deactivate", h.DeactivateLicense)
+		r.Post("/license/validate", h.ValidateLicense)
+	})
 }
 
 // GetLicenseInfo returns the current license state.
@@ -199,7 +215,7 @@ func (h *LicenseHandler) GetPlans(w http.ResponseWriter, r *http.Request) {
 			Description:     "Mission-critical infrastructure with strict governance, compliance, and custom deployments.",
 			MonthlyPriceUSD: 79,
 			YearlyPriceUSD:  790, // Save 20%
-			MaxHosts:        -1, // Unlimited
+			MaxHosts:        -1,  // Unlimited
 			Popular:         false,
 			Features:        []string{"stacks", "alerts", "multi_host", "update_check", "rbac", "sso", "audit_logs"},
 			Benefits: []string{

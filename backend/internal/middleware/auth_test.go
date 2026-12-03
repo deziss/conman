@@ -174,7 +174,7 @@ func TestAgentAuthMiddleware(t *testing.T) {
 	})
 
 	t.Run("wrong token — 401", func(t *testing.T) {
-		config.AppConfig = &config.Config{AgentToken: "correct-token"}
+		config.AppConfig = &config.Config{AgentToken: "correct-agent-token-0123456789abcdef"}
 		req := httptest.NewRequest(http.MethodPost, "/agents/register", nil)
 		req.Header.Set("X-Agent-Token", "wrong-token")
 		rec := httptest.NewRecorder()
@@ -185,13 +185,24 @@ func TestAgentAuthMiddleware(t *testing.T) {
 	})
 
 	t.Run("correct token — passes", func(t *testing.T) {
+		config.AppConfig = &config.Config{AgentToken: "correct-agent-token-0123456789abcdef"}
+		req := httptest.NewRequest(http.MethodPost, "/agents/register", nil)
+		req.Header.Set("X-Agent-Token", "correct-agent-token-0123456789abcdef")
+		rec := httptest.NewRecorder()
+		wrapped.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Errorf("status = %d, want %d", rec.Code, http.StatusOK)
+		}
+	})
+
+	t.Run("short configured token — reject all requests", func(t *testing.T) {
 		config.AppConfig = &config.Config{AgentToken: "correct-token"}
 		req := httptest.NewRequest(http.MethodPost, "/agents/register", nil)
 		req.Header.Set("X-Agent-Token", "correct-token")
 		rec := httptest.NewRecorder()
 		wrapped.ServeHTTP(rec, req)
-		if rec.Code != http.StatusOK {
-			t.Errorf("status = %d, want %d", rec.Code, http.StatusOK)
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("status = %d, want %d", rec.Code, http.StatusForbidden)
 		}
 	})
 }

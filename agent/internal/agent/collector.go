@@ -56,7 +56,7 @@ func (a *Agent) collectImages(ctx context.Context) error {
 	a.mu.Lock()
 	a.images = images
 	a.mu.Unlock()
-	
+
 	log.Printf("Collected %d images", len(images))
 
 	return nil
@@ -72,7 +72,7 @@ func (a *Agent) collectNetworks(ctx context.Context) error {
 	a.mu.Lock()
 	a.networks = networks
 	a.mu.Unlock()
-	
+
 	log.Printf("Collected %d networks", len(networks))
 
 	return nil
@@ -88,7 +88,7 @@ func (a *Agent) collectVolumes(ctx context.Context) error {
 	a.mu.Lock()
 	a.volumes = volumes
 	a.mu.Unlock()
-	
+
 	log.Printf("Collected %d volumes", len(volumes))
 
 	return nil

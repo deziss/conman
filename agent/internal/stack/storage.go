@@ -7,8 +7,100 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"sync"
 	"time"
 )
+
+var stackNameRe = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+
+// ValidStackName reports whether name is safe to use as a single path
+// component (no separators, no "..", no empty names).
+func ValidStackName(name string) bool {
+	if name == "." || name == ".." {
+		return false
+	}
+	return stackNameRe.MatchString(name)
+}
+
+// registryMu serializes read-modify-write cycles of .registry.json.
+var registryMu sync.Mutex
+
+// RegistryPath returns the path of the shared stack registry for baseDir.
+func RegistryPath(baseDir string) string {
+	return filepath.Join(baseDir, ".registry.json")
+}
+
+// LoadRegistry reads the stack registry (name → config dir). It returns an
+// error when the file exists but is unreadable or corrupt so callers can
+// distinguish "empty registry" from "unknown registry state" and avoid
+// destructive actions based on a false-empty view.
+func LoadRegistry(baseDir string) (map[string]string, error) {
+	registryMu.Lock()
+	defer registryMu.Unlock()
+	return loadRegistryLocked(baseDir)
+}
+
+func loadRegistryLocked(baseDir string) (map[string]string, error) {
+	path := RegistryPath(baseDir)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			// Fallback to legacy /tmp/conman-stacks/.registry.json if present
+			if legacyData, lerr := os.ReadFile("/tmp/conman-stacks/.registry.json"); lerr == nil {
+				var legacy map[string]string
+				if json.Unmarshal(legacyData, &legacy) == nil {
+					return legacy, nil
+				}
+			}
+			return map[string]string{}, nil
+		}
+		return nil, fmt.Errorf("failed to read stack registry: %w", err)
+	}
+	var reg map[string]string
+	if err := json.Unmarshal(data, &reg); err != nil {
+		return nil, fmt.Errorf("corrupt stack registry %s: %w", path, err)
+	}
+	if reg == nil {
+		reg = map[string]string{}
+	}
+	return reg, nil
+}
+
+// SaveRegistry atomically persists the registry to disk.
+func SaveRegistry(baseDir string, reg map[string]string) error {
+	registryMu.Lock()
+	defer registryMu.Unlock()
+	return saveRegistryLocked(baseDir, reg)
+}
+
+func saveRegistryLocked(baseDir string, reg map[string]string) error {
+	if err := os.MkdirAll(baseDir, 0755); err != nil {
+		return err
+	}
+	data, err := json.Marshal(reg)
+	if err != nil {
+		return err
+	}
+	path := RegistryPath(baseDir)
+	tmpPath := path + ".tmp"
+	return writeAtomic(tmpPath, path, data)
+}
+
+// UpdateRegistry performs an atomic read-modify-write of the registry under
+// the registry mutex. mutate may delete or add entries. If the registry is
+// unreadable/corrupt the mutation is skipped and the error returned.
+func UpdateRegistry(baseDir string, mutate func(reg map[string]string)) error {
+	registryMu.Lock()
+	defer registryMu.Unlock()
+
+	reg, err := loadRegistryLocked(baseDir)
+	if err != nil {
+		return err
+	}
+	mutate(reg)
+	return saveRegistryLocked(baseDir, reg)
+}
 
 // StackSpec captures the declarative metadata for a persistent stack.
 type StackSpec struct {
@@ -72,6 +164,9 @@ func (s *Storage) WriteStackFiles(name, composeContent, envContent, origin strin
 	if name == "" {
 		return nil, fmt.Errorf("stack name cannot be empty")
 	}
+	if !ValidStackName(name) {
+		return nil, fmt.Errorf("invalid stack name %q: only [A-Za-z0-9._-] allowed", name)
+	}
 
 	stackDir := s.GetStackDir(name)
 	if err := os.MkdirAll(stackDir, 0755); err != nil {
@@ -107,10 +202,13 @@ func (s *Storage) WriteStackFiles(name, composeContent, envContent, origin strin
 	}
 
 	specData, err := json.MarshalIndent(spec, "", "  ")
-	if err == nil {
-		specPath := filepath.Join(stackDir, ".conman.spec.json")
-		tmpSpecPath := filepath.Join(stackDir, ".conman.spec.json.tmp")
-		_ = writeAtomic(tmpSpecPath, specPath, specData)
+	if err != nil {
+		return nil, fmt.Errorf("failed to encode spec metadata: %w", err)
+	}
+	specPath := filepath.Join(stackDir, ".conman.spec.json")
+	tmpSpecPath := filepath.Join(stackDir, ".conman.spec.json.tmp")
+	if err := writeAtomic(tmpSpecPath, specPath, specData); err != nil {
+		return nil, fmt.Errorf("failed to write spec metadata: %w", err)
 	}
 
 	return spec, nil

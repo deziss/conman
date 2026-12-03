@@ -34,18 +34,33 @@ func TestInitCasbin_BootstrapPolicy(t *testing.T) {
 		{"admin can write images", "admin", "images", "write", true},
 		{"admin can manage agents", "admin", "agents", "write", true},
 		{"admin can manage stacks", "admin", "stacks", "write", true},
+		{"admin can read the audit trail", "admin", "activities", "read", true},
 
 		// viewer: containers:read only
 		{"viewer can read containers", "viewer", "containers", "read", true},
+		{"viewer cannot read the audit trail", "viewer", "activities", "read", false},
 		{"viewer cannot write containers", "viewer", "containers", "write", false},
 		{"viewer cannot read images", "viewer", "images", "read", false},
 		{"viewer cannot touch agents", "viewer", "agents", "read", false},
+		{"viewer can read environments", "viewer", "environments", "read", true},
+		{"viewer cannot write environments", "viewer", "environments", "write", false},
+		{"viewer can read stacks", "viewer", "stacks", "read", true},
+		{"viewer cannot write stacks", "viewer", "stacks", "write", false},
+		{"viewer cannot read stack secrets", "viewer", "stacks_secrets", "read", false},
+		{"viewer can read alerts", "viewer", "alerts", "read", true},
+		{"viewer cannot write alerts", "viewer", "alerts", "write", false},
+		{"viewer can read scanner status", "viewer", "scanner", "read", true},
+		{"viewer cannot manage scanner", "viewer", "scanner", "write", false},
+		{"viewer can read license", "viewer", "license", "read", true},
+		{"viewer cannot change license", "viewer", "license", "write", false},
 
 		// operator: containers:* only
 		{"operator can read containers", "operator", "containers", "read", true},
 		{"operator can write containers", "operator", "containers", "write", true},
 		{"operator cannot write images", "operator", "images", "write", false},
 		{"operator cannot manage stacks", "operator", "stacks", "write", false},
+		{"operator cannot manage alerts", "operator", "alerts", "write", false},
+		{"operator cannot read the audit trail", "operator", "activities", "read", false},
 
 		// unknown role / anonymous: nothing
 		{"anonymous denied everything", "anonymous", "containers", "read", false},

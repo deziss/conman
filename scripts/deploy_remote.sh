@@ -1,10 +1,16 @@
 #!/bin/bash
 set -e
 
-# Configuration
-REMOTE_USER="user"
-REMOTE_PASS="1234"
-REMOTE_HOST="192.168.122.235"
+# Configuration — supplied via environment; no credentials in the repo.
+#   REMOTE_USER / REMOTE_HOST are required.
+#   Prefer SSH keys (then REMOTE_PASS stays unset). If you must use a
+#   password, export REMOTE_PASS in your shell; sshpass will use it and
+#   warn. Host key checking stays ON by default — set
+#   SSH_HOST_KEY_CHECKING=no only on throwaway lab networks.
+: "${REMOTE_USER:?export REMOTE_USER first}"
+: "${REMOTE_HOST:?export REMOTE_HOST first}"
+REMOTE_PASS="${REMOTE_PASS:-}"
+SSH_HOST_KEY_CHECKING="${SSH_HOST_KEY_CHECKING:-yes}"
 IMAGE_NAME="conman-agent"
 IMAGE_TAG="latest"
 SERVER_URL="http://192.168.122.1:5173" # Assuming this is the host IP reachable from the VM
@@ -18,11 +24,21 @@ docker build --platform linux/amd64 -t ${IMAGE_NAME}:${IMAGE_TAG} -f agent/Docke
 echo "💾 Saving image to tarball..."
 docker save ${IMAGE_NAME}:${IMAGE_TAG} | gzip > conman-agent.tar.gz
 
+# Route traffic through ssh (or sshpass when REMOTE_PASS is exported) so
+# plain `ssh ... <<EOF` heredocs keep working.
+if [ -n "${REMOTE_PASS}" ]; then
+  SSH_CMD=(sshpass -p "${REMOTE_PASS}" ssh -o "StrictHostKeyChecking=${SSH_HOST_KEY_CHECKING}")
+  SCP_CMD=(sshpass -p "${REMOTE_PASS}" scp -o "StrictHostKeyChecking=${SSH_HOST_KEY_CHECKING}")
+else
+  SSH_CMD=(ssh -o "StrictHostKeyChecking=${SSH_HOST_KEY_CHECKING}")
+  SCP_CMD=(scp -o "StrictHostKeyChecking=${SSH_HOST_KEY_CHECKING}")
+fi
+
 echo "📦 Transferring image to ${REMOTE_HOST}..."
-sshpass -p "${REMOTE_PASS}" scp -o StrictHostKeyChecking=no conman-agent.tar.gz ${REMOTE_USER}@${REMOTE_HOST}:~/conman-agent.tar.gz
+"${SCP_CMD[@]}" conman-agent.tar.gz ${REMOTE_USER}@${REMOTE_HOST}:~/conman-agent.tar.gz
 
 echo "🔄 Deploying on remote host..."
-sshpass -p "${REMOTE_PASS}" ssh -o StrictHostKeyChecking=no ${REMOTE_USER}@${REMOTE_HOST} << EOF
+"${SSH_CMD[@]}" ${REMOTE_USER}@${REMOTE_HOST} << EOF
   echo "📥 Loading image..."
   gunzip -c ~/conman-agent.tar.gz | docker load
 

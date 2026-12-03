@@ -2,6 +2,7 @@ package service
 
 import (
 	"conman-backend/internal/models"
+	"encoding/hex"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -10,6 +11,20 @@ import (
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 )
+
+func TestTrivyImageUsesImmutableOfficialDigest(t *testing.T) {
+	const prefix = "aquasec/trivy@sha256:"
+	if !strings.HasPrefix(trivyImage, prefix) {
+		t.Fatalf("Trivy image %q is not pinned to an immutable digest", trivyImage)
+	}
+	digest := strings.TrimPrefix(trivyImage, prefix)
+	if len(digest) != 64 {
+		t.Fatalf("Trivy image digest length = %d, want 64", len(digest))
+	}
+	if _, err := hex.DecodeString(digest); err != nil {
+		t.Fatalf("Trivy image digest is not valid hexadecimal: %v", err)
+	}
+}
 
 func setupTestDB(t *testing.T) *gorm.DB {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})

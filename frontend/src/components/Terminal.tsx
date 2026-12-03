@@ -83,7 +83,13 @@ export const Terminal = ({ containerId, agentId }: TerminalProps) => {
     if (!agentId) {
       term.write('\r\n\x1b[31mError: No host selected. Please select a host from the sidebar.\x1b[0m\r\n');
       setStatus('closed');
-      return;
+      // Dispose this terminal on the early-return path; otherwise it leaks and a
+      // second instance is opened when agentId later arrives.
+      return () => {
+        xtermRef.current = null;
+        fitAddonRef.current = null;
+        term.dispose();
+      };
     }
 
     const shellParam = selectedShell !== 'auto' ? `&shell=${encodeURIComponent(selectedShell)}` : '';
@@ -169,7 +175,12 @@ export const Terminal = ({ containerId, agentId }: TerminalProps) => {
 
     return () => {
       window.removeEventListener('resize', handleResize);
+      // Detach handlers before closing so no event writes into a disposed terminal
+      socket.onmessage = null;
+      socket.onclose = null;
+      socket.onerror = null;
       socket.close();
+      socketRef.current = null;
       term.dispose();
     };
   }, [containerId, agentId, selectedShell, reconnectKey]);

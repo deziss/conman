@@ -17,8 +17,6 @@ import (
 	"gorm.io/gorm"
 )
 
-
-
 type Middleware struct {
 	DB *gorm.DB
 }
@@ -72,7 +70,13 @@ func (m *Middleware) AuthMiddleware(next http.Handler) http.Handler {
 		}
 
 		if tokenString == "" {
-			tokenString = r.URL.Query().Get("token")
+			// security: query-string tokens leak into access logs, browser
+			// history and Referer headers. Browsers cannot set headers on a
+			// WebSocket handshake, so only genuine upgrade requests may
+			// authenticate with ?token=.
+			if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+				tokenString = r.URL.Query().Get("token")
+			}
 		}
 
 		if tokenString == "" {
@@ -85,7 +89,7 @@ func (m *Middleware) AuthMiddleware(next http.Handler) http.Handler {
 				return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
 			}
 			return []byte(config.AppConfig.SecretKey), nil
-		})
+		}, jwt.WithValidMethods([]string{"HS256"}))
 
 		if err != nil || !token.Valid {
 			api.ErrorJSON(w, http.StatusUnauthorized, "Invalid token")
@@ -98,7 +102,7 @@ func (m *Middleware) AuthMiddleware(next http.Handler) http.Handler {
 				api.ErrorJSON(w, http.StatusUnauthorized, "Invalid token claims")
 				return
 			}
-			
+
 			var user models.User
 			if err := m.DB.First(&user, uint(userIDFloat)).Error; err != nil {
 				api.ErrorJSON(w, http.StatusUnauthorized, "User not found")
@@ -118,11 +122,11 @@ func (m *Middleware) AuthMiddleware(next http.Handler) http.Handler {
 // If AGENT_TOKEN is not configured, all agent requests are rejected (secure by default).
 func AgentAuthMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		token := config.AppConfig.AgentToken
-		if token == "" {
-			api.ErrorJSON(w, http.StatusForbidden, "Agent authentication not configured on server")
+		if config.AppConfig == nil || !config.IsStrongAgentToken(config.AppConfig.AgentToken) {
+			api.ErrorJSON(w, http.StatusForbidden, "Agent authentication is not configured with a sufficiently long token")
 			return
 		}
+		token := config.AppConfig.AgentToken
 
 		// Check X-Agent-Token header first, then fall back to Authorization: Bearer
 		agentToken := r.Header.Get("X-Agent-Token")
@@ -153,7 +157,7 @@ func (m *Middleware) RequirePermission(obj, act string) func(http.Handler) http.
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			role, ok := r.Context().Value(models.RoleContextKey).(string)
 			if !ok {
-                role = "anonymous"
+				role = "anonymous"
 			}
 
 			if state, ok := r.Context().Value(models.LicenseContextKey).(*license.LicenseState); !ok || state == nil || !state.HasFeature("rbac") {

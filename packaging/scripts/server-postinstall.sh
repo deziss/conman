@@ -3,12 +3,29 @@ set -e
 
 ENV_FILE=/etc/conman/server.env
 
-# Generate real secrets on first install — the shipped server.env ships with
-# the literal placeholder "change-me-in-production" for both SECRET_KEY and
-# MASTER_API_KEY, and the server refuses to boot with either value set.
-# Package config files are marked noreplace, so this only runs once: on
-# upgrades the admin's already-customized env file is left untouched.
-if [ -f "$ENV_FILE" ] && grep -q "^SECRET_KEY=change-me-in-production$" "$ENV_FILE" 2>/dev/null; then
+# Generate required secrets when their config entries are empty or still have
+# the legacy placeholder. Existing customized values are never overwritten.
+needs_generated_secret() {
+    key=$1
+    ! grep -q "^${key}=" "$ENV_FILE" 2>/dev/null ||
+        grep -Eq "^${key}=($|change-me-in-production$)" "$ENV_FILE" 2>/dev/null
+}
+
+set_generated_secret_if_unset() {
+    key=$1
+    value=$2
+    if grep -q "^${key}=" "$ENV_FILE" 2>/dev/null; then
+        if grep -Eq "^${key}=($|change-me-in-production$)" "$ENV_FILE" 2>/dev/null; then
+            sed -i "s|^${key}=.*$|${key}=${value}|" "$ENV_FILE"
+        fi
+    else
+        printf '%s=%s\n' "$key" "$value" >> "$ENV_FILE"
+    fi
+}
+
+if [ -f "$ENV_FILE" ] && {
+    needs_generated_secret SECRET_KEY || needs_generated_secret MASTER_API_KEY
+}; then
     if command -v openssl >/dev/null 2>&1; then
         RAND_SECRET_KEY=$(openssl rand -hex 32)
         RAND_MASTER_KEY=$(openssl rand -hex 32)
@@ -16,8 +33,8 @@ if [ -f "$ENV_FILE" ] && grep -q "^SECRET_KEY=change-me-in-production$" "$ENV_FI
         RAND_SECRET_KEY=$(head -c32 /dev/urandom | od -An -tx1 | tr -d ' \n')
         RAND_MASTER_KEY=$(head -c32 /dev/urandom | od -An -tx1 | tr -d ' \n')
     fi
-    sed -i "s/^SECRET_KEY=change-me-in-production$/SECRET_KEY=${RAND_SECRET_KEY}/" "$ENV_FILE"
-    sed -i "s/^MASTER_API_KEY=change-me-in-production$/MASTER_API_KEY=${RAND_MASTER_KEY}/" "$ENV_FILE"
+    set_generated_secret_if_unset SECRET_KEY "$RAND_SECRET_KEY"
+    set_generated_secret_if_unset MASTER_API_KEY "$RAND_MASTER_KEY"
     chmod 640 "$ENV_FILE"
 fi
 

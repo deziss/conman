@@ -26,6 +26,13 @@ const decodeToken = (token: string): Record<string, any> | null => {
   }
 };
 
+// Client-side expiry check only (no signature verification — the server is the authority)
+const isTokenExpired = (token: string): boolean => {
+  const decoded = decodeToken(token);
+  if (!decoded || typeof decoded.exp !== 'number') return false;
+  return decoded.exp * 1000 <= Date.now();
+};
+
 // Helper to get initials from a name
 export const getInitials = (name: string | null | undefined): string => {
   if (!name || typeof name !== 'string') return 'U';
@@ -46,8 +53,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     const token = localStorage.getItem('token');
     const storedUser = localStorage.getItem('user');
-    
-    if (token) {
+
+    if (token && isTokenExpired(token)) {
+      // Expired JWT: start logged out instead of treating it as a valid session
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+    } else if (token) {
       setIsAuthenticated(true);
       
       // Try to load user from localStorage first
@@ -100,6 +111,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const logout = () => {
     localStorage.removeItem('token');
     localStorage.removeItem('user');
+    // Also drop persisted host selection so the next user doesn't inherit it.
+    localStorage.removeItem('currentHostId');
     setIsAuthenticated(false);
     setUser(null);
   };

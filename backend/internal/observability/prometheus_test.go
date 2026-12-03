@@ -64,7 +64,7 @@ func TestResponseWriter_Flush(t *testing.T) {
 	// (Note: httptest.ResponseRecorder actually implements Flusher, so we need a truly plain one)
 	type plainWriter struct{ http.ResponseWriter }
 	rw2 := &responseWriter{ResponseWriter: plainWriter{httptest.NewRecorder()}}
-	
+
 	// Should not panic
 	rw2.Flush()
 }

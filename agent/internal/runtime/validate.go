@@ -7,6 +7,22 @@ import (
 	"strings"
 )
 
+// ValidateCLIPositional rejects user-supplied strings that a CLI binary would
+// parse as an option (leading '-') when placed in argv as a positional
+// argument. Static/flag-value args do not need it.
+func ValidateCLIPositional(kind, value string) error {
+	if value == "" {
+		return fmt.Errorf("%s is required", kind)
+	}
+	if strings.HasPrefix(value, "-") {
+		return fmt.Errorf("invalid %s: must not start with '-'", kind)
+	}
+	if strings.ContainsAny(value, " \t\r\n") {
+		return fmt.Errorf("invalid %s", kind)
+	}
+	return nil
+}
+
 // ValidateRootlessPort checks if a port can be bound in rootless Podman mode
 // Rootless Podman cannot bind to ports < 1024 without special configuration
 func (p *PodmanProvider) ValidateRootlessPort(ctx context.Context, port int) error {

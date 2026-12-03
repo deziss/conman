@@ -25,7 +25,7 @@ interface EnvVariableTableProps {
     readOnly?: boolean;
 }
 
-const SENSITIVE_KEY_PATTERNS = [
+export const SENSITIVE_KEY_PATTERNS = [
     'PASS', 'SECRET', 'KEY', 'TOKEN', 'AUTH', 'CRED', 'PRIVATE', 'CERT', 'DATABASE_URL'
 ];
 

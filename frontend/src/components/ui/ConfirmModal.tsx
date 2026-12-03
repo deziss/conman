@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { Dialog, Transition } from '@headlessui/react';
 import { ExclamationTriangleIcon, InformationCircleIcon } from '@heroicons/react/24/outline';
 import clsx from 'clsx';
@@ -29,15 +29,26 @@ export const ConfirmModal = ({
   isLoading = false,
 }: ConfirmModalProps) => {
   const [internalLoading, setInternalLoading] = useState(false);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
   const effectiveLoading = isLoading || internalLoading;
 
+  // Reset the inline error whenever the dialog is (re)opened
+  useEffect(() => {
+    if (isOpen) setConfirmError(null);
+  }, [isOpen]);
+
   const handleConfirm = async () => {
+    setConfirmError(null);
+    setInternalLoading(true);
     try {
-      setInternalLoading(true);
       await onConfirm();
+      // Success: close. Callers that track their own isOpen are unaffected (idempotent).
+      onClose();
+    } catch (err: any) {
+      // Failure: keep the dialog open so the user sees the row is still there and why.
+      setConfirmError(err?.message || err?.response?.data?.error || err?.response?.data || 'The action failed. Please try again.');
     } finally {
       setInternalLoading(false);
-      onClose();
     }
   };
 
@@ -97,6 +108,16 @@ export const ConfirmModal = ({
                       <div className="text-xs text-slate-600 dark:text-slate-300 font-medium">
                         Backend task running on agent host... Please wait.
                       </div>
+                    </div>
+                  )}
+
+                  {confirmError && !effectiveLoading && (
+                    <div
+                      role="alert"
+                      className="mt-4 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 flex items-start space-x-2 text-xs text-rose-600 dark:text-rose-400 font-medium"
+                    >
+                      <ExclamationTriangleIcon className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>{confirmError}</span>
                     </div>
                   )}
 

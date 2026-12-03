@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -35,6 +36,18 @@ type ReconcileResult struct {
 // NewStorageWithBaseDir is an alias constructor for tests and specific directories
 func NewStorageWithBaseDir(baseDir string) *Storage {
 	return NewStorage(baseDir)
+}
+
+// serviceNameRe matches valid docker compose service names. TargetService is
+// passed to "docker compose up" as a positional argv element, so anything
+// outside this charset (in particular a leading '-', which would be parsed as
+// an option) is rejected.
+var serviceNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
+
+// ValidServiceName reports whether name is safe to pass as a compose service
+// argument.
+func ValidServiceName(name string) bool {
+	return serviceNameRe.MatchString(name)
 }
 
 // ValidateComposeYAML validates that content is valid YAML containing a non-empty services section
@@ -84,6 +97,12 @@ func ParseEnvContent(content string) map[string]string {
 func CreateStackBackup(stackDir string) error {
 	composePath := filepath.Join(stackDir, "docker-compose.yml")
 	envPath := filepath.Join(stackDir, ".env")
+	specPath := filepath.Join(stackDir, ".conman.spec.json")
+
+	// Clear stale backups before taking a new snapshot.
+	_ = os.Remove(composePath + ".bak")
+	_ = os.Remove(envPath + ".bak")
+	_ = os.Remove(specPath + ".bak")
 
 	if _, err := os.Stat(composePath); err == nil {
 		if err := copyFile(composePath, composePath+".bak"); err != nil {
@@ -95,6 +114,11 @@ func CreateStackBackup(stackDir string) error {
 			return fmt.Errorf("failed to backup env file: %w", err)
 		}
 	}
+	if _, err := os.Stat(specPath); err == nil {
+		if err := copyFile(specPath, specPath+".bak"); err != nil {
+			return fmt.Errorf("failed to backup spec metadata: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -102,16 +126,28 @@ func CreateStackBackup(stackDir string) error {
 func RestoreStackBackup(stackDir string) error {
 	composePath := filepath.Join(stackDir, "docker-compose.yml")
 	envPath := filepath.Join(stackDir, ".env")
+	specPath := filepath.Join(stackDir, ".conman.spec.json")
 
 	if _, err := os.Stat(composePath + ".bak"); err == nil {
 		if err := copyFile(composePath+".bak", composePath); err != nil {
 			return fmt.Errorf("failed to restore compose file: %w", err)
 		}
+	} else {
+		_ = os.Remove(composePath)
 	}
 	if _, err := os.Stat(envPath + ".bak"); err == nil {
 		if err := copyFile(envPath+".bak", envPath); err != nil {
 			return fmt.Errorf("failed to restore env file: %w", err)
 		}
+	} else {
+		_ = os.Remove(envPath)
+	}
+	if _, err := os.Stat(specPath + ".bak"); err == nil {
+		if err := copyFile(specPath+".bak", specPath); err != nil {
+			return fmt.Errorf("failed to restore spec metadata: %w", err)
+		}
+	} else {
+		_ = os.Remove(specPath)
 	}
 	return nil
 }
@@ -120,8 +156,10 @@ func RestoreStackBackup(stackDir string) error {
 func RemoveStackBackup(stackDir string) {
 	composeBak := filepath.Join(stackDir, "docker-compose.yml.bak")
 	envBak := filepath.Join(stackDir, ".env.bak")
+	specBak := filepath.Join(stackDir, ".conman.spec.json.bak")
 	os.Remove(composeBak)
 	os.Remove(envBak)
+	os.Remove(specBak)
 }
 
 func copyFile(src, dst string) error {
@@ -149,6 +187,12 @@ func ReconcileStack(ctx context.Context, storage *Storage, req ReconcileRequest)
 		return nil, fmt.Errorf("stack name is required")
 	}
 
+	// Reject service names that could be parsed as options by docker compose
+	// before touching disk: TargetService lands in exec argv verbatim.
+	if req.TargetService != "" && !ValidServiceName(req.TargetService) {
+		return nil, fmt.Errorf("invalid target service name %q: only [a-z0-9][a-z0-9_-] up to 63 chars are allowed", req.TargetService)
+	}
+
 	if err := ValidateComposeYAML(req.ComposeContent); err != nil {
 		return nil, fmt.Errorf("invalid compose yaml: %w", err)
 	}
@@ -173,6 +217,9 @@ func ReconcileStack(ctx context.Context, storage *Storage, req ReconcileRequest)
 	args = append(args, "up", "-d", "--remove-orphans", "--no-build")
 
 	if req.TargetService != "" {
+		if !ValidServiceName(req.TargetService) {
+			return nil, fmt.Errorf("invalid target service name %q: only [a-z0-9][a-z0-9_-] up to 63 chars are allowed", req.TargetService)
+		}
 		args = append(args, req.TargetService)
 	}
 

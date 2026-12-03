@@ -9,7 +9,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.unified
-    image: conman-server:latest
+    image: ${CONMAN_SERVER_IMAGE:-conman-server:latest}
     container_name: conman-server
     restart: unless-stopped
     ports:
@@ -26,14 +26,20 @@ services:
       - DATABASE_DSN=host=conman-db port=5432 user=conman password=${POSTGRES_PASSWORD:-conman} dbname=conman sslmode=disable
       - SECRET_KEY=${SECRET_KEY:?Set SECRET_KEY to a random secret, e.g. openssl rand -hex 32}
       - ADMIN_EMAIL=${ADMIN_EMAIL:-admin@example.com}
-      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-admin}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
       - MASTER_API_KEY=${MASTER_API_KEY:?Set MASTER_API_KEY to a random secret, e.g. openssl rand -hex 32}
-      - AGENT_TOKEN=${AGENT_TOKEN:-conman-dev-token}
+      - AGENT_TOKEN=${AGENT_TOKEN:?Set AGENT_TOKEN to a random secret, e.g. openssl rand -hex 32}
+      - AGENT_SCRAPE_ALLOWLIST=${AGENT_SCRAPE_ALLOWLIST:-conman-local-agent}
+      # The local agent uses HTTP only on this private Compose network.
+      - AGENT_ALLOW_INSECURE_HTTP=${AGENT_ALLOW_INSECURE_HTTP:-true}
       - STATIC_DIR=/app/static
       - CORS_ORIGINS=http://localhost:5173
-      - LICENSE_KEY=${LICENSE_KEY:-LIC-CE59FC1F-10A7D142-580CC51A-940F50DA}
+      - LICENSE_KEY=${LICENSE_KEY:-}
       - LICENCIA_URL=${LICENCIA_URL:-http://licencia-api:3000}
-      - LICENCIA_API_KEY=${LICENCIA_API_KEY:-lic_live_799066d72598994537339b8dcd3b3e02c0a591ad6a81e6eb0801aa8679881e56}
+      - LICENCIA_API_KEY=${LICENCIA_API_KEY:-}
+      # UNUSED: no code reads COM0_API_URL (Com0 channels take their endpoint from
+      # per-channel config) or PAYMENT_SIMULATE. Kept as placeholders only; they
+      # have no effect on the server.
       - COM0_API_URL=${COM0_API_URL:-http://control-plane:4000}
       - PAYMENT_SIMULATE=${PAYMENT_SIMULATE:-true}
     healthcheck:
@@ -51,7 +57,7 @@ services:
     build:
       context: ./agent
       dockerfile: Dockerfile
-    image: conman-agent:latest
+    image: ${CONMAN_AGENT_IMAGE:-conman-agent:latest}
     container_name: conman-local-agent
     restart: unless-stopped
     extra_hosts:
@@ -64,11 +70,15 @@ services:
       - AGENT_ID=local-agent
       - AGENT_NAME=Local Agent
       - CONMAN_SERVER_URL=http://conman-server:5173
-      - CONMAN_SERVER_TOKEN=${AGENT_TOKEN:-conman-dev-token}
+      - CONMAN_SERVER_TOKEN=${AGENT_TOKEN:?Set AGENT_TOKEN to a random secret, e.g. openssl rand -hex 32}
       - AGENT_MODE=hybrid
       - COLLECT_INTERVAL=10s
       - SCRAPE_PORT=5073
       - SCRAPE_ENABLED=true
+      # Local Agent and server communicate over the private Compose network.
+      - CONMAN_ALLOW_INSECURE_TRANSPORT=true
+      - SCRAPE_BIND_ADDRESS=0.0.0.0
+      - SCRAPE_ALLOW_INSECURE_PLAINTEXT=true
       - ADVERTISED_ADDRESS=conman-local-agent
     depends_on:
       conman-server:

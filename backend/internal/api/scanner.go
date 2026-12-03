@@ -159,12 +159,18 @@ func (h *ScannerHandler) GetImageVulnerabilities(w http.ResponseWriter, r *http.
 }
 
 // RegisterRoutes registers scanner management routes
-func (h *ScannerHandler) RegisterRoutes(r chi.Router) {
+func (h *ScannerHandler) RegisterRoutes(r chi.Router, requirePermission func(obj, act string) func(http.Handler) http.Handler) {
 	r.Route("/scanner", func(r chi.Router) {
-		r.Get("/trivy/status", h.GetTrivyStatus)
-		r.Post("/trivy/start", h.StartTrivy)
-		r.Post("/trivy/stop", h.StopTrivy)
-		r.Post("/trivy/prune-cache", h.PruneCache)
+		r.Group(func(r chi.Router) {
+			r.Use(requirePermission("scanner", "read"))
+			r.Get("/trivy/status", h.GetTrivyStatus)
+		})
+		r.Group(func(r chi.Router) {
+			r.Use(requirePermission("scanner", "write"))
+			r.Post("/trivy/start", h.StartTrivy)
+			r.Post("/trivy/stop", h.StopTrivy)
+			r.Post("/trivy/prune-cache", h.PruneCache)
+		})
 	})
 }
 

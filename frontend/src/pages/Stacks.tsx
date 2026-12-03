@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import api from '../services/api';
 import toast from 'react-hot-toast';
 import { 
@@ -31,11 +31,17 @@ interface Stack {
     ConfigFiles: string;
 }
 
+// Stack status helpers (statuses arrive lowercase from the backend, normalize defensively)
+const normalizeStackStatus = (status: string) => (status || '').toLowerCase();
+const canStartStack = (status: string) => ['exited', 'stopped', 'partial', 'error'].includes(normalizeStackStatus(status));
+const canRestartStack = (status: string) => normalizeStackStatus(status) === 'active';
+const isTransientStackStatus = (status: string) => ['deploying', 'updating', 'stopping'].includes(normalizeStackStatus(status));
+
 export const Stacks = () => {
     const { hasFeature } = useLicense();
-    if (!hasFeature('stacks')) {
-        return <UpgradePrompt feature="Stack Management" requiredTier="pro" />;
-    }
+    // License gate is evaluated only in returned JSX (below every hook) so hook
+    // order stays stable when the license resolves asynchronously.
+    const gateOpen = !hasFeature('stacks');
 
     const { currentHost } = useHost();
     const { density } = useSettings();
@@ -61,7 +67,20 @@ export const Stacks = () => {
     const [searchQuery, setSearchQuery] = useState('');
     const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'partial' | 'exited'>('all');
     const [copiedPath, setCopiedPath] = useState<string | null>(null);
-    const [actionLoading, setActionLoading] = useState<{ name: string; action: string } | null>(null);
+    // Actions are keyed per stack so concurrent actions don't clobber each other's spinners
+    const [actionLoading, setActionLoading] = useState<Record<string, string>>({});
+    const beginAction = (name: string, action: string) =>
+        setActionLoading(prev => ({ ...prev, [name]: action }));
+    const endAction = (name: string) =>
+        setActionLoading(prev => {
+            if (!(name in prev)) return prev;
+            const next = { ...prev };
+            delete next[name];
+            return next;
+        });
+
+    // Generation guard: only the newest fetch may apply its response (poll race protection)
+    const fetchGenRef = useRef(0);
 
     // Form State for new stack
     const [newName, setNewName] = useState('');
@@ -69,22 +88,29 @@ export const Stacks = () => {
     const [newEnv, setNewEnv] = useState('');
 
     const fetchStacks = async () => {
-        if (!currentHost) return;
+        if (!currentHost) {
+            setLoading(false);
+            return;
+        }
+        const gen = ++fetchGenRef.current;
         try {
             const { data } = await api.get(`/agents/${currentHost.id}/stacks`);
+            if (gen !== fetchGenRef.current) return;
             setStacks(data || []);
+            setLoading(false);
         } catch (error) {
             console.error("Fetch stacks failed", error);
-        } finally {
+            if (gen !== fetchGenRef.current) return;
             setLoading(false);
         }
     };
 
     useEffect(() => {
+        if (gateOpen) return;
         fetchStacks();
         const interval = setInterval(fetchStacks, 10000);
         return () => clearInterval(interval);
-    }, [currentHost]);
+    }, [currentHost, gateOpen]);
 
     const handleCopyPath = (path: string, e: React.MouseEvent) => {
         e.stopPropagation();
@@ -126,17 +152,20 @@ export const Stacks = () => {
             await api.delete(`/agents/${currentHost.id}/stacks/${encodeURIComponent(confirmDelete.id)}`);
             toast.success('Stack removed');
             await fetchStacks();
+            setConfirmDelete({ isOpen: false, id: '' });
         } catch (error: any) {
-            toast.error(`Failed to delete stack: ${error.response?.data || error.message}`);
+            // Re-throw so ConfirmModal stays open with the error surfaced inline
+            const msg = `Failed to delete stack: ${error.response?.data || error.message}`;
+            toast.error(msg);
+            throw new Error(msg);
         } finally {
             setIsDeleting(false);
-            setConfirmDelete({ isOpen: false, id: '' });
         }
     };
 
     const handleUp = async (name: string) => {
         if (!currentHost) return;
-        setActionLoading({ name, action: 'up' });
+        beginAction(name, 'up');
         try {
             await api.post(`/agents/${currentHost.id}/stacks/${encodeURIComponent(name)}/up`);
             toast.success(`Starting stack ${name}...`);
@@ -144,13 +173,13 @@ export const Stacks = () => {
         } catch (error: any) {
             toast.error(`Failed to start stack: ${error.response?.data || error.message}`);
         } finally {
-            setActionLoading(null);
+            endAction(name);
         }
     };
 
     const handleRestart = async (name: string) => {
         if (!currentHost) return;
-        setActionLoading({ name, action: 'restart' });
+        beginAction(name, 'restart');
         try {
             await api.post(`/agents/${currentHost.id}/stacks/${encodeURIComponent(name)}/restart`);
             toast.success(`Restarting stack ${name}...`);
@@ -158,7 +187,7 @@ export const Stacks = () => {
         } catch (error: any) {
             toast.error(`Failed to restart stack: ${error.response?.data || error.message}`);
         } finally {
-            setActionLoading(null);
+            endAction(name);
         }
     };
 
@@ -181,10 +210,12 @@ export const Stacks = () => {
 
     // Status pill renderer
     const renderStatusBadge = (status: string, compact = false) => {
-        const s = (status || '').toLowerCase();
+        const s = normalizeStackStatus(status);
         const isAct = s === 'active';
         const isPart = s === 'partial';
         const isExit = s === 'exited' || s === 'stopped';
+        const isError = s === 'error';
+        const isBusy = isTransientStackStatus(status);
 
         return (
             <span className={clsx(
@@ -193,7 +224,9 @@ export const Stacks = () => {
                 isAct && "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30",
                 isPart && "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30",
                 isExit && "bg-slate-500/10 text-slate-600 dark:text-slate-400 border border-slate-500/30",
-                !isAct && !isPart && !isExit && "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/30"
+                isError && "bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/30",
+                isBusy && "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30",
+                !isAct && !isPart && !isExit && !isError && !isBusy && "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/30"
             )}>
                 <span className={clsx(
                     "rounded-full shrink-0",
@@ -201,12 +234,18 @@ export const Stacks = () => {
                     isAct && "bg-emerald-500 animate-pulse",
                     isPart && "bg-amber-500",
                     isExit && "bg-slate-400",
-                    !isAct && !isPart && !isExit && "bg-cyan-500"
+                    isError && "bg-rose-500",
+                    isBusy && "bg-amber-500 animate-pulse",
+                    !isAct && !isPart && !isExit && !isError && !isBusy && "bg-cyan-500"
                 )} />
                 <span>{status}</span>
             </span>
         );
     };
+
+    if (gateOpen) {
+        return <UpgradePrompt feature="Stack Management" requiredTier="pro" />;
+    }
 
     return (
         <div className="p-4 sm:p-6 space-y-4 sm:space-y-5 animate-fade-in">
@@ -336,7 +375,8 @@ export const Stacks = () => {
                         : "grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
                 )}>
                     {filteredStacks.map(stack => {
-                        const isActionRunning = actionLoading?.name === stack.Name;
+                        const runningAction = actionLoading[stack.Name];
+                        const isActionRunning = runningAction !== undefined || isTransientStackStatus(stack.Status);
                         const shortPath = stack.ConfigFiles ? stack.ConfigFiles.split('/').pop() || stack.ConfigFiles : '';
 
                         return (
@@ -393,28 +433,28 @@ export const Stacks = () => {
                                         Compose Stack
                                     </span>
                                     <div className="flex items-center gap-1">
-                                        {(stack.Status === 'exited' || stack.Status === 'partial') && (
+                                        {canStartStack(stack.Status) && (
                                             <button 
                                                 onClick={() => handleUp(stack.Name)} 
                                                 disabled={isActionRunning}
                                                 title="Start (Compose Up)" 
-                                                className="p-1.5 text-slate-400 hover:text-emerald-500 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 rounded-md transition-colors"
+                                                className="p-1.5 text-slate-400 hover:text-emerald-500 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 rounded-md transition-colors disabled:opacity-40 disabled:hover:text-slate-400 disabled:hover:bg-transparent"
                                             >
-                                                {isActionRunning && actionLoading?.action === 'up' ? (
+                                                {runningAction === 'up' ? (
                                                     <ArrowPathIcon className="w-4 h-4 animate-spin text-emerald-500" />
                                                 ) : (
                                                     <PlayIcon className="w-4 h-4" />
                                                 )}
                                             </button>
                                         )}
-                                        {stack.Status === 'active' && (
+                                        {canRestartStack(stack.Status) && (
                                             <button 
                                                 onClick={() => handleRestart(stack.Name)} 
                                                 disabled={isActionRunning}
                                                 title="Restart Stack" 
-                                                className="p-1.5 text-slate-400 hover:text-cyan-500 hover:bg-cyan-50 dark:hover:bg-cyan-500/10 rounded-md transition-colors"
+                                                className="p-1.5 text-slate-400 hover:text-cyan-500 hover:bg-cyan-50 dark:hover:bg-cyan-500/10 rounded-md transition-colors disabled:opacity-40 disabled:hover:text-slate-400 disabled:hover:bg-transparent"
                                             >
-                                                {isActionRunning && actionLoading?.action === 'restart' ? (
+                                                {runningAction === 'restart' ? (
                                                     <ArrowPathIcon className="w-4 h-4 animate-spin text-cyan-500" />
                                                 ) : (
                                                     <ArrowPathIcon className="w-4 h-4" />
@@ -457,7 +497,8 @@ export const Stacks = () => {
                             </thead>
                             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 text-xs">
                                 {filteredStacks.map(stack => {
-                                    const isActionRunning = actionLoading?.name === stack.Name;
+                                    const runningAction = actionLoading[stack.Name];
+                                    const isActionRunning = runningAction !== undefined || isTransientStackStatus(stack.Status);
                                     return (
                                         <tr 
                                             key={stack.Name}
@@ -510,28 +551,28 @@ export const Stacks = () => {
                                             {/* Actions */}
                                             <td className="px-4 py-2.5 text-right whitespace-nowrap">
                                                 <div className="flex items-center justify-end gap-1">
-                                                    {(stack.Status === 'exited' || stack.Status === 'partial') && (
+                                                    {canStartStack(stack.Status) && (
                                                         <button 
                                                             onClick={() => handleUp(stack.Name)} 
                                                             disabled={isActionRunning}
                                                             title="Start (Compose Up)" 
-                                                            className="p-1.5 text-slate-400 hover:text-emerald-500 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 rounded-md transition-colors"
+                                                            className="p-1.5 text-slate-400 hover:text-emerald-500 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 rounded-md transition-colors disabled:opacity-40 disabled:hover:text-slate-400 disabled:hover:bg-transparent"
                                                         >
-                                                            {isActionRunning && actionLoading?.action === 'up' ? (
+                                                            {runningAction === 'up' ? (
                                                                 <ArrowPathIcon className="w-3.5 h-3.5 animate-spin text-emerald-500" />
                                                             ) : (
                                                                 <PlayIcon className="w-3.5 h-3.5" />
                                                             )}
                                                         </button>
                                                     )}
-                                                    {stack.Status === 'active' && (
+                                                    {canRestartStack(stack.Status) && (
                                                         <button 
                                                             onClick={() => handleRestart(stack.Name)} 
                                                             disabled={isActionRunning}
                                                             title="Restart Stack" 
-                                                            className="p-1.5 text-slate-400 hover:text-cyan-500 hover:bg-cyan-50 dark:hover:bg-cyan-500/10 rounded-md transition-colors"
+                                                            className="p-1.5 text-slate-400 hover:text-cyan-500 hover:bg-cyan-50 dark:hover:bg-cyan-500/10 rounded-md transition-colors disabled:opacity-40 disabled:hover:text-slate-400 disabled:hover:bg-transparent"
                                                         >
-                                                            {isActionRunning && actionLoading?.action === 'restart' ? (
+                                                            {runningAction === 'restart' ? (
                                                                 <ArrowPathIcon className="w-3.5 h-3.5 animate-spin text-cyan-500" />
                                                             ) : (
                                                                 <ArrowPathIcon className="w-3.5 h-3.5" />

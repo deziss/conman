@@ -96,4 +96,3 @@ type DiskUsage struct {
 	VolumesSize    int64 `json:"volumes_size"`
 	BuildCacheSize int64 `json:"build_cache_size"`
 }
-

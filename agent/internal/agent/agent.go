@@ -2,10 +2,13 @@ package agent
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -18,27 +21,37 @@ import (
 
 // Agent is the main agent struct
 type Agent struct {
-	cfg        *Config
-	runtime    runtime.ContainerRuntime
-	httpServer *http.Server
-	stackStore *stack.Storage
+	cfg          *Config
+	runtime      runtime.ContainerRuntime
+	httpServer   *http.Server
+	stackStore   *stack.Storage
+	serverPinsMu sync.Mutex
+	serverPins   *serverAddressPins
 
 	// State
-	mu           sync.RWMutex
-	hostInfo     *protocol.HostInfo
-	stats        *protocol.SystemStats
-	containers   []protocol.Container
-	images       []protocol.Image
-	networks     []protocol.Network
-	volumes      []protocol.Volume
-	metrics      []protocol.ContainerMetrics
-	registered   bool
-	lastReport   time.Time
-	lastHeartbeat time.Time
+	mu         sync.RWMutex
+	hostInfo   *protocol.HostInfo
+	stats      *protocol.SystemStats
+	containers []protocol.Container
+	images     []protocol.Image
+	networks   []protocol.Network
+	volumes    []protocol.Volume
+	metrics    []protocol.ContainerMetrics
+	registered bool
+	// registerFailed records that a (re-)registration attempt failed after a
+	// previous success or after the initial registration deadline expired.
+	registerFailed bool
+	// Consecutive push/heartbeat failures tracked on the Agent (under mu) so
+	// that the heartbeat and health endpoints can report a real status.
+	pushFailures      int
+	heartbeatFailures int
+	lastReport        time.Time
+	lastHeartbeat     time.Time
 
 	// Channels
-	eventsCh chan protocol.ContainerEvent
-	stopCh   chan struct{}
+	eventsCh  chan protocol.ContainerEvent
+	stopCh    chan struct{}
+	closeOnce sync.Once
 
 	// Report buffer for offline resilience
 	buffer *ReportBuffer
@@ -46,6 +59,10 @@ type Agent struct {
 
 // New creates a new agent instance
 func New(cfg *Config) (*Agent, error) {
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+
 	// Create runtime provider based on configuration
 	runtimeCfg := runtime.RuntimeConfig{
 		Type:       runtime.RuntimeType(cfg.RuntimeType),
@@ -62,7 +79,7 @@ func New(cfg *Config) (*Agent, error) {
 	// Verify runtime connection
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	
+
 	if err := runtimeProvider.Ping(ctx); err != nil {
 		return nil, fmt.Errorf("failed to connect to runtime (%s): %w", cfg.RuntimeType, err)
 	}
@@ -70,6 +87,7 @@ func New(cfg *Config) (*Agent, error) {
 	return &Agent{
 		cfg:        cfg,
 		runtime:    runtimeProvider,
+		serverPins: newServerAddressPins(),
 		eventsCh:   make(chan protocol.ContainerEvent, 100),
 		stopCh:     make(chan struct{}),
 		buffer:     NewReportBuffer(),
@@ -159,10 +177,13 @@ func (a *Agent) Run(ctx context.Context) error {
 
 // Shutdown gracefully stops the agent
 func (a *Agent) Shutdown(ctx context.Context) error {
-	close(a.stopCh)
+	a.closeOnce.Do(func() { close(a.stopCh) })
 
-	if a.httpServer != nil {
-		if err := a.httpServer.Shutdown(ctx); err != nil {
+	a.mu.RLock()
+	srv := a.httpServer
+	a.mu.RUnlock()
+	if srv != nil {
+		if err := srv.Shutdown(ctx); err != nil {
 			return fmt.Errorf("failed to shutdown HTTP server: %w", err)
 		}
 	}
@@ -248,6 +269,33 @@ func (a *Agent) runMetricsCollector(ctx context.Context) {
 
 // runScrapeServer starts HTTP server for Prometheus-style scraping
 func (a *Agent) runScrapeServer(ctx context.Context) {
+	server := &http.Server{
+		Addr:      net.JoinHostPort(a.cfg.ScrapeBindAddress, strconv.Itoa(a.cfg.ScrapePort)),
+		Handler:   a.scrapeHandler(),
+		TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12},
+	}
+	a.mu.Lock()
+	a.httpServer = server
+	a.mu.Unlock()
+
+	log.Printf("Starting scrape server on %s", server.Addr)
+
+	go func() {
+		var err error
+		if a.cfg.TLSCert != "" && a.cfg.TLSKey != "" {
+			err = server.ListenAndServeTLS(a.cfg.TLSCert, a.cfg.TLSKey)
+		} else {
+			err = server.ListenAndServe()
+		}
+		if err != http.ErrServerClosed {
+			log.Printf("HTTP server error: %v", err)
+		}
+	}()
+
+	<-ctx.Done()
+}
+
+func (a *Agent) scrapeHandler() http.Handler {
 	mux := http.NewServeMux()
 
 	// Health endpoint
@@ -257,12 +305,12 @@ func (a *Agent) runScrapeServer(ctx context.Context) {
 	mux.HandleFunc("/api/info", a.handleInfo)
 	mux.HandleFunc("/api/containers", a.handleContainers)
 	mux.HandleFunc("/api/images", a.handleImages)
-    mux.HandleFunc("/api/images/pull", a.handlePullImage)
+	mux.HandleFunc("/api/images/pull", a.handlePullImage)
 	mux.HandleFunc("/api/networks", a.handleNetworks)
 	mux.HandleFunc("/api/volumes", a.handleVolumes)
 	mux.HandleFunc("/api/metrics", a.handleMetrics)
 	mux.HandleFunc("/api/report", a.handleFullReport)
-	
+
 	// Inspection Endpoints
 	mux.HandleFunc("/api/containers/inspect", a.handleInspectContainer)
 	mux.HandleFunc("/api/images/inspect", a.handleInspectImage)
@@ -270,18 +318,20 @@ func (a *Agent) runScrapeServer(ctx context.Context) {
 	mux.HandleFunc("/api/networks/duplicate", a.handleDuplicateNetwork)
 	mux.HandleFunc("/api/networks/connect", a.handleConnectNetwork)
 	mux.HandleFunc("/api/volumes/inspect", a.handleInspectVolume)
-    mux.HandleFunc("/api/images/check-update", a.handleCheckImageUpdate)
-    mux.HandleFunc("/api/images/scan", a.handleScanImage)
-    mux.HandleFunc("/api/stacks", func(w http.ResponseWriter, r *http.Request) {
-        switch r.Method {
-            case "GET": a.handleListStacks(w, r)
-            case "POST": a.handleCreateStack(w, r)
-        }
-    })
-    mux.HandleFunc("/api/stacks/up", a.handleUpStack)
-    mux.HandleFunc("/api/stacks/restart", a.handleRestartStack)
-    mux.HandleFunc("/api/stacks/remove", a.handleRemoveStack)
-    mux.HandleFunc("/api/stacks/config", a.handleStackConfig)
+	mux.HandleFunc("/api/images/check-update", a.handleCheckImageUpdate)
+	mux.HandleFunc("/api/images/scan", a.handleScanImage)
+	mux.HandleFunc("/api/stacks", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case "GET":
+			a.handleListStacks(w, r)
+		case "POST":
+			a.handleCreateStack(w, r)
+		}
+	})
+	mux.HandleFunc("/api/stacks/up", a.handleUpStack)
+	mux.HandleFunc("/api/stacks/restart", a.handleRestartStack)
+	mux.HandleFunc("/api/stacks/remove", a.handleRemoveStack)
+	mux.HandleFunc("/api/stacks/config", a.handleStackConfig)
 
 	mux.HandleFunc("/api/system/df", a.handleSystemDF)
 	mux.HandleFunc("/api/system/prune", a.handleSystemPrune)
@@ -292,18 +342,18 @@ func (a *Agent) runScrapeServer(ctx context.Context) {
 
 	// Prometheus-compatible operational metrics for the agent itself
 	mux.HandleFunc("/prom/metrics", a.handlePromMetrics)
-	
-    // Container Lifecycle Endpoints
-    mux.HandleFunc("/api/containers/start", a.handleStartContainer)
-    mux.HandleFunc("/api/containers/stop", a.handleStopContainer)
-    mux.HandleFunc("/api/containers/restart", a.handleRestartContainer)
-    mux.HandleFunc("/api/containers/top", a.handleContainerTop)
-    mux.HandleFunc("/api/containers/processes", a.handleContainerTop)
-    mux.HandleFunc("/api/containers/remove", a.handleRemoveContainer)
-    mux.HandleFunc("/api/containers/adopt-stack", a.handleAdoptContainerToStack)
-    mux.HandleFunc("/api/images/remove", a.handleRemoveImage)
-    mux.HandleFunc("/api/networks/remove", a.handleRemoveNetwork)
-    mux.HandleFunc("/api/volumes/remove", a.handleRemoveVolume)
+
+	// Container Lifecycle Endpoints
+	mux.HandleFunc("/api/containers/start", a.handleStartContainer)
+	mux.HandleFunc("/api/containers/stop", a.handleStopContainer)
+	mux.HandleFunc("/api/containers/restart", a.handleRestartContainer)
+	mux.HandleFunc("/api/containers/top", a.handleContainerTop)
+	mux.HandleFunc("/api/containers/processes", a.handleContainerTop)
+	mux.HandleFunc("/api/containers/remove", a.handleRemoveContainer)
+	mux.HandleFunc("/api/containers/adopt-stack", a.handleAdoptContainerToStack)
+	mux.HandleFunc("/api/images/remove", a.handleRemoveImage)
+	mux.HandleFunc("/api/networks/remove", a.handleRemoveNetwork)
+	mux.HandleFunc("/api/volumes/remove", a.handleRemoveVolume)
 
 	// Remote Control Endpoints
 	mux.HandleFunc("/api/exec", a.handleStreamExec)
@@ -314,38 +364,36 @@ func (a *Agent) runScrapeServer(ctx context.Context) {
 	mux.HandleFunc("/api/logs", a.handleStreamLogs)
 	mux.HandleFunc("/api/stats", a.handleStreamStats)
 
+	return agentAPIAuth(a.cfg.ServerToken, mux)
+}
 
-	a.httpServer = &http.Server{
-		Addr:    fmt.Sprintf(":%d", a.cfg.ScrapePort),
-		Handler: mux,
+// healthStatusLocked derives the agent health status from push/heartbeat
+// failures, pending buffered reports, and registration state.
+// Callers must hold a.mu (read or write lock).
+func (a *Agent) healthStatusLocked() string {
+	failures := a.pushFailures
+	if a.heartbeatFailures > failures {
+		failures = a.heartbeatFailures
 	}
-
-	log.Printf("Starting scrape server on port %d", a.cfg.ScrapePort)
-
-	go func() {
-		if err := a.httpServer.ListenAndServe(); err != http.ErrServerClosed {
-			log.Printf("HTTP server error: %v", err)
-		}
-	}()
-
-	<-ctx.Done()
+	if !a.registered && failures >= 3 {
+		return "unhealthy"
+	}
+	if failures > 0 || a.registerFailed || a.buffer.Size() > 0 {
+		return "degraded"
+	}
+	return "healthy"
 }
 
 // HTTP Handlers
 func (a *Agent) handleHealth(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"status":    "healthy",
-		"agent_id":  a.cfg.AgentID,
-		"agent_name": a.cfg.AgentName,
-		"uptime":    time.Since(a.lastReport).String(),
-	})
+	_, _ = w.Write([]byte("{\"status\":\"ok\"}\n"))
 }
 
 func (a *Agent) handleInfo(w http.ResponseWriter, r *http.Request) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	
+
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"agent_id":   a.cfg.AgentID,
@@ -454,7 +502,7 @@ func (a *Agent) handleImages(w http.ResponseWriter, r *http.Request) {
 func (a *Agent) handleNetworks(w http.ResponseWriter, r *http.Request) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	
+
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(a.networks)
 }
@@ -462,7 +510,7 @@ func (a *Agent) handleNetworks(w http.ResponseWriter, r *http.Request) {
 func (a *Agent) handleVolumes(w http.ResponseWriter, r *http.Request) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	
+
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(a.volumes)
 }
@@ -470,7 +518,7 @@ func (a *Agent) handleVolumes(w http.ResponseWriter, r *http.Request) {
 func (a *Agent) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	
+
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(a.metrics)
 }
@@ -478,7 +526,7 @@ func (a *Agent) handleMetrics(w http.ResponseWriter, r *http.Request) {
 func (a *Agent) handleFullReport(w http.ResponseWriter, r *http.Request) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	
+
 	report := a.buildReport()
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(report)

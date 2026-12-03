@@ -24,13 +24,13 @@ type User struct {
 
 type APIKey struct {
 	gorm.Model
-	Key         string `gorm:"uniqueIndex" json:"-"` // full secret — never serialized (see api.apiKeyResponse)
-	Name        string
-	UserID      uint
-	User        User
-	Role        string // Effective role for this key
-	LastUsedAt  int64
-	ExpiresAt   int64 // 0 for no expiry
+	Key        string `gorm:"uniqueIndex" json:"-"` // full secret — never serialized (see api.apiKeyResponse)
+	Name       string
+	UserID     uint
+	User       User
+	Role       string // Effective role for this key
+	LastUsedAt int64
+	ExpiresAt  int64 // 0 for no expiry
 }
 
 type Environment struct {
@@ -52,11 +52,11 @@ type Container struct {
 	IPAddress   string   `json:"ip_address"`
 	CPUUsage    string   `json:"cpu_usage"`
 	MemoryUsage string   `json:"memory_usage"`
-	DiskIO      string   `json:"disk_io"`      // New field for Disk I/O
+	DiskIO      string   `json:"disk_io"` // New field for Disk I/O
 }
 
 type ContainerAction struct {
-    Message string `json:"message"`
+	Message string `json:"message"`
 }
 
 type Image struct {
@@ -141,12 +141,12 @@ type AlertChannel struct {
 // AlertEvent records a fired alert instance.
 type AlertEvent struct {
 	gorm.Model
-	RuleID    uint
-	Rule      AlertRule
-	AgentID   string
-	Message   string
-	FiredAt   time.Time
-	Resolved  bool
+	RuleID   uint
+	Rule     AlertRule
+	AgentID  string
+	Message  string
+	FiredAt  time.Time
+	Resolved bool
 }
 
 // AgentSnapshot stores the latest full report from an agent, persisted to DB
@@ -164,20 +164,19 @@ type Activity struct {
 	gorm.Model
 	AgentID      string    `gorm:"index" json:"agent_id"`
 	AgentName    string    `json:"agent_name"`
-	Type         string    `gorm:"index" json:"type"` // "container", "image", "volume", "network", "stack", "host", "user", "system"
-	Action       string    `gorm:"index" json:"action"` // "oom_killed", "crashed", "stopped", "started", "restarted", "created", "deleted", "unhealthy", "killed", "login", etc.
+	Type         string    `gorm:"index" json:"type"`                    // "container", "image", "volume", "network", "stack", "host", "user", "system"
+	Action       string    `gorm:"index" json:"action"`                  // "oom_killed", "crashed", "stopped", "started", "restarted", "created", "deleted", "unhealthy", "killed", "login", etc.
 	Severity     string    `gorm:"index;default:'info'" json:"severity"` // "info", "warning", "error", "critical"
-	TargetID     string    `json:"target_id"` // Container ID, Image ID, Volume Name, etc.
-	TargetName   string    `gorm:"index" json:"target_name"` // Container Name, Image Tag, Volume Name, etc.
-	Actor        string    `json:"actor"` // "user:admin@example.com", "system:oom-killer", "docker-engine", "external-cli", "host-system"
-	ActorType    string    `json:"actor_type"` // "user", "system", "engine", "external"
-	Details      string    `json:"details"` // Detailed description (e.g. "Container killed due to Out of Memory (OOM, Exit Code 137)")
+	TargetID     string    `json:"target_id"`                            // Container ID, Image ID, Volume Name, etc.
+	TargetName   string    `gorm:"index" json:"target_name"`             // Container Name, Image Tag, Volume Name, etc.
+	Actor        string    `json:"actor"`                                // "user:admin@example.com", "system:oom-killer", "docker-engine", "external-cli", "host-system"
+	ActorType    string    `json:"actor_type"`                           // "user", "system", "engine", "external"
+	Details      string    `json:"details"`                              // Detailed description (e.g. "Container killed due to Out of Memory (OOM, Exit Code 137)")
 	ExitCode     string    `json:"exit_code,omitempty"`
 	Reason       string    `json:"reason,omitempty"`
 	MetadataJSON []byte    `gorm:"type:bytes" json:"metadata,omitempty"`
 	Timestamp    time.Time `gorm:"index" json:"timestamp"`
 }
-
 
 // VulnerabilityItem represents a single detected CVE/vulnerability
 type VulnerabilityItem struct {
@@ -199,7 +198,7 @@ type VulnerabilityReport struct {
 	gorm.Model
 	ImageID       string    `gorm:"index" json:"image_id"`
 	ImageTag      string    `gorm:"index" json:"image_tag"`
-	Status        string    `json:"status"` // "scanning", "completed", "failed"
+	Status        string    `json:"status"`  // "scanning", "completed", "failed"
 	Scanner       string    `json:"scanner"` // "trivy"
 	CriticalCount int       `json:"critical_count"`
 	HighCount     int       `json:"high_count"`

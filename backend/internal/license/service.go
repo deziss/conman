@@ -129,16 +129,53 @@ func (svc *LicenseService) Stop() {
 // GetState returns a thread-safe snapshot of the current license state.
 func (svc *LicenseService) GetState() *LicenseState {
 	svc.mu.RLock()
+	expired := svc.graceExpiredLocked()
+	svc.mu.RUnlock()
+
+	// Grace expiry detected on the hot path: demote the stored state once so
+	// CanAddHost/features/restart-load don't keep serving Pro from a dead
+	// grace window. Idempotent — after the first demotion the guard is false.
+	if expired {
+		svc.demoteExpiredGrace()
+	}
+
+	svc.mu.RLock()
 	defer svc.mu.RUnlock()
 
 	// Check if grace period has expired
-	if svc.state.GracePeriod && svc.state.GracePeriodEnd != nil && time.Now().After(*svc.state.GracePeriodEnd) {
+	if svc.graceExpiredLocked() {
 		cs := communityState()
 		cs.Error = "Grace period expired. License reverted to Community."
 		return cs
 	}
 
 	return svc.state
+}
+
+// graceExpiredLocked reports whether the stored state is in an expired grace
+// window. Caller must hold svc.mu (read or write).
+func (svc *LicenseService) graceExpiredLocked() bool {
+	return svc.state.GracePeriod && svc.state.GracePeriodEnd != nil && time.Now().After(*svc.state.GracePeriodEnd)
+}
+
+// demoteExpiredGrace demotes an expired grace period to Community once, under
+// a short write lock, and clears the stale grace window in the DB cache row.
+func (svc *LicenseService) demoteExpiredGrace() {
+	svc.mu.Lock()
+	if !svc.graceExpiredLocked() {
+		svc.mu.Unlock()
+		return
+	}
+	cs := communityState()
+	cs.Error = "Grace period expired. License reverted to Community."
+	cs.LicenseKeyMask = svc.state.LicenseKeyMask
+	svc.state = cs
+	svc.mu.Unlock()
+
+	svc.db.Model(&models.LicenseCache{}).Where("1 = 1").
+		Updates(map[string]interface{}{"grace_period_end": nil, "last_error": cs.Error})
+
+	log.Println("License: grace period expired, demoted stored state to Community")
 }
 
 // Activate validates a new license key and updates the state.
@@ -404,15 +441,15 @@ func (svc *LicenseService) persistCache(key string, state *LicenseState) {
 	featuresJSON, _ := json.Marshal(state.Features)
 
 	cache := models.LicenseCache{
-		LicenseKey:    key,
-		Tier:          state.Tier,
-		Valid:         state.Valid,
-		Expiry:        state.Expiry,
-		MaxHosts:      state.MaxHosts,
-		Features:      string(featuresJSON),
-		MachineID:     svc.hwID,
-		LastValidated: state.LastValidated,
-		LastError:     state.Error,
+		LicenseKey:     key,
+		Tier:           state.Tier,
+		Valid:          state.Valid,
+		Expiry:         state.Expiry,
+		MaxHosts:       state.MaxHosts,
+		Features:       string(featuresJSON),
+		MachineID:      svc.hwID,
+		LastValidated:  state.LastValidated,
+		LastError:      state.Error,
 		GracePeriodEnd: state.GracePeriodEnd,
 	}
 

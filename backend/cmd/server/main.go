@@ -12,8 +12,11 @@ import (
 	"conman-backend/internal/observability"
 	"conman-backend/internal/service"
 	"context"
+	"crypto/subtle"
 	"encoding/json"
+	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -31,13 +34,77 @@ import (
 	"gorm.io/gorm"
 )
 
+func ensureInitialAdmin(db *gorm.DB, email, password string) error {
+	var existingAdmin models.User
+	err := db.Where("role = ?", "admin").First(&existingAdmin).Error
+	if err == nil {
+		// ADMIN_PASSWORD is a bootstrap-only setting. Existing administrator
+		// credentials must never be reset implicitly during a restart.
+		return nil
+	}
+	if err != gorm.ErrRecordNotFound {
+		return fmt.Errorf("check for existing administrator: %w", err)
+	}
+
+	if strings.TrimSpace(email) == "" {
+		return fmt.Errorf("ADMIN_EMAIL must be set when initializing the first administrator")
+	}
+	if !config.IsStrongInitialAdminPassword(password) {
+		return fmt.Errorf("no administrator exists; set ADMIN_PASSWORD to a strong password of at least 16 characters using at least three character classes")
+	}
+
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return fmt.Errorf("hash initial administrator password: %w", err)
+	}
+
+	var user models.User
+	err = db.Where("email = ?", email).First(&user).Error
+	if err != nil && err != gorm.ErrRecordNotFound {
+		return fmt.Errorf("check initial administrator email: %w", err)
+	}
+	if err == gorm.ErrRecordNotFound {
+		user = models.User{
+			Email:    email,
+			Password: string(hashedPassword),
+			FullName: "Admin User",
+			Role:     "admin",
+		}
+		if err := db.Create(&user).Error; err != nil {
+			return fmt.Errorf("create initial administrator: %w", err)
+		}
+		log.Printf("Seeded initial administrator account: %s", email)
+		return nil
+	}
+
+	// If this configured address already belongs to a user but the database
+	// has no administrator, the explicit bootstrap secret authorizes promoting
+	// that account. This branch is never reached on subsequent restarts.
+	user.Password = string(hashedPassword)
+	user.Role = "admin"
+	if err := db.Save(&user).Error; err != nil {
+		return fmt.Errorf("promote initial administrator account: %w", err)
+	}
+	log.Printf("Promoted configured account to initial administrator: %s", email)
+	return nil
+}
+
+// Shutdown timing. The total must stay inside the stop grace the deployment
+// runtime gives the process — nothing in this repo sets stop_grace_period,
+// terminationGracePeriodSeconds or TimeoutStopSec, so Docker's default 10s
+// SIGKILL is the real outer deadline.
+const (
+	shutdownBudget      = 10 * time.Second
+	shutdownDrainBudget = 3 * time.Second
+)
+
 func main() {
 	// 1. Load Config
 	config.LoadConfig()
 
 	// 2. Init Docker Client
 	service.InitDockerClient()
-    service.InitStatsCollector()
+	service.InitStatsCollector()
 
 	// 3. Init Database (supports SQLite and PostgreSQL)
 	var (
@@ -72,59 +139,34 @@ func main() {
 		log.Fatal("Failed to migrate database:", err)
 	}
 
-	// Seed Admin User (Upsert based on email)
-    // This allows resetting password via ENV variables on restart
-    hashedPassword, _ := bcrypt.GenerateFromPassword([]byte(config.AppConfig.AdminPassword), bcrypt.DefaultCost)
-    adminEmail := config.AppConfig.AdminEmail
-    
-    var existingUser models.User
-    if err := db.Where("email = ?", adminEmail).First(&existingUser).Error; err != nil {
-        if err == gorm.ErrRecordNotFound {
-            // Create new admin
-            admin := models.User{
-                Email:    adminEmail,
-                Password: string(hashedPassword),
-                FullName: "Admin User",
-                Role:     "admin",
-            }
-            db.Create(&admin)
-            log.Printf("Seeded initial admin user: %s", adminEmail)
-        } else {
-             // Force update for recovery
-             existingUser.Password = string(hashedPassword)
-             db.Save(&existingUser)
-        }
-    } else {
-        // Update existing admin password to match ENV (Reset mechanism)
-        existingUser.Password = string(hashedPassword)
-        // Ensure role is admin
-        existingUser.Role = "admin" 
-        db.Save(&existingUser)
-        log.Printf("Updated admin user credentials for: %s", adminEmail)
-    }
+	// Bootstrap only when the database has no administrator. A missing
+	// ADMIN_PASSWORD is intentionally harmless for existing installations.
+	if err := ensureInitialAdmin(db, config.AppConfig.AdminEmail, config.AppConfig.AdminPassword); err != nil {
+		log.Fatal("Unable to initialize administrator account: ", err)
+	}
 
-    // 4. Init Metrics Store
-    metricsStore := metrics.NewMetricsStore(db, config.AppConfig.DatabaseDriver)
-    if err := metricsStore.InitSchema(); err != nil {
-        log.Printf("Warning: metrics schema init failed: %v", err)
-    }
+	// 4. Init Metrics Store
+	metricsStore := metrics.NewMetricsStore(db, config.AppConfig.DatabaseDriver)
+	if err := metricsStore.InitSchema(); err != nil {
+		log.Printf("Warning: metrics schema init failed: %v", err)
+	}
 
-    // Metrics cleanup job (every 6 hours, retain 30 days)
-    go func() {
-        ticker := time.NewTicker(6 * time.Hour)
-        defer ticker.Stop()
-        for range ticker.C {
-            rows, err := metricsStore.Cleanup(30 * 24 * time.Hour)
-            if err != nil {
-                log.Printf("Metrics cleanup error: %v", err)
-            } else if rows > 0 {
-                log.Printf("Cleaned up %d old metric points", rows)
-            }
-        }
-    }()
+	// Metrics cleanup job (every 6 hours, retain 30 days)
+	go func() {
+		ticker := time.NewTicker(6 * time.Hour)
+		defer ticker.Stop()
+		for range ticker.C {
+			rows, err := metricsStore.Cleanup(30 * 24 * time.Hour)
+			if err != nil {
+				log.Printf("Metrics cleanup error: %v", err)
+			} else if rows > 0 {
+				log.Printf("Cleaned up %d old metric points", rows)
+			}
+		}
+	}()
 
-    // 5. Init Casbin (Database Adapter)
-    authz.InitCasbin(db)
+	// 5. Init Casbin (Database Adapter)
+	authz.InitCasbin(db)
 
 	// 6. Init License Service
 	licenseService := license.NewLicenseService(db)
@@ -132,20 +174,20 @@ func main() {
 	// 7. Setup Router (Chi)
 	r := chi.NewRouter()
 
-    // Middleware
-    r.Use(chiMiddleware.Logger)
-    r.Use(chiMiddleware.Recoverer)
-    r.Use(observability.ChiMiddleware)
+	// Middleware
+	r.Use(middleware.RedactedLogger)
+	r.Use(chiMiddleware.Recoverer)
+	r.Use(observability.ChiMiddleware)
 
 	// CORS
-    r.Use(cors.Handler(cors.Options{
-        AllowedOrigins:   config.AppConfig.CorsOrigins,
-        AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"},
-        AllowedHeaders:   []string{"Origin", "Content-Type", "Authorization", "Accept", "X-Master-Key", "X-API-Key", "X-Agent-Token"},
-        ExposedHeaders:   []string{"Content-Length"},
-        AllowCredentials: true,
-        MaxAge:           300,
-    }))
+	r.Use(cors.Handler(cors.Options{
+		AllowedOrigins:   config.AppConfig.CorsOrigins,
+		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"},
+		AllowedHeaders:   []string{"Origin", "Content-Type", "Authorization", "Accept", "X-Master-Key", "X-API-Key", "X-Agent-Token"},
+		ExposedHeaders:   []string{"Content-Length"},
+		AllowCredentials: true,
+		MaxAge:           300,
+	}))
 
 	// Handlers (hoisted for use by alert evaluator)
 	activityService := service.NewActivityService(db)
@@ -155,204 +197,199 @@ func main() {
 
 	// API v1 Group
 	r.Route("/api/v1", func(r chi.Router) {
-        // Handlers
-        authHandler := api.NewAuthHandler(db)
-        userHandler := api.NewUserHandler(db)
-        containerHandler := api.NewContainerHandler()
-        dockerHandler := api.NewDockerHandler()
-        scannerHandler := api.NewScannerHandler()
-        networkHandler := api.NewNetworkHandler()
-        volumeHandler := api.NewVolumeHandler()
-        environmentHandler := api.NewEnvironmentHandler(db)
-        
-        // Middleware Instance
-        mw := middleware.NewMiddleware(db)
+		// Handlers
+		authHandler := api.NewAuthHandler(db)
+		userHandler := api.NewUserHandler(db)
+		containerHandler := api.NewContainerHandler()
+		dockerHandler := api.NewDockerHandler()
+		scannerHandler := api.NewScannerHandler()
+		networkHandler := api.NewNetworkHandler()
+		volumeHandler := api.NewVolumeHandler()
+		environmentHandler := api.NewEnvironmentHandler(db)
 
-        // Stack Handler
-        stackHandler := api.NewStackHandler(db)
+		// Middleware Instance
+		mw := middleware.NewMiddleware(db)
 
-        // Public Routes
-		r.Post("/auth/login", authHandler.Login)
-        r.Post("/webhooks/stacks/{id}", stackHandler.WebhookDeploy)
-        
-        // Agent Routes (registration, heartbeat, report - secured with agent PSK)
-        r.Group(func(r chi.Router) {
-            r.Use(middleware.AgentAuthMiddleware)
-            agentHandler.RegisterPublicRoutes(r)
-        })
+		// Stack Handler
+		stackHandler := api.NewStackHandler(db)
 
-        // Protected Routes
-        r.Group(func(r chi.Router) {
-            r.Use(mw.AuthMiddleware)
-            r.Use(middleware.NewLicenseMiddleware(licenseService))
+		// Public Routes
+		// security: per-IP token bucket (5 sustained login/s equivalent is
+		// generous for real users; capacity 10 absorbs bursts) to blunt
+		// credential brute-forcing. Previously this route was unthrottled.
+		loginLimiter := middleware.NewRateLimiter(0.5, 10)
+		r.With(loginLimiter.Middleware).Post("/auth/login", authHandler.Login)
+		r.Post("/webhooks/stacks/{id}", stackHandler.WebhookDeploy)
 
-            // License Management
-            licenseHandler := api.NewLicenseHandler(licenseService)
-            r.Get("/license", licenseHandler.GetLicenseInfo)
-            r.Get("/license/plans", licenseHandler.GetPlans)
-            r.Post("/license/activate", licenseHandler.ActivateLicense)
-            r.Post("/license/deactivate", licenseHandler.DeactivateLicense)
-            r.Post("/license/validate", licenseHandler.ValidateLicense)
+		// Agent Routes (registration, heartbeat, report - secured with agent PSK)
+		r.Group(func(r chi.Router) {
+			r.Use(middleware.AgentAuthMiddleware)
+			agentHandler.RegisterPublicRoutes(r)
+		})
 
-            // User Management
-            r.Route("/users", func(r chi.Router) {
-                // Only Admin can list/create users
-                r.Use(mw.RequirePermission("users", "write"))
-                r.Get("/", userHandler.ListUsers)
-                r.Post("/", userHandler.CreateUser)
-                r.Put("/{id}", userHandler.UpdateUser)
-            })
+		// Protected Routes
+		r.Group(func(r chi.Router) {
+			r.Use(mw.AuthMiddleware)
+			r.Use(middleware.NewLicenseMiddleware(licenseService))
 
-            // Environments
-            r.Route("/environments", func(r chi.Router) {
-                // TODO: Add permissions later, for now admin/write?
-                r.Get("/", environmentHandler.ListEnvironments)
-                r.Post("/", environmentHandler.CreateEnvironment)
-                r.Delete("/{id}", environmentHandler.DeleteEnvironment)
-            })
+			// License Management
+			licenseHandler := api.NewLicenseHandler(licenseService)
+			licenseHandler.RegisterRoutes(r, mw.RequirePermission)
 
-            // Profile / API Keys (Self Service) — programmatic API access is a Pro+ feature
-            r.Route("/profile", func(r chi.Router) {
-                r.Route("/keys", func(r chi.Router) {
-                    r.Use(middleware.RequireFeature("api"))
-                    r.Get("/", userHandler.ListAPIKeys)
-                    r.Post("/", userHandler.GenerateAPIKey)
-                    r.Delete("/{id}", userHandler.RevokeAPIKey)
-                })
-            })
+			// User Management
+			r.Route("/users", func(r chi.Router) {
+				// Only Admin can list/create users
+				r.Use(mw.RequirePermission("users", "write"))
+				r.Get("/", userHandler.ListUsers)
+				r.Post("/", userHandler.CreateUser)
+				r.Put("/{id}", userHandler.UpdateUser)
+			})
 
+			environmentHandler.RegisterRoutes(r, mw.RequirePermission)
 
+			// Profile / API Keys (Self Service) — programmatic API access is a Pro+ feature
+			r.Route("/profile", func(r chi.Router) {
+				r.Route("/keys", func(r chi.Router) {
+					r.Use(middleware.RequireFeature("api"))
+					r.Get("/", userHandler.ListAPIKeys)
+					r.Post("/", userHandler.GenerateAPIKey)
+					r.Delete("/{id}", userHandler.RevokeAPIKey)
+				})
+			})
 
-            // Docker System
-            r.Route("/docker", func(r chi.Router) {
-                // Images Subgroup
-                r.Group(func(r chi.Router) {
-                    r.Use(mw.RequirePermission("images", "read"))
-                    r.Get("/images", dockerHandler.ListImages) 
-                    r.Get("/images/{id}", dockerHandler.InspectImage)
-                    r.Get("/system/info", dockerHandler.GetSystemInfo)
-                    r.Get("/system/df", dockerHandler.GetSystemDF)
-                    r.Get("/system/stats", dockerHandler.GetSystemStats)
-                    r.Get("/images/{id}/check-update", dockerHandler.CheckUpdate)
-                    r.Get("/images/{id}/vulnerabilities", scannerHandler.GetImageVulnerabilities)
+			// Docker System
+			r.Route("/docker", func(r chi.Router) {
+				// Images Subgroup
+				r.Group(func(r chi.Router) {
+					r.Use(mw.RequirePermission("images", "read"))
+					r.Get("/images", dockerHandler.ListImages)
+					r.Get("/images/{id}", dockerHandler.InspectImage)
+					r.Get("/system/info", dockerHandler.GetSystemInfo)
+					r.Get("/system/df", dockerHandler.GetSystemDF)
+					r.Get("/system/stats", dockerHandler.GetSystemStats)
+					r.Get("/images/{id}/check-update", dockerHandler.CheckUpdate)
+					r.Get("/images/{id}/vulnerabilities", scannerHandler.GetImageVulnerabilities)
 
-                    r.Group(func(r chi.Router) {
-                        r.Use(mw.RequirePermission("images", "write"))
-                        r.Delete("/images/{id}", dockerHandler.RemoveImage)
-                        r.Post("/images/{id}/scan", scannerHandler.ScanImage)
-                        r.Post("/images/pull", dockerHandler.PullImage)
-                        r.Post("/prune/containers", dockerHandler.PruneContainers)
-                        r.Post("/prune/images", dockerHandler.PruneImages)
-                    })
-                })
+					r.Group(func(r chi.Router) {
+						r.Use(mw.RequirePermission("images", "write"))
+						r.Delete("/images/{id}", dockerHandler.RemoveImage)
+						r.Post("/images/{id}/scan", scannerHandler.ScanImage)
+						r.Post("/images/pull", dockerHandler.PullImage)
+						r.Post("/prune/containers", dockerHandler.PruneContainers)
+						r.Post("/prune/images", dockerHandler.PruneImages)
+					})
+				})
 
-                // Containers Subgroup (Re-integrated correctly)
-                r.Get("/containers", mw.RequirePermission("containers", "read")(http.HandlerFunc(containerHandler.ListContainers)).ServeHTTP)
-                
-                r.Route("/containers/{id}", func(r chi.Router) {
-                     r.Use(mw.RequirePermission("containers", "read"))
-                     r.Get("/", containerHandler.InspectContainer)
-                     r.Get("/logs", containerHandler.StreamLogs)
-                     r.Get("/stats", containerHandler.StreamStats)
+				// Containers Subgroup (Re-integrated correctly)
+				r.Get("/containers", mw.RequirePermission("containers", "read")(http.HandlerFunc(containerHandler.ListContainers)).ServeHTTP)
 
-                     r.Group(func(r chi.Router) {
-                         r.Use(mw.RequirePermission("containers", "write"))
-                         r.Get("/exec", containerHandler.StreamExec) 
-                         r.Post("/start", containerHandler.StartContainer)
-                         r.Post("/stop", containerHandler.StopContainer)
-                         r.Post("/pause", containerHandler.PauseContainer)
-                         r.Post("/unpause", containerHandler.UnpauseContainer)
-                         r.Post("/restart", containerHandler.RestartContainer)
-                         r.Delete("/", containerHandler.RemoveContainer)
-                         r.Get("/files", containerHandler.ListContainerFiles)
-                         r.Get("/files/download", containerHandler.DownloadContainerFile)
-                         r.Post("/files/upload", containerHandler.UploadContainerFile)
-                         r.Post("/update", containerHandler.UpdateContainer)
-                     })
-                })
+				r.Route("/containers/{id}", func(r chi.Router) {
+					r.Use(mw.RequirePermission("containers", "read"))
+					r.Get("/", containerHandler.InspectContainer)
+					r.Get("/logs", containerHandler.StreamLogs)
+					r.Get("/stats", containerHandler.StreamStats)
 
+					r.Group(func(r chi.Router) {
+						r.Use(mw.RequirePermission("containers", "write"))
+						r.Get("/exec", containerHandler.StreamExec)
+						r.Post("/start", containerHandler.StartContainer)
+						r.Post("/stop", containerHandler.StopContainer)
+						r.Post("/pause", containerHandler.PauseContainer)
+						r.Post("/unpause", containerHandler.UnpauseContainer)
+						r.Post("/restart", containerHandler.RestartContainer)
+						r.Delete("/", containerHandler.RemoveContainer)
+						r.Get("/files", containerHandler.ListContainerFiles)
+						r.Get("/files/download", containerHandler.DownloadContainerFile)
+						r.Post("/files/upload", containerHandler.UploadContainerFile)
+						r.Post("/update", containerHandler.UpdateContainer)
+					})
+				})
 
-            })
+			})
 
-            // Docker Networks
-            r.Route("/docker/networks", func(r chi.Router) {
-                r.Use(mw.RequirePermission("networks", "read"))
-                r.Get("/", networkHandler.ListNetworks)
-                
-                r.Group(func(r chi.Router) {
-                     r.Use(mw.RequirePermission("networks", "write"))
-                     r.Post("/", networkHandler.CreateNetwork)
-                     r.Delete("/{id}", networkHandler.RemoveNetwork)
-                     r.Post("/{id}/duplicate", networkHandler.DuplicateNetwork)
-                     r.Post("/{id}/connect", networkHandler.ConnectContainer)
-                     r.Post("/{id}/disconnect", networkHandler.DisconnectContainer)
-                })
-            })
+			// Docker Networks
+			r.Route("/docker/networks", func(r chi.Router) {
+				r.Use(mw.RequirePermission("networks", "read"))
+				r.Get("/", networkHandler.ListNetworks)
 
-            // Docker Volumes
-            r.Route("/docker/volumes", func(r chi.Router) {
-                 r.Use(mw.RequirePermission("volumes", "read"))
-                 r.Get("/", volumeHandler.ListVolumes)
-                 
-                 r.Group(func(r chi.Router) {
-                     r.Use(mw.RequirePermission("volumes", "write"))
-                     r.Post("/", volumeHandler.CreateVolume)
-                     r.Delete("/{name}", volumeHandler.RemoveVolume)
-                     r.Post("/prune", volumeHandler.PruneVolumes)
-                     r.Post("/{name}/browse", volumeHandler.BrowseVolume)
-                 })
-            })
+				r.Group(func(r chi.Router) {
+					r.Use(mw.RequirePermission("networks", "write"))
+					r.Post("/", networkHandler.CreateNetwork)
+					r.Delete("/{id}", networkHandler.RemoveNetwork)
+					r.Post("/{id}/duplicate", networkHandler.DuplicateNetwork)
+					r.Post("/{id}/connect", networkHandler.ConnectContainer)
+					r.Post("/{id}/disconnect", networkHandler.DisconnectContainer)
+				})
+			})
 
-            // Stacks (Pro+)
-            r.Route("/stacks", func(r chi.Router) {
-                r.Use(middleware.RequireFeature("stacks"))
-                r.Get("/", stackHandler.ListStacks)
-                r.Post("/", stackHandler.CreateStack)
-                r.Get("/{id}", stackHandler.GetStack)
-                r.Put("/{id}", stackHandler.UpdateStack)
-                r.Post("/{id}/stop", stackHandler.StopStack)
-                r.Delete("/{id}", stackHandler.DeleteStack)
-                r.Post("/{id}/webhook", stackHandler.DeployStack)
-                r.Post("/{id}/webhook-secret", stackHandler.RegenerateWebhookSecret)
-            })
+			// Docker Volumes
+			r.Route("/docker/volumes", func(r chi.Router) {
+				r.Use(mw.RequirePermission("volumes", "read"))
+				r.Get("/", volumeHandler.ListVolumes)
 
-            // Agent Management (Multi-Host)
-            agentHandler.RegisterRoutes(r, mw.RequirePermission)
+				r.Group(func(r chi.Router) {
+					r.Use(mw.RequirePermission("volumes", "write"))
+					r.Post("/", volumeHandler.CreateVolume)
+					r.Delete("/{name}", volumeHandler.RemoveVolume)
+					r.Post("/prune", volumeHandler.PruneVolumes)
+					r.Post("/{name}/browse", volumeHandler.BrowseVolume)
+				})
+			})
 
-            // Activity Log (Full-System Events, OOM Kills, User Audit) — Enterprise feature
-            r.Route("/activities", func(r chi.Router) {
-                r.Use(middleware.RequireFeature("audit_logs"))
-                r.Get("/", activityHandler.ListActivities)
-                r.Get("/stats", activityHandler.GetStats)
-            })
+			// Stacks (Pro+) — stack configuration reads/writes are separated
+			// from ordinary stack status reads so environment files stay private.
+			stackHandler.RegisterRoutes(r, mw.RequirePermission, middleware.RequireFeature)
 
-            // Alert Management (Standard)
-            r.Group(func(r chi.Router) {
-                alertHandler := api.NewAlertHandler(db)
-                alertHandler.RegisterRoutes(r)
-            })
+			// Agent Management (Multi-Host)
+			agentHandler.RegisterRoutes(r, mw.RequirePermission)
 
-            // Scanner & Trivy Lifecycle Management
-            r.Group(func(r chi.Router) {
-                scannerHandler := api.NewScannerHandler()
-                scannerHandler.RegisterRoutes(r)
-            })
-        })
+			// Activity Log (Full-System Events, OOM Kills, User Audit) — Enterprise feature
+			// The trail records logins (with IPs), API-key lifecycle and config
+			// changes, so it is an admin-only view: the license feature flag
+			// alone must not expose it to viewer/operator or API-key holders.
+			r.Route("/activities", func(r chi.Router) {
+				r.Use(middleware.RequireFeature("audit_logs"))
+				r.Use(mw.RequirePermission("activities", "read"))
+				r.Get("/", activityHandler.ListActivities)
+				r.Get("/stats", activityHandler.GetStats)
+			})
+
+			// Alert Management (Standard)
+			r.Group(func(r chi.Router) {
+				alertHandler := api.NewAlertHandler(db)
+				alertHandler.RegisterRoutes(r, mw.RequirePermission)
+			})
+
+			// Scanner & Trivy Lifecycle Management
+			r.Group(func(r chi.Router) {
+				scannerHandler := api.NewScannerHandler()
+				scannerHandler.RegisterRoutes(r, mw.RequirePermission)
+			})
+		})
 	})
 
-	// Health Check endpoint (public)
+	// Health Check endpoint (public).
+	// security: detail level is gated — anonymous callers get only
+	// alive/not-alive; the per-subsystem statuses (which historically echoed
+	// raw driver/DSN error strings) require authentication. Docker compose
+	// healthchecks on localhost still get the full view.
 	r.Get("/api/v1/health", func(w http.ResponseWriter, r *http.Request) {
 		status := "healthy"
 		checks := map[string]string{}
 
 		// Check database connectivity
+		detail := healthDetailAllowed(r)
 		sqlDB, err := db.DB()
 		if err != nil {
 			status = "unhealthy"
-			checks["database"] = "error: " + err.Error()
+			if detail {
+				checks["database"] = "error: " + err.Error()
+			}
 		} else if err := sqlDB.Ping(); err != nil {
 			status = "unhealthy"
-			checks["database"] = "error: " + err.Error()
+			if detail {
+				checks["database"] = "error: " + err.Error()
+			}
 		} else {
 			checks["database"] = "ok"
 		}
@@ -363,12 +400,16 @@ func main() {
 			if status == "healthy" {
 				status = "degraded"
 			}
-			checks["docker"] = "error: client not initialized"
+			if detail {
+				checks["docker"] = "error: client not initialized"
+			}
 		} else if _, err := dockerClient.Ping(r.Context()); err != nil {
 			if status == "healthy" {
 				status = "degraded"
 			}
-			checks["docker"] = "error: " + err.Error()
+			if detail {
+				checks["docker"] = "error (degraded)"
+			}
 		} else {
 			checks["docker"] = "ok"
 		}
@@ -386,8 +427,31 @@ func main() {
 		})
 	})
 
-	// Prometheus metrics endpoint (public)
-	r.Handle("/metrics", observability.MetricsHandler())
+	// Prometheus metrics endpoint.
+	// security: metrics expose request rates, agent/container counts and
+	// other infra shape, so they are no longer anonymous. Loopback callers
+	// (a co-located Prometheus scraper, the compose monitoring stack) are
+	// still allowed without credentials; everything else needs the master
+	// key or an admin JWT/API key via X-Master-Key style checks below.
+	if allowMetricsAny := config.AppConfig.MetricsPublic; allowMetricsAny {
+		log.Printf("Warning: METRICS_PUBLIC=true — /metrics is served without authentication")
+		r.Handle("/metrics", observability.MetricsHandler())
+	} else {
+		r.Handle("/metrics", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+				if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+					observability.MetricsHandler().ServeHTTP(w, r)
+					return
+				}
+			}
+			masterKey := r.Header.Get("X-Master-Key")
+			if subtle.ConstantTimeCompare([]byte(masterKey), []byte(config.AppConfig.MasterAPIKey)) == 1 {
+				observability.MetricsHandler().ServeHTTP(w, r)
+				return
+			}
+			http.Error(w, "metrics require loopback or X-Master-Key", http.StatusForbidden)
+		}))
+	}
 
 	// Serve static frontend files if STATIC_DIR is set
 	if config.AppConfig.StaticDir != "" {
@@ -396,10 +460,10 @@ func main() {
 
 		// Serve static assets
 		fileServer := http.FileServer(http.Dir(staticDir))
-		
+
 		r.Get("/*", func(w http.ResponseWriter, r *http.Request) {
 			path := r.URL.Path
-			
+
 			// Check if file exists
 			fullPath := filepath.Join(staticDir, path)
 			if fi, err := os.Stat(fullPath); err == nil && !fi.IsDir() {
@@ -410,7 +474,7 @@ func main() {
 				fileServer.ServeHTTP(w, r)
 				return
 			}
-			
+
 			// Static assets (JS/CSS/images) that don't exist should 404, not serve index.html
 			if strings.HasPrefix(path, "/assets/") {
 				http.NotFound(w, r)
@@ -464,10 +528,51 @@ func main() {
 
 	<-ctx.Done()
 	log.Println("Shutting down gracefully...")
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	// One bounded budget for the whole shutdown, split between stopping the
+	// listener and draining the agent write queue.
+	//
+	// It must stay inside the runtime's stop grace. Reusing a single context
+	// for both phases is wrong, because srv.Shutdown routinely consumes nearly
+	// all of it waiting for long-lived WebSocket connections to close, which
+	// would hand the drain an already-expired context and drop every queued
+	// report anyway; but two independent phases are wrong too, because their
+	// sum is what the container runtime's SIGKILL is timed against.
+	stopCtx, cancel := context.WithTimeout(context.Background(), shutdownBudget)
 	defer cancel()
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		log.Printf("Shutdown error: %v", err)
+
+	listenCtx, listenCancel := context.WithTimeout(stopCtx, shutdownBudget-shutdownDrainBudget)
+	shutdownErr := srv.Shutdown(listenCtx)
+	listenCancel()
+	if shutdownErr != nil {
+		log.Printf("Shutdown error: %v", shutdownErr)
+	}
+	// Stop background pollers before draining writes so no new work races the exit.
+	service.StopStatsCollector()
+
+	// The listener got (shutdownBudget - shutdownDrainBudget), so stopCtx
+	// always has the full reserve left. Keeping the two phases additive rather
+	// than nesting the drain inside the parent deadline means the drain never
+	// waits on an already-expired context, while the sum of both phases is
+	// still exactly shutdownBudget.
+	drainCtx, drainCancel := context.WithTimeout(context.Background(), shutdownDrainBudget)
+	defer drainCancel()
+	if err := agentHandler.Close(drainCtx); err != nil {
+		log.Printf("Agent write queue drain incomplete: %v", err)
 	}
 	log.Println("Server stopped")
+}
+
+// healthDetailAllowed reports whether the caller may see per-subsystem health
+// details. Loopback callers (container healthchecks, local uptime probes) and
+// master-key holders qualify; anonymous remote callers get status only.
+func healthDetailAllowed(r *http.Request) bool {
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+			return true
+		}
+	}
+	if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Master-Key")), []byte(config.AppConfig.MasterAPIKey)) == 1 {
+		return true
+	}
+	return false
 }

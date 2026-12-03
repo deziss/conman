@@ -19,12 +19,12 @@ type RegistryInfo struct {
 // CheckForUpdate returns (updateAvailable bool, latestVersion string, err error)
 func CheckForUpdate(imageName string, currentID string) (bool, string, error) {
 	info := parseFullImageName(imageName)
-	
+
 	// Skip local/untagged images
 	if info.Repository == "" || info.Tag == "" {
 		return false, "", fmt.Errorf("cannot check update for untagged image")
 	}
-	
+
 	// Skip images with digest tags (sha256:...)
 	if strings.HasPrefix(info.Tag, "sha256:") {
 		return false, "", fmt.Errorf("image uses digest tag, not a mutable tag")
@@ -65,7 +65,7 @@ func CheckForUpdate(imageName string, currentID string) (bool, string, error) {
 	// 2. Check for newer SemVer tag (only for Docker Hub for now)
 	latestTag := info.Tag
 	tagChanged := false
-	
+
 	if info.Registry == "docker.io" || info.Registry == "" {
 		newer, err := checkDockerHubNewerTag(info)
 		if err == nil && newer != "" {
@@ -84,9 +84,10 @@ func CheckForUpdate(imageName string, currentID string) (bool, string, error) {
 
 // parseFullImageName parses a full image reference into components
 // Examples:
-//   nginx:latest -> docker.io/library/nginx:latest
-//   user/repo:tag -> docker.io/user/repo:tag
-//   ghcr.io/user/repo:tag -> ghcr.io/user/repo:tag
+//
+//	nginx:latest -> docker.io/library/nginx:latest
+//	user/repo:tag -> docker.io/user/repo:tag
+//	ghcr.io/user/repo:tag -> ghcr.io/user/repo:tag
 func parseFullImageName(full string) RegistryInfo {
 	info := RegistryInfo{
 		Registry: "docker.io",
@@ -96,7 +97,7 @@ func parseFullImageName(full string) RegistryInfo {
 	// Handle tag
 	atIdx := strings.LastIndex(full, "@")
 	colonIdx := strings.LastIndex(full, ":")
-	
+
 	if atIdx != -1 {
 		// Digest reference (image@sha256:...)
 		info.Tag = full[atIdx+1:]
@@ -109,7 +110,7 @@ func parseFullImageName(full string) RegistryInfo {
 
 	// Parse registry/namespace/repo
 	parts := strings.Split(full, "/")
-	
+
 	switch len(parts) {
 	case 1:
 		// nginx -> library/nginx
@@ -145,7 +146,7 @@ func parseFullImageName(full string) RegistryInfo {
 // checkDockerHub checks Docker Hub for updates
 func checkDockerHub(info RegistryInfo) (string, error) {
 	repo := info.Namespace + "/" + info.Repository
-	
+
 	token, err := getDockerHubToken(repo)
 	if err != nil {
 		return "", fmt.Errorf("failed to get Docker Hub token: %v", err)
@@ -153,12 +154,12 @@ func checkDockerHub(info RegistryInfo) (string, error) {
 
 	client := &http.Client{Timeout: 15 * time.Second}
 	url := fmt.Sprintf("https://registry-1.docker.io/v2/%s/manifests/%s", repo, info.Tag)
-	
+
 	req, err := http.NewRequest("HEAD", url, nil)
 	if err != nil {
 		return "", err
 	}
-	
+
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/vnd.docker.distribution.manifest.v2+json")
 
@@ -184,7 +185,7 @@ func checkDockerHub(info RegistryInfo) (string, error) {
 // checkGHCR checks GitHub Container Registry for updates
 func checkGHCR(info RegistryInfo) (string, error) {
 	repo := info.Namespace + "/" + info.Repository
-	
+
 	// GHCR uses a different token endpoint
 	token, err := getGHCRToken(repo)
 	if err != nil {
@@ -193,12 +194,12 @@ func checkGHCR(info RegistryInfo) (string, error) {
 
 	client := &http.Client{Timeout: 15 * time.Second}
 	url := fmt.Sprintf("https://ghcr.io/v2/%s/manifests/%s", repo, info.Tag)
-	
+
 	req, err := http.NewRequest("HEAD", url, nil)
 	if err != nil {
 		return "", err
 	}
-	
+
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/vnd.docker.distribution.manifest.v2+json")
 
@@ -224,16 +225,16 @@ func checkGHCR(info RegistryInfo) (string, error) {
 // checkQuay checks Quay.io for updates
 func checkQuay(info RegistryInfo) (string, error) {
 	repo := info.Namespace + "/" + info.Repository
-	
+
 	client := &http.Client{Timeout: 15 * time.Second}
 	// Quay.io public images don't need auth for manifest check
 	url := fmt.Sprintf("https://quay.io/v2/%s/manifests/%s", repo, info.Tag)
-	
+
 	req, err := http.NewRequest("HEAD", url, nil)
 	if err != nil {
 		return "", err
 	}
-	
+
 	req.Header.Set("Accept", "application/vnd.docker.distribution.manifest.v2+json")
 
 	resp, err := client.Do(req)
@@ -257,16 +258,17 @@ func checkQuay(info RegistryInfo) (string, error) {
 
 // checkGenericRegistry attempts to check a generic OCI registry
 func checkGenericRegistry(info RegistryInfo) (string, error) {
-	repo := info.Namespace + "/" + info.Repository
-	
-	client := &http.Client{Timeout: 15 * time.Second}
-	url := fmt.Sprintf("https://%s/v2/%s/manifests/%s", info.Registry, repo, info.Tag)
-	
-	req, err := http.NewRequest("HEAD", url, nil)
+	targetURL, err := genericRegistryManifestURL(info)
 	if err != nil {
 		return "", err
 	}
-	
+
+	client := newPublicRegistryHTTPClient()
+	req, err := http.NewRequest(http.MethodHead, targetURL.String(), nil)
+	if err != nil {
+		return "", err
+	}
+
 	req.Header.Set("Accept", "application/vnd.docker.distribution.manifest.v2+json")
 
 	resp, err := client.Do(req)
@@ -290,7 +292,7 @@ func checkGenericRegistry(info RegistryInfo) (string, error) {
 
 func getDockerHubToken(repo string) (string, error) {
 	url := fmt.Sprintf("https://auth.docker.io/token?service=registry.docker.io&scope=repository:%s:pull", repo)
-	
+
 	client := &http.Client{Timeout: 10 * time.Second}
 	resp, err := client.Get(url)
 	if err != nil {
@@ -309,7 +311,7 @@ func getDockerHubToken(repo string) (string, error) {
 
 func getGHCRToken(repo string) (string, error) {
 	url := fmt.Sprintf("https://ghcr.io/token?scope=repository:%s:pull", repo)
-	
+
 	client := &http.Client{Timeout: 10 * time.Second}
 	resp, err := client.Get(url)
 	if err != nil {

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"os/exec"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -58,8 +59,40 @@ func InitScannerService(db *gorm.DB, activity *ActivityService) *ImageScannerSer
 			activity: activity,
 			inFlight: make(map[string]chan struct{}),
 		}
+		// A crash mid-scan leaves rows stuck at status='scanning' forever
+		// (nothing clears them in a new process); fail them at startup.
+		scannerInstance.MarkStaleScansFailed(staleScanTimeout)
 	})
 	return scannerInstance
+}
+
+// staleScanTimeout is how long a scan row may sit in 'scanning' before it is
+// treated as interrupted (trivy scans are hard-capped at 3 minutes).
+const staleScanTimeout = 15 * time.Minute
+
+// Immutable multi-platform Trivy 0.68.2 image index digest, verified from
+// Aqua's official Docker Hub tag metadata on 2026-11-28:
+// https://hub.docker.com/v2/repositories/aquasec/trivy/tags/0.68.2
+const trivyImage = "aquasec/trivy@sha256:05d0126976bdedcd0782a0336f77832dbea1c81b9cc5e4b3a5ea5d2ec863aca7"
+
+// MarkStaleScansFailed marks reports stuck in 'scanning' for longer than
+// olderThan as failed, so the UI doesn't spin forever on scans interrupted by
+// a server restart.
+func (s *ImageScannerService) MarkStaleScansFailed(olderThan time.Duration) {
+	if s.db == nil {
+		return
+	}
+	res := s.db.Model(&models.VulnerabilityReport{}).
+		Where("status = ? AND scanned_at < ?", "scanning", time.Now().Add(-olderThan)).
+		Updates(map[string]interface{}{
+			"status":        "failed",
+			"error_message": "scan interrupted",
+		})
+	if res.Error != nil {
+		log.Printf("[Scanner] Failed to clear stale scanning rows: %v", res.Error)
+	} else if res.RowsAffected > 0 {
+		log.Printf("[Scanner] Marked %d stale scanning report(s) as failed", res.RowsAffected)
+	}
 }
 
 func GetScannerService() *ImageScannerService {
@@ -82,6 +115,28 @@ func (s *ImageScannerService) GetReport(imageID, imageTag string) (*models.Vulne
 	return &report, nil
 }
 
+// imageRefRe accepts the characters that legitimately appear in an image
+// reference / repository:tag / digest. Anything else (spaces, shell or
+// trivy-flag syntax) is rejected before the value reaches exec.Command.
+var imageRefRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@+\-]{0,511}$`)
+
+// ValidateImageRef rejects references that could be interpreted as CLI flags
+// (leading '-') or that contain characters outside the OCI reference charset.
+// Guarding here - rather than only in the HTTP handler - also protects the
+// agent-proxied scan path, which calls ScanImage directly.
+func ValidateImageRef(ref string) error {
+	if ref == "" {
+		return fmt.Errorf("no image reference provided")
+	}
+	if strings.HasPrefix(ref, "-") {
+		return fmt.Errorf("invalid image reference")
+	}
+	if !imageRefRe.MatchString(ref) {
+		return fmt.Errorf("invalid image reference")
+	}
+	return nil
+}
+
 // ScanImage runs a Trivy scan on the specified image and saves the results
 func (s *ImageScannerService) ScanImage(ctx context.Context, imageRef, imageID string, force bool) (*models.VulnerabilityReport, error) {
 	if imageRef == "" && imageID != "" {
@@ -89,6 +144,9 @@ func (s *ImageScannerService) ScanImage(ctx context.Context, imageRef, imageID s
 	}
 	if imageRef == "" {
 		return nil, fmt.Errorf("no image reference or ID provided")
+	}
+	if err := ValidateImageRef(imageRef); err != nil {
+		return nil, err
 	}
 
 	// 1. Check for cached report if not forcing re-scan
@@ -159,7 +217,7 @@ func (s *ImageScannerService) ScanImage(ctx context.Context, imageRef, imageID s
 		cmd = exec.CommandContext(scanCtx, "docker", "run", "--rm",
 			"-v", "/var/run/docker.sock:/var/run/docker.sock",
 			"-v", "conman-trivy-cache:/root/.cache/",
-			"aquasec/trivy:latest",
+			trivyImage,
 			"image", "--format", "json", "--quiet", imageRef,
 		)
 	} else if trivyPath, err := exec.LookPath("trivy"); err == nil && trivyPath != "" {
@@ -395,8 +453,13 @@ func (s *ImageScannerService) StartTrivyContainer(ctx context.Context) error {
 		"--restart", "unless-stopped",
 		"-v", "/var/run/docker.sock:/var/run/docker.sock",
 		"-v", "conman-trivy-cache:/root/.cache/",
-		"aquasec/trivy:latest",
-		"server", "--listen", "0.0.0.0:4954",
+		trivyImage,
+		// security: bind the trivy RPC to the container's own loopback.
+		// Scans are driven via `docker exec ... --server http://127.0.0.1:4954`
+		// (same network namespace), so nothing outside this container needs
+		// the port; a 0.0.0.0 bind exposed the docker-socket-backed RPC to
+		// every container on the attached network.
+		"server", "--listen", "127.0.0.1:4954",
 	}
 
 	runCmd := exec.CommandContext(ctx, "docker", args...)

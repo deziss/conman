@@ -5,14 +5,18 @@ import api from '../services/api';
 import { GlassCard } from '../components/ui/GlassCard';
 
 export const Login = () => {
-  const [email, setEmail] = useState('admin@example.com');
-  const [password, setPassword] = useState('admin');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
+    setError('');
+    setSubmitting(true);
     try {
       const { data } = await api.post('/auth/login', { username: email, password });
       login(data.access_token, { email });
@@ -20,6 +24,8 @@ export const Login = () => {
     } catch (err: any) {
       // Use specific error if available (e.g. "Invalid credentials"), otherwise generic
       setError(err.response?.data?.error || err.message || 'Login failed');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -59,9 +65,10 @@ export const Login = () => {
           </div>
           <button
             type="submit"
-            className="w-full bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-semibold py-2.5 rounded-lg hover:shadow-lg hover:shadow-cyan-500/25 transition-all duration-300"
+            disabled={submitting}
+            className="w-full bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-semibold py-2.5 rounded-lg hover:shadow-lg hover:shadow-cyan-500/25 transition-all duration-300 disabled:opacity-60 disabled:cursor-not-allowed"
           >
-            Sign In
+            {submitting ? 'Signing In...' : 'Sign In'}
           </button>
         </form>
       </GlassCard>

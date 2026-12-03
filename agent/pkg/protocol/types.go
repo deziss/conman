@@ -4,16 +4,16 @@ import "time"
 
 // AgentReport is the complete data report sent by an agent
 type AgentReport struct {
-	AgentID    string      `json:"agent_id"`
-	AgentName  string      `json:"agent_name"`
-	Timestamp  time.Time   `json:"timestamp"`
-	HostInfo   *HostInfo   `json:"host_info,omitempty"`
-	Stats      *SystemStats      `json:"stats,omitempty"`
-	Containers []Container       `json:"containers,omitempty"`
+	AgentID    string             `json:"agent_id"`
+	AgentName  string             `json:"agent_name"`
+	Timestamp  time.Time          `json:"timestamp"`
+	HostInfo   *HostInfo          `json:"host_info,omitempty"`
+	Stats      *SystemStats       `json:"stats,omitempty"`
+	Containers []Container        `json:"containers,omitempty"`
 	Metrics    []ContainerMetrics `json:"metrics,omitempty"` // Added field
-	Images     []Image           `json:"images,omitempty"`
-	Networks   []Network         `json:"networks,omitempty"`
-	Volumes    []Volume          `json:"volumes,omitempty"`
+	Images     []Image            `json:"images,omitempty"`
+	Networks   []Network          `json:"networks,omitempty"`
+	Volumes    []Volume           `json:"volumes,omitempty"`
 }
 
 // HostInfo contains information about the container runtime host
@@ -37,19 +37,19 @@ type HostInfo struct {
 
 // Container represents a Docker container
 type Container struct {
-	ID         string            `json:"id"`
-	Name       string            `json:"name"`
-	Image      string            `json:"image"`
-	ImageID    string            `json:"image_id"`
-	Command    string            `json:"command"`
-	Created    int64             `json:"created"`
-	State      string            `json:"state"`
-	Status     string            `json:"status"`
-	Ports      []Port            `json:"ports,omitempty"`
-	Labels     map[string]string `json:"labels,omitempty"`
-	NetworkMode string           `json:"network_mode"`
-	Mounts     []Mount           `json:"mounts,omitempty"`
-	IPAddress  string            `json:"ip_address,omitempty"`
+	ID          string            `json:"id"`
+	Name        string            `json:"name"`
+	Image       string            `json:"image"`
+	ImageID     string            `json:"image_id"`
+	Command     string            `json:"command"`
+	Created     int64             `json:"created"`
+	State       string            `json:"state"`
+	Status      string            `json:"status"`
+	Ports       []Port            `json:"ports,omitempty"`
+	Labels      map[string]string `json:"labels,omitempty"`
+	NetworkMode string            `json:"network_mode"`
+	Mounts      []Mount           `json:"mounts,omitempty"`
+	IPAddress   string            `json:"ip_address,omitempty"`
 }
 
 // Port represents a container port mapping
@@ -73,14 +73,14 @@ type Mount struct {
 
 // Image represents a Docker image
 type Image struct {
-	ID          string   `json:"id"`
-	RepoTags    []string `json:"repo_tags"`
-	RepoDigests []string `json:"repo_digests,omitempty"`
-	Created     int64    `json:"created"`
-	Size        int64    `json:"size"`
-	VirtualSize int64    `json:"virtual_size"`
+	ID          string            `json:"id"`
+	RepoTags    []string          `json:"repo_tags"`
+	RepoDigests []string          `json:"repo_digests,omitempty"`
+	Created     int64             `json:"created"`
+	Size        int64             `json:"size"`
+	VirtualSize int64             `json:"virtual_size"`
 	Labels      map[string]string `json:"labels,omitempty"`
-	Containers  int      `json:"containers"` // Number of containers using this image
+	Containers  int               `json:"containers"` // Number of containers using this image
 }
 
 // Network represents a Docker network
@@ -99,8 +99,8 @@ type Network struct {
 
 // IPAM represents IP Address Management configuration
 type IPAM struct {
-	Driver  string       `json:"driver"`
-	Config  []IPAMConfig `json:"config,omitempty"`
+	Driver string       `json:"driver"`
+	Config []IPAMConfig `json:"config,omitempty"`
 }
 
 // IPAMConfig represents IPAM subnet configuration
@@ -111,14 +111,14 @@ type IPAMConfig struct {
 
 // Volume represents a Docker volume
 type Volume struct {
-	Name       string            `json:"name"`
-	Driver     string            `json:"driver"`
-	Mountpoint string            `json:"mountpoint"`
-	CreatedAt  string            `json:"created_at"`
-	Labels     map[string]string `json:"labels,omitempty"`
-	Scope      string            `json:"scope"`
+	Name       string                 `json:"name"`
+	Driver     string                 `json:"driver"`
+	Mountpoint string                 `json:"mountpoint"`
+	CreatedAt  string                 `json:"created_at"`
+	Labels     map[string]string      `json:"labels,omitempty"`
+	Scope      string                 `json:"scope"`
 	Status     map[string]interface{} `json:"status,omitempty"`
-	UsageData  *VolumeUsage      `json:"usage_data,omitempty"`
+	UsageData  *VolumeUsage           `json:"usage_data,omitempty"`
 }
 
 // VolumeUsage represents volume disk usage
@@ -140,31 +140,31 @@ type ContainerMetrics struct {
 	ContainerID   string    `json:"container_id"`
 	ContainerName string    `json:"container_name"`
 	Timestamp     time.Time `json:"timestamp"`
-	
+
 	// CPU
-	CPUPercent    float64 `json:"cpu_percent"`
-	CPUUsage      uint64  `json:"cpu_usage"`
-	SystemCPU     uint64  `json:"system_cpu"`
-	OnlineCPUs    uint32  `json:"online_cpus"`
-	
+	CPUPercent float64 `json:"cpu_percent"`
+	CPUUsage   uint64  `json:"cpu_usage"`
+	SystemCPU  uint64  `json:"system_cpu"`
+	OnlineCPUs uint32  `json:"online_cpus"`
+
 	// Memory
 	MemoryUsage   uint64  `json:"memory_usage"`
 	MemoryLimit   uint64  `json:"memory_limit"`
 	MemoryPercent float64 `json:"memory_percent"`
 	MemoryCache   uint64  `json:"memory_cache"`
-	
+
 	// Network
-	NetworkRx     uint64 `json:"network_rx"`
-	NetworkTx     uint64 `json:"network_tx"`
+	NetworkRx        uint64 `json:"network_rx"`
+	NetworkTx        uint64 `json:"network_tx"`
 	NetworkRxPackets uint64 `json:"network_rx_packets"`
 	NetworkTxPackets uint64 `json:"network_tx_packets"`
-	
+
 	// Block I/O
-	BlockRead     uint64 `json:"block_read"`
-	BlockWrite    uint64 `json:"block_write"`
-	
+	BlockRead  uint64 `json:"block_read"`
+	BlockWrite uint64 `json:"block_write"`
+
 	// PIDs
-	PIDs          uint64 `json:"pids"`
+	PIDs uint64 `json:"pids"`
 }
 
 // ContainerEvent represents a container lifecycle event
@@ -195,9 +195,9 @@ type AgentRegistration struct {
 	AgentName   string    `json:"agent_name"`
 	HostInfo    *HostInfo `json:"host_info"`
 	Version     string    `json:"version"`
-	Mode        string    `json:"mode"`                    // push, scrape, hybrid
-	RuntimeType string    `json:"runtime_type,omitempty"`  // "docker", "podman", "containerd"
-	ScrapeURL   string    `json:"scrape_url,omitempty"`    // URL for server to scrape (if scrape mode)
+	Mode        string    `json:"mode"`                   // push, scrape, hybrid
+	RuntimeType string    `json:"runtime_type,omitempty"` // "docker", "podman", "containerd"
+	ScrapeURL   string    `json:"scrape_url,omitempty"`   // URL for server to scrape (if scrape mode)
 	Timestamp   time.Time `json:"timestamp"`
 }
 

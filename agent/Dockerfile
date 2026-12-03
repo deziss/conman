@@ -3,6 +3,9 @@ FROM golang:1.24-alpine AS builder
 
 WORKDIR /app
 
+# Version stamped into the binary (buildinfo.Version)
+ARG VERSION=dev
+
 # Install git for go mod
 RUN apk add --no-cache git ca-certificates
 
@@ -14,7 +17,7 @@ RUN go mod download
 COPY . .
 
 # Build with optimizations
-RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o conman-agent ./cmd/agent
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w -X conman-agent/internal/buildinfo.Version=${VERSION}" -o conman-agent ./cmd/agent
 
 # Final stage - minimal image with shell
 FROM alpine:latest

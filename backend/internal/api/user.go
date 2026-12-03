@@ -64,6 +64,26 @@ func (h *UserHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Basic credential hygiene: the bootstrap admin password has a strength
+	// policy (config), but operator-created users previously had none and
+	// could be created with an empty password.
+	if len(req.Password) < 8 {
+		ErrorJSON(w, http.StatusBadRequest, "Password must be at least 8 characters")
+		return
+	}
+	if req.Email == "" {
+		ErrorJSON(w, http.StatusBadRequest, "Email is required")
+		return
+	}
+
+	// security: only full admins may mint new admins.
+	if req.Role == "admin" {
+		if actorRole, _ := r.Context().Value(models.RoleContextKey).(string); actorRole != "admin" {
+			ErrorJSON(w, http.StatusForbidden, "Only admins may create admin users")
+			return
+		}
+	}
+
 	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 	if err != nil {
 		ErrorJSON(w, http.StatusInternalServerError, "Error hashing password")
@@ -112,10 +132,29 @@ func (h *UserHandler) UpdateUser(w http.ResponseWriter, r *http.Request) {
 	if req.FullName != "" {
 		user.FullName = req.FullName
 	}
-	if req.Role != "" {
+	if req.Role != "" && req.Role != user.Role {
+		// security: role changes are the highest-impact edit in this API.
+		// Only a full admin may change roles, and nobody may change their
+		// own role (prevents a users:write delegate — or any admin whose
+		// session is hijacked from a lower-privilege view — from silently
+		// self-promoting or demoting the last admin into oblivion).
+		actorRole, _ := r.Context().Value(models.RoleContextKey).(string)
+		actor, _ := r.Context().Value(models.UserContextKey).(*models.User)
+		if actorRole != "admin" {
+			ErrorJSON(w, http.StatusForbidden, "Only admins may change roles")
+			return
+		}
+		if actor != nil && actor.ID == user.ID {
+			ErrorJSON(w, http.StatusBadRequest, "You cannot change your own role")
+			return
+		}
 		user.Role = req.Role
 	}
 	if req.Password != "" {
+		if len(req.Password) < 8 {
+			ErrorJSON(w, http.StatusBadRequest, "Password must be at least 8 characters")
+			return
+		}
 		hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 		if err != nil {
 			ErrorJSON(w, http.StatusInternalServerError, "Error hashing password")

@@ -1,13 +1,13 @@
 package agent
 
 import (
-	"strings"
 	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 
 	"conman-backend/internal/buildinfo"
@@ -106,17 +106,17 @@ func (a *Agent) runEventWatcher(ctx context.Context) {
 				Attributes:    event.Actor.Attributes,
 			}
 
-				// Push event to server
-				if a.cfg.PushEnabled {
-					go a.pushEvent(ctx, containerEvent)
-				}
+			// Push event to server
+			if a.cfg.PushEnabled {
+				go a.pushEvent(ctx, containerEvent)
+			}
 
-				// Also send to internal channel
-				select {
-				case a.eventsCh <- containerEvent:
-				default:
-					// Channel full, skip
-				}
+			// Also send to internal channel
+			select {
+			case a.eventsCh <- containerEvent:
+			default:
+				// Channel full, skip
+			}
 		}
 	}
 }

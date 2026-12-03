@@ -21,21 +21,28 @@ type Agent struct {
 	httpServer *http.Server
 
 	// State
-	mu           sync.RWMutex
-	hostInfo     *protocol.HostInfo
-	stats        *protocol.SystemStats
-	containers   []protocol.Container
-	images       []protocol.Image
-	networks     []protocol.Network
-	volumes      []protocol.Volume
-	metrics      []protocol.ContainerMetrics
-	registered   bool
-	lastReport   time.Time
+	mu            sync.RWMutex
+	hostInfo      *protocol.HostInfo
+	stats         *protocol.SystemStats
+	containers    []protocol.Container
+	images        []protocol.Image
+	networks      []protocol.Network
+	volumes       []protocol.Volume
+	metrics       []protocol.ContainerMetrics
+	registered    bool
+	lastReport    time.Time
 	lastHeartbeat time.Time
 
 	// Channels
 	eventsCh chan protocol.ContainerEvent
 	stopCh   chan struct{}
+	stopOnce sync.Once
+}
+
+// stopSignal closes stopCh at most once, so repeated Shutdown calls cannot
+// panic with "close of closed channel".
+func (a *Agent) stopSignal() {
+	a.stopOnce.Do(func() { close(a.stopCh) })
 }
 
 // New creates a new agent instance
@@ -52,7 +59,7 @@ func New(cfg *Config) (*Agent, error) {
 	// Verify Docker connection
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	
+
 	_, err = dockerClient.Ping(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to Docker: %w", err)
@@ -135,10 +142,13 @@ func (a *Agent) Run(ctx context.Context) error {
 
 // Shutdown gracefully stops the agent
 func (a *Agent) Shutdown(ctx context.Context) error {
-	close(a.stopCh)
+	a.stopSignal()
 
-	if a.httpServer != nil {
-		if err := a.httpServer.Shutdown(ctx); err != nil {
+	a.mu.RLock()
+	srv := a.httpServer
+	a.mu.RUnlock()
+	if srv != nil {
+		if err := srv.Shutdown(ctx); err != nil {
 			return fmt.Errorf("failed to shutdown HTTP server: %w", err)
 		}
 	}
@@ -238,41 +248,45 @@ func (a *Agent) runScrapeServer(ctx context.Context) {
 	mux.HandleFunc("/api/metrics", a.handleMetrics)
 	mux.HandleFunc("/api/report", a.handleFullReport)
 
-    // Management endpoints
-    mux.HandleFunc("/api/containers/start", a.handleStartContainer)
-    mux.HandleFunc("/api/containers/stop", a.handleStopContainer)
-    mux.HandleFunc("/api/containers/restart", a.handleRestartContainer)
-    mux.HandleFunc("/api/containers/remove", a.handleRemoveContainer)
-    mux.HandleFunc("/api/containers/inspect", a.handleInspectContainer)
-    mux.HandleFunc("/api/images/inspect", a.handleInspectImage)
-    mux.HandleFunc("/api/networks/inspect", a.handleInspectNetwork)
-    mux.HandleFunc("/api/volumes/inspect", a.handleInspectVolume)
-    
-    mux.HandleFunc("/api/images/pull", a.handlePullImage)
-    mux.HandleFunc("/api/images/remove", a.handleRemoveImage)
-    mux.HandleFunc("/api/images/check-update", a.handleCheckImageUpdate)
-    
-    mux.HandleFunc("/api/volumes/create", a.handleCreateVolume)
-    mux.HandleFunc("/api/volumes/remove", a.handleRemoveVolume)
-    mux.HandleFunc("/api/volumes/browse", a.handleBrowseVolume)
-    
-    mux.HandleFunc("/api/networks/create", a.handleCreateNetwork)
-    mux.HandleFunc("/api/networks/remove", a.handleRemoveNetwork)
-    mux.HandleFunc("/api/networks/connect", a.handleConnectNetwork)
-    mux.HandleFunc("/api/networks/duplicate", a.handleDuplicateNetwork)
+	// Management endpoints
+	mux.HandleFunc("/api/containers/start", a.handleStartContainer)
+	mux.HandleFunc("/api/containers/stop", a.handleStopContainer)
+	mux.HandleFunc("/api/containers/restart", a.handleRestartContainer)
+	mux.HandleFunc("/api/containers/remove", a.handleRemoveContainer)
+	mux.HandleFunc("/api/containers/inspect", a.handleInspectContainer)
+	mux.HandleFunc("/api/images/inspect", a.handleInspectImage)
+	mux.HandleFunc("/api/networks/inspect", a.handleInspectNetwork)
+	mux.HandleFunc("/api/volumes/inspect", a.handleInspectVolume)
 
+	mux.HandleFunc("/api/images/pull", a.handlePullImage)
+	mux.HandleFunc("/api/images/remove", a.handleRemoveImage)
+	mux.HandleFunc("/api/images/check-update", a.handleCheckImageUpdate)
 
-    mux.HandleFunc("/api/files/download", a.handleDownloadFile)
+	mux.HandleFunc("/api/volumes/create", a.handleCreateVolume)
+	mux.HandleFunc("/api/volumes/remove", a.handleRemoveVolume)
+	mux.HandleFunc("/api/volumes/browse", a.handleBrowseVolume)
 
-	a.httpServer = &http.Server{
+	mux.HandleFunc("/api/networks/create", a.handleCreateNetwork)
+	mux.HandleFunc("/api/networks/remove", a.handleRemoveNetwork)
+	mux.HandleFunc("/api/networks/connect", a.handleConnectNetwork)
+	mux.HandleFunc("/api/networks/duplicate", a.handleDuplicateNetwork)
+
+	mux.HandleFunc("/api/files/download", a.handleDownloadFile)
+
+	// httpServer is read by Shutdown (and any start/stop handlers), so the
+	// assignment and the serving goroutine's read must hold mu.
+	a.mu.Lock()
+	server := &http.Server{
 		Addr:    fmt.Sprintf(":%d", a.cfg.ScrapePort),
 		Handler: mux,
 	}
+	a.httpServer = server
+	a.mu.Unlock()
 
 	log.Printf("Starting scrape server on port %d", a.cfg.ScrapePort)
 
 	go func() {
-		if err := a.httpServer.ListenAndServe(); err != http.ErrServerClosed {
+		if err := server.ListenAndServe(); err != http.ErrServerClosed {
 			log.Printf("HTTP server error: %v", err)
 		}
 	}()
@@ -282,19 +296,23 @@ func (a *Agent) runScrapeServer(ctx context.Context) {
 
 // HTTP Handlers
 func (a *Agent) handleHealth(w http.ResponseWriter, r *http.Request) {
+	a.mu.RLock()
+	uptime := time.Since(a.lastReport).String()
+	a.mu.RUnlock()
+
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
-		"status":    "healthy",
-		"agent_id":  a.cfg.AgentID,
+		"status":     "healthy",
+		"agent_id":   a.cfg.AgentID,
 		"agent_name": a.cfg.AgentName,
-		"uptime":    time.Since(a.lastReport).String(),
+		"uptime":     uptime,
 	})
 }
 
 func (a *Agent) handleInfo(w http.ResponseWriter, r *http.Request) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	
+
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"agent_id":   a.cfg.AgentID,
@@ -307,7 +325,7 @@ func (a *Agent) handleInfo(w http.ResponseWriter, r *http.Request) {
 func (a *Agent) handleContainers(w http.ResponseWriter, r *http.Request) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	
+
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(a.containers)
 }
@@ -315,7 +333,7 @@ func (a *Agent) handleContainers(w http.ResponseWriter, r *http.Request) {
 func (a *Agent) handleImages(w http.ResponseWriter, r *http.Request) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	
+
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(a.images)
 }
@@ -323,7 +341,7 @@ func (a *Agent) handleImages(w http.ResponseWriter, r *http.Request) {
 func (a *Agent) handleNetworks(w http.ResponseWriter, r *http.Request) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	
+
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(a.networks)
 }
@@ -331,7 +349,7 @@ func (a *Agent) handleNetworks(w http.ResponseWriter, r *http.Request) {
 func (a *Agent) handleVolumes(w http.ResponseWriter, r *http.Request) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	
+
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(a.volumes)
 }
@@ -339,7 +357,7 @@ func (a *Agent) handleVolumes(w http.ResponseWriter, r *http.Request) {
 func (a *Agent) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	
+
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(a.metrics)
 }
@@ -347,7 +365,7 @@ func (a *Agent) handleMetrics(w http.ResponseWriter, r *http.Request) {
 func (a *Agent) handleFullReport(w http.ResponseWriter, r *http.Request) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	
+
 	report := a.buildReport()
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(report)

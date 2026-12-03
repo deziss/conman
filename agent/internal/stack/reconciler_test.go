@@ -1,6 +1,7 @@
 package stack
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -68,7 +69,7 @@ MULTI_EQUALS=foo=bar=baz
 }
 
 func TestReconcilerBackupAndRollback(t *testing.T) {
-	tempDir, err := os.MkdirTemp("", "conman-reconcile-test-*")
+	tempDir, err := os.MkdirTemp(".", ".conman-reconcile-test-*")
 	if err != nil {
 		t.Fatalf("failed to create temp dir: %v", err)
 	}
@@ -96,8 +97,11 @@ func TestReconcilerBackupAndRollback(t *testing.T) {
 	// Overwrite with bad content
 	composePath := filepath.Join(stackDir, "docker-compose.yml")
 	envPath := filepath.Join(stackDir, ".env")
+	specPath := filepath.Join(stackDir, ".conman.spec.json")
 	os.WriteFile(composePath, []byte("broken compose"), 0644)
 	os.WriteFile(envPath, []byte("BAD=content"), 0644)
+	initialSpec, _ := os.ReadFile(specPath)
+	os.WriteFile(specPath, []byte(`{"name":"bad"}`), 0644)
 
 	// Rollback
 	err = RestoreStackBackup(stackDir)
@@ -107,11 +111,87 @@ func TestReconcilerBackupAndRollback(t *testing.T) {
 
 	restoredCompose, _ := os.ReadFile(composePath)
 	restoredEnv, _ := os.ReadFile(envPath)
+	restoredSpec, _ := os.ReadFile(specPath)
 
 	if !strings.Contains(string(restoredCompose), "image: alpine") {
 		t.Errorf("expected rollback to restore initial compose, got:\n%s", string(restoredCompose))
 	}
 	if !strings.Contains(string(restoredEnv), "FOO=bar") {
 		t.Errorf("expected rollback to restore initial env, got:\n%s", string(restoredEnv))
+	}
+	if string(restoredSpec) != string(initialSpec) {
+		t.Errorf("expected rollback to restore initial spec metadata")
+	}
+}
+
+func TestReconcileFirstFailureRemovesNewlyWrittenFiles(t *testing.T) {
+	tempDir, err := os.MkdirTemp(".", ".conman-reconcile-test-*")
+	if err != nil {
+		t.Fatalf("failed to create test dir: %v", err)
+	}
+	defer os.RemoveAll(tempDir)
+
+	binDir := filepath.Join(tempDir, "bin")
+	if err := os.MkdirAll(binDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	dockerPath := filepath.Join(binDir, "docker")
+	if err := os.WriteFile(dockerPath, []byte("#!/bin/sh\nexit 1\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	storage := NewStorageWithBaseDir(filepath.Join(tempDir, "stacks"))
+	req := ReconcileRequest{
+		Name:           "new-stack",
+		ComposeContent: "services:\n  app:\n    image: alpine\n",
+		EnvContent:     "FOO=bar\n",
+	}
+
+	result, err := ReconcileStack(context.Background(), storage, req)
+	if err == nil {
+		t.Fatal("expected reconciliation failure")
+	}
+	if result == nil || result.Success {
+		t.Fatalf("unexpected reconciliation result: %#v", result)
+	}
+
+	stackDir := storage.GetStackDir(req.Name)
+	for _, name := range []string{"docker-compose.yml", ".env", ".conman.spec.json"} {
+		path := filepath.Join(stackDir, name)
+		if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
+			t.Fatalf("first-time failed reconcile left %s behind", name)
+		}
+	}
+}
+
+func TestValidServiceName(t *testing.T) {
+	valid := []string{"app", "web-server", "api_1", "a"}
+	invalid := []string{"", "-rm", "--privileged", "App", "app:latest", "app service", strings.Repeat("a", 64)}
+	for _, n := range valid {
+		if !ValidServiceName(n) {
+			t.Fatalf("ValidServiceName(%q) = false, want true", n)
+		}
+	}
+	for _, n := range invalid {
+		if ValidServiceName(n) {
+			t.Fatalf("ValidServiceName(%q) = true, want false", n)
+		}
+	}
+}
+
+func TestReconcileStackRejectsUnsafeTargetService(t *testing.T) {
+	tempDir := t.TempDir()
+	storage := NewStorageWithBaseDir(filepath.Join(tempDir, "stacks"))
+	req := ReconcileRequest{
+		Name:           "svc-stack",
+		ComposeContent: "services:\n  app:\n    image: alpine\n",
+		TargetService:  "--help",
+	}
+	if _, err := ReconcileStack(context.Background(), storage, req); err == nil {
+		t.Fatal("expected rejection of unsafe target service")
+	}
+	if _, err := os.Stat(storage.GetStackDir(req.Name)); !os.IsNotExist(err) {
+		t.Fatal("rejected reconcile must not create stack files")
 	}
 }

@@ -2,6 +2,7 @@ package alerts
 
 import (
 	"bytes"
+	"conman-backend/internal/service"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -204,7 +205,7 @@ func sendWebhook(channel models.AlertChannel, payload WebhookPayload) {
 		req.Header.Set(k, v)
 	}
 
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := service.NewOutboundHTTPClient(10 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		log.Printf("Alert webhook: failed to send to %q: %v", channel.Name, err)
@@ -270,7 +271,7 @@ func sendCom0(channel models.AlertChannel, payload WebhookPayload) {
 		req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
 	}
 
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := service.NewOutboundHTTPClient(10 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		log.Printf("Alert com0: failed to send to %q: %v", channel.Name, err)

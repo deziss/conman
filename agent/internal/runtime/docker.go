@@ -139,6 +139,21 @@ func (d *DockerProvider) ListContainers(ctx context.Context, all bool) ([]protoc
 	return result, nil
 }
 
+// canonicalInspectState maps a Docker inspect state blob to the canonical
+// state vocabulary used by ListContainers
+// (created, running, paused, restarting, exited, dead, removing, unknown).
+func canonicalInspectState(state *types.ContainerState) string {
+	if state == nil || state.Status == "" {
+		return "unknown"
+	}
+	switch state.Status {
+	case "created", "running", "paused", "restarting", "removing", "exited", "dead":
+		return state.Status
+	default:
+		return "unknown"
+	}
+}
+
 func (d *DockerProvider) InspectContainer(ctx context.Context, id string) (*protocol.Container, error) {
 	c, err := d.cli.ContainerInspect(ctx, id)
 	if err != nil {
@@ -200,7 +215,7 @@ func (d *DockerProvider) InspectContainer(ctx context.Context, id string) (*prot
 		ImageID:     c.Image,
 		Command:     cmd,
 		Created:     created,
-		State:       status,
+		State:       canonicalInspectState(c.State),
 		Status:      status,
 		Ports:       ports,
 		Labels:      c.Config.Labels,
@@ -456,6 +471,9 @@ func (d *DockerProvider) RemoveVolume(ctx context.Context, id string, force bool
 }
 
 func (d *DockerProvider) ApplyCompose(ctx context.Context, config string, project string) error {
+	if err := ValidateCLIPositional("project name", project); err != nil {
+		return err
+	}
 	// Write config to a temporary file
 	tmpFile, err := os.CreateTemp("", "docker-compose-*.yaml")
 	if err != nil {
@@ -480,6 +498,9 @@ func (d *DockerProvider) ApplyCompose(ctx context.Context, config string, projec
 }
 
 func (d *DockerProvider) RemoveStack(ctx context.Context, project string) error {
+	if err := ValidateCLIPositional("project name", project); err != nil {
+		return err
+	}
 	cmd := exec.CommandContext(ctx, "docker", "compose", "-p", project, "down")
 	output, err := cmd.CombinedOutput()
 	if err != nil {

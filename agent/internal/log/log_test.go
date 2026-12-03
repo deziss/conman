@@ -65,7 +65,7 @@ func TestLoggerFields(t *testing.T) {
 	logger.mu.Unlock()
 
 	// Test multiple fields
-	logger.Info(ctx, "test message", 
+	logger.Info(ctx, "test message",
 		"string_field", "value",
 		"int_field", 42,
 		"bool_field", true,
@@ -85,10 +85,10 @@ func TestGlobalLogger(t *testing.T) {
 func TestSetLevel(t *testing.T) {
 	// Test setting global log level
 	SetLevel(LevelDebug)
-	
+
 	ctx := context.Background()
 	Debug(ctx, "should appear")
-	
+
 	SetLevel(LevelError)
 	Debug(ctx, "should not appear")
 	Error(ctx, "should appear")
@@ -96,13 +96,13 @@ func TestSetLevel(t *testing.T) {
 
 func TestCorrelationIDContext(t *testing.T) {
 	ctx := context.Background()
-	
+
 	// Test without correlation ID
 	id := GetCorrelationID(ctx)
 	if id != "" {
 		t.Errorf("Expected empty correlation ID, got %s", id)
 	}
-	
+
 	// Test with correlation ID
 	newCtx := SetCorrelationID(ctx, "test-123")
 	id = GetCorrelationID(newCtx)
@@ -113,16 +113,16 @@ func TestCorrelationIDContext(t *testing.T) {
 
 func TestEntrySerialization(t *testing.T) {
 	entry := Entry{
-		Timestamp:       time.Now(),
-		Level:           LevelInfo,
-		Message:         "test message",
-		CorrelationID:   "test-id",
-		Operation:       "test-op",
-		Error:           "test error",
-		DurationMs:      100,
-		Goroutine:       1,
-		File:            "test.go",
-		Line:            42,
+		Timestamp:     time.Now(),
+		Level:         LevelInfo,
+		Message:       "test message",
+		CorrelationID: "test-id",
+		Operation:     "test-op",
+		Error:         "test error",
+		DurationMs:    100,
+		Goroutine:     1,
+		File:          "test.go",
+		Line:          42,
 		Fields: map[string]interface{}{
 			"key1": "value1",
 			"key2": 123,

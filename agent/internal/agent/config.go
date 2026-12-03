@@ -32,18 +32,27 @@ type Config struct {
 	// Server connection
 	ServerURL   string `json:"server_url"`
 	ServerToken string `json:"server_token"`
+	// AllowInsecureTransport permits outbound HTTP only to private/local destinations.
+	// Loopback HTTP is allowed without this opt-in for local development.
+	AllowInsecureTransport bool `json:"allow_insecure_transport"`
 
 	// Communication mode
 	Mode AgentMode `json:"mode"`
 
 	// Collection intervals
-	CollectInterval time.Duration `json:"collect_interval"`
-	MetricsInterval time.Duration `json:"metrics_interval"`
+	CollectInterval   time.Duration `json:"collect_interval"`
+	MetricsInterval   time.Duration `json:"metrics_interval"`
 	HeartbeatInterval time.Duration `json:"heartbeat_interval"`
 
 	// Scrape server settings (when mode is scrape or hybrid)
-	ScrapeEnabled bool `json:"scrape_enabled"`
-	ScrapePort    int  `json:"scrape_port"`
+	ScrapeEnabled                bool   `json:"scrape_enabled"`
+	ScrapePort                   int    `json:"scrape_port"`
+	ScrapeBindAddress            string `json:"scrape_bind_address"` // Empty binds all interfaces and requires TLS.
+	TLSCert                      string `json:"tls_cert"`            // TLS certificate for the scrape/API listener.
+	TLSKey                       string `json:"tls_key"`             // TLS private key for the scrape/API listener.
+	ScrapeAllowInsecurePlaintext bool   `json:"scrape_allow_insecure_plaintext"`
+	// TrustedOrigins are additional browser origins allowed to connect to WebSocket APIs.
+	TrustedOrigins []string `json:"trusted_origins"`
 
 	// Push settings (when mode is push or hybrid)
 	PushEnabled   bool `json:"push_enabled"`
@@ -61,7 +70,10 @@ type Config struct {
 	CollectVolumes    bool `json:"collect_volumes"`
 	CollectMetrics    bool `json:"collect_metrics"`
 	CollectEvents     bool `json:"collect_events"`
-	
+
+	// TrivyImage must be pinned by digest and is required only when image scanning is invoked.
+	TrivyImage string `json:"trivy_image"`
+
 	// containerd-specific
 	ContainerdNamespace string `json:"containerd_namespace"` // default "default"
 
@@ -73,29 +85,36 @@ type Config struct {
 func LoadConfig() (*Config, error) {
 	cfg := &Config{
 		// Defaults
-		AgentID:           getEnv("AGENT_ID", ""),
-		AgentName:         getEnv("AGENT_NAME", ""),
-		ServerURL:         getEnv("CONMAN_SERVER_URL", "http://localhost:8080"),
-		ServerToken:       getEnv("CONMAN_SERVER_TOKEN", ""),
-		Mode:              AgentMode(getEnv("AGENT_MODE", "hybrid")),
-		CollectInterval:   parseDuration(getEnv("COLLECT_INTERVAL", "10s")),
-		MetricsInterval:   parseDuration(getEnv("METRICS_INTERVAL", "5s")),
-		HeartbeatInterval: parseDuration(getEnv("HEARTBEAT_INTERVAL", "30s")),
-		ScrapeEnabled:     parseBool(getEnv("SCRAPE_ENABLED", "true")),
-		ScrapePort:        parseInt(getEnv("SCRAPE_PORT", "5073")),
-		PushEnabled:       parseBool(getEnv("PUSH_ENABLED", "true")),
-		PushBatchSize:     parseInt(getEnv("PUSH_BATCH_SIZE", "100")),
-		RuntimeType:        getEnv("RUNTIME_TYPE", "auto"),
-		RuntimeSocketPath:  getEnv("RUNTIME_SOCKET_PATH", ""),
-		RuntimeUseCLI:      parseBool(getEnv("RUNTIME_USE_CLI", "false")),
-		ContainerdNamespace: getEnv("CONTAINERD_NAMESPACE", "default"),
-		CollectContainers: parseBool(getEnv("COLLECT_CONTAINERS", "true")),
-		CollectImages:     parseBool(getEnv("COLLECT_IMAGES", "true")),
-		CollectNetworks:   parseBool(getEnv("COLLECT_NETWORKS", "true")),
-		CollectVolumes:    parseBool(getEnv("COLLECT_VOLUMES", "true")),
-		CollectMetrics:    parseBool(getEnv("COLLECT_METRICS", "true")),
-		CollectEvents:     parseBool(getEnv("COLLECT_EVENTS", "true")),
-		AdvertisedAddress: getEnv("ADVERTISED_ADDRESS", ""),
+		AgentID:                      getEnv("AGENT_ID", ""),
+		AgentName:                    getEnv("AGENT_NAME", ""),
+		ServerURL:                    getEnv("CONMAN_SERVER_URL", "http://localhost:8080"),
+		ServerToken:                  getEnv("CONMAN_SERVER_TOKEN", ""),
+		AllowInsecureTransport:       parseBool(getEnv("CONMAN_ALLOW_INSECURE_TRANSPORT", "false")),
+		Mode:                         AgentMode(getEnv("AGENT_MODE", "hybrid")),
+		CollectInterval:              parseDuration(getEnv("COLLECT_INTERVAL", "10s")),
+		MetricsInterval:              parseDuration(getEnv("METRICS_INTERVAL", "5s")),
+		HeartbeatInterval:            parseDuration(getEnv("HEARTBEAT_INTERVAL", "30s")),
+		ScrapeEnabled:                parseBool(getEnv("SCRAPE_ENABLED", "true")),
+		ScrapePort:                   parseInt(getEnv("SCRAPE_PORT", "5073")),
+		ScrapeBindAddress:            getEnv("SCRAPE_BIND_ADDRESS", ""),
+		TLSCert:                      getEnv("AGENT_TLS_CERT", ""),
+		TLSKey:                       getEnv("AGENT_TLS_KEY", ""),
+		ScrapeAllowInsecurePlaintext: parseBool(getEnv("SCRAPE_ALLOW_INSECURE_PLAINTEXT", "false")),
+		PushEnabled:                  parseBool(getEnv("PUSH_ENABLED", "true")),
+		PushBatchSize:                parseInt(getEnv("PUSH_BATCH_SIZE", "100")),
+		RuntimeType:                  getEnv("RUNTIME_TYPE", "auto"),
+		RuntimeSocketPath:            getEnv("RUNTIME_SOCKET_PATH", ""),
+		RuntimeUseCLI:                parseBool(getEnv("RUNTIME_USE_CLI", "false")),
+		ContainerdNamespace:          getEnv("CONTAINERD_NAMESPACE", "default"),
+		CollectContainers:            parseBool(getEnv("COLLECT_CONTAINERS", "true")),
+		CollectImages:                parseBool(getEnv("COLLECT_IMAGES", "true")),
+		CollectNetworks:              parseBool(getEnv("COLLECT_NETWORKS", "true")),
+		CollectVolumes:               parseBool(getEnv("COLLECT_VOLUMES", "true")),
+		CollectMetrics:               parseBool(getEnv("COLLECT_METRICS", "true")),
+		CollectEvents:                parseBool(getEnv("COLLECT_EVENTS", "true")),
+		AdvertisedAddress:            getEnv("ADVERTISED_ADDRESS", ""),
+		TrustedOrigins:               parseCSV(getEnv("AGENT_TRUSTED_ORIGINS", "")),
+		TrivyImage:                   getEnv("CONMAN_TRIVY_IMAGE", ""),
 	}
 
 	// Auto-detect runtime if set to "auto" or socket path is empty
@@ -123,6 +142,10 @@ func LoadConfig() (*Config, error) {
 		} else {
 			cfg.AgentName = hostname
 		}
+	}
+
+	if err := cfg.Validate(); err != nil {
+		return nil, err
 	}
 
 	return cfg, nil
@@ -214,4 +237,18 @@ func parseInt(s string) int {
 		return 0
 	}
 	return i
+}
+
+func parseCSV(s string) []string {
+	if strings.TrimSpace(s) == "" {
+		return nil
+	}
+
+	var values []string
+	for _, value := range strings.Split(s, ",") {
+		if value = strings.TrimSpace(value); value != "" {
+			values = append(values, value)
+		}
+	}
+	return values
 }

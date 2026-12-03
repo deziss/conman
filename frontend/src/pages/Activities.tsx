@@ -3,6 +3,7 @@ import {
   BoltIcon, 
   CpuChipIcon, 
   ExclamationTriangleIcon, 
+  LockClosedIcon, 
   UserIcon, 
   ServerStackIcon 
 } from '@heroicons/react/24/outline';
@@ -11,6 +12,7 @@ import { GlassCard } from '../components/ui/GlassCard';
 import { ActivityTimeline } from '../components/ActivityTimeline';
 import { useHost } from '../contexts/HostContext';
 import type { ActivityStats } from '../types/activity';
+import { accessNotice, isAccessBlocked, resolveAccessState, type AccessState } from '../utils/accessState';
 
 export const Activities = () => {
   const { currentHost, hosts } = useHost();
@@ -21,6 +23,9 @@ export const Activities = () => {
     crashes: 0,
     user_actions: 0
   });
+  const [accessState, setAccessState] = useState<AccessState>('ok');
+  const accessBlocked = isAccessBlocked(accessState);
+  const accessNoticeData = accessNotice(accessState);
 
   useEffect(() => {
     if (currentHost) {
@@ -30,22 +35,29 @@ export const Activities = () => {
 
   const fetchStats = async () => {
     try {
-      const params: Record<string, any> = {};
+      const params: Record<string, string> = {};
       if (selectedHostId !== 'all') {
         params.agent_id = selectedHostId;
       }
       const { data } = await api.get<ActivityStats>('/activities/stats', { params });
       if (data) setStats(data);
+      setAccessState('ok');
     } catch (err) {
-      console.error('Failed to fetch activity stats:', err);
+      const state = resolveAccessState(err);
+      setAccessState(state);
+      if (!isAccessBlocked(state)) {
+        console.error('Failed to fetch activity stats:', err);
+      }
     }
   };
 
   useEffect(() => {
+    // A denied stats call must not be re-tried every 10s.
+    if (accessBlocked) return;
     fetchStats();
     const interval = setInterval(fetchStats, 10000);
     return () => clearInterval(interval);
-  }, [selectedHostId]);
+  }, [selectedHostId, accessBlocked]);
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-16">
@@ -85,7 +97,18 @@ export const Activities = () => {
         </div>
       </div>
 
-      {/* KPI Stats Cards */}
+      {/* KPI Stats Cards — replaced by the access notice when /activities/stats is denied */}
+      {accessNoticeData ? (
+        <GlassCard className="p-6 flex items-start gap-3">
+          <div className="shrink-0 p-2.5 bg-amber-50 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400 rounded-xl border border-amber-200 dark:border-amber-500/20">
+            <LockClosedIcon className="w-5 h-5" />
+          </div>
+          <div>
+            <p className="text-sm font-semibold text-slate-900 dark:text-white">{accessNoticeData.title}</p>
+            <p className="text-xs text-slate-500 mt-1 leading-relaxed max-w-2xl">{accessNoticeData.detail}</p>
+          </div>
+        </GlassCard>
+      ) : (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Total Events */}
         <GlassCard className="p-4 flex items-center justify-between">
@@ -144,6 +167,7 @@ export const Activities = () => {
           </div>
         </GlassCard>
       </div>
+      )}
 
       {/* Main Activity Timeline Feed */}
       <ActivityTimeline agentId={selectedHostId} />

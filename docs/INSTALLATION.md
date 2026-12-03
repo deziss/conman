@@ -51,12 +51,25 @@ sudo vi /etc/conman/server.env
 # Generate a random secret key
 SECRET_KEY=$(openssl rand -hex 32)
 
-# Set a strong agent token (agents must use this same value)
-AGENT_TOKEN=$(openssl rand -hex 16)
+# Generate a random master API key (X-Master-Key)
+MASTER_API_KEY=$(openssl rand -hex 32)
 
-# Change default admin password
+# Agent pre-shared key; at least 32 characters, agents use it as CONMAN_SERVER_TOKEN
+AGENT_TOKEN=$(openssl rand -hex 32)
+
+# Hostnames/IPs the server may scrape, e.g. agent-01.example.com
+AGENT_SCRAPE_ALLOWLIST=agent-01.example.com
+
+# Initial administrator password: only used when the database has no admin.
+# At least 16 characters from at least 3 character classes.
 ADMIN_PASSWORD=your-strong-password
 ```
+
+The server refuses to start when `SECRET_KEY` or `MASTER_API_KEY` is empty or a
+known placeholder, so set them before the first `systemctl start`. On a fresh
+install the package postinstall script fills both in for you. `ADMIN_PASSWORD` is
+never reapplied to an existing administrator — changing a password is an
+authenticated operation in the dashboard, not a restart.
 
 **Optional: Use PostgreSQL instead of SQLite:**
 
@@ -125,11 +138,18 @@ sudo vi /etc/conman-agent/agent.env
 
 ```bash
 # Point to your conman server
-CONMAN_SERVER_URL=http://your-server:5173
+CONMAN_SERVER_URL=https://your-server:5173
 
-# Must match the server's AGENT_TOKEN
+# Must match the server's AGENT_TOKEN (at least 32 characters)
 CONMAN_SERVER_TOKEN=your-agent-token
 ```
+
+Use `https://` unless the server is reachable only over loopback or a private
+network you control. The agent refuses a plain-HTTP `CONMAN_SERVER_URL` for
+non-loopback hosts unless you set `CONMAN_ALLOW_INSECURE_TRANSPORT=true`, and
+even then only when every resolved address is private. See
+[Agent security configuration](../agent/README.md) for the scrape listener's
+TLS/bind rules and `AGENT_TRUSTED_ORIGINS`.
 
 ### Start the Agent
 
@@ -232,17 +252,49 @@ sudo systemctl status containerd
 ```bash
 git clone https://github.com/deziss/conman.git
 cd conman
+
+# docker-compose.simple.yml attaches the server to an external network; Compose
+# does not create external networks, and `up` aborts saying the network is
+# declared external but could not be found. Create it once per host.
+docker network create local_stack_backend
+
+export SECRET_KEY=$(openssl rand -hex 32)
+export MASTER_API_KEY=$(openssl rand -hex 32)
+export AGENT_TOKEN=$(openssl rand -hex 32)
+export ADMIN_PASSWORD="$(openssl rand -base64 24)"  # only used to create the first admin
+
 docker compose -f docker-compose.simple.yml up -d
 ```
 
-Dashboard: http://localhost:5173 -- Login: `admin@example.com` / `admin`
+Dashboard: http://localhost:5173 -- Login: `admin@example.com` and the
+`ADMIN_PASSWORD` you set above. There is no default password; the server exits if
+a new database has no administrator to bootstrap.
+
+#### Using published images (no build)
+
+Release images are published to GHCR: `ghcr.io/deziss/conman-server` (unified
+dashboard + API, built from `Dockerfile.unified`) and
+`ghcr.io/deziss/conman-agent` (built from `agent/Dockerfile`), tagged with the
+release version and `latest`. The simple compose file builds from source by
+default; export the image variables to use the published images instead:
+
+```bash
+export CONMAN_SERVER_IMAGE=ghcr.io/deziss/conman-server:latest
+export CONMAN_AGENT_IMAGE=ghcr.io/deziss/conman-agent:latest
+docker compose -f docker-compose.simple.yml pull --ignore-buildable
+docker compose -f docker-compose.simple.yml up -d
+```
 
 ### Production (Scaled with PostgreSQL)
 
 ```bash
-export AGENT_TOKEN=your-secret-psk
-export SECRET_KEY=your-jwt-secret
-export POSTGRES_PASSWORD=your-pg-password
+export SECRET_KEY=$(openssl rand -hex 32)
+export MASTER_API_KEY=$(openssl rand -hex 32)
+export AGENT_TOKEN=$(openssl rand -hex 32)
+export POSTGRES_PASSWORD=$(openssl rand -hex 32)   # now required, no default
+export AGENT_SCRAPE_ALLOWLIST=conman-agent,agent-01.example.com
+export AGENT_ALLOW_INSECURE_HTTP=true   # true only for private-network HTTP agents
+export ADMIN_PASSWORD="$(openssl rand -base64 24)"  # only used when the DB has no admin
 
 docker compose -f docker-compose.scaled.yml up -d
 
@@ -251,7 +303,9 @@ docker compose -f docker-compose.scaled.yml up -d --scale conman-backend=3
 ```
 
 - Dashboard: http://localhost:8080 (via Kong)
-- Kong Admin: http://localhost:8001
+- Kong's admin API (port 8001) is intentionally **not** published — it has no
+  authentication in this setup. Reach it inside the container when needed:
+  `docker compose -f docker-compose.scaled.yml exec kong curl -s localhost:8001/status`
 
 ---
 

@@ -375,7 +375,6 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
       cursorStyle: 'bar',
       disableStdin: true,
       scrollback: 50000,
-      allowProposedApi: true,
     });
 
     const fitAddon = new FitAddon();

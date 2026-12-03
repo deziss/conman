@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, type ReactNode } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
 import api from '../services/api';
 
 interface HostInfo {
@@ -8,8 +8,11 @@ interface HostInfo {
     runtime_version?: string;
     docker_version?: string;
     kernel?: string;
+    kernel_version?: string;
     cpu_count?: number;
+    cpus?: number;
     mem_total?: number;
+    memory_total?: number;
 }
 
 interface Host {
@@ -18,6 +21,9 @@ interface Host {
     host_info?: HostInfo;
     status: string;
     mode?: string;
+    runtime_type?: string;
+    last_heartbeat?: string;
+    last_report?: string;
     containers?: any[];
     images?: any[];
     volumes?: any[];
@@ -42,7 +48,7 @@ export const HostProvider = ({ children }: { children: ReactNode }) => {
     const [currentHost, setCurrentHostState] = useState<Host | null>(null);
     const [loading, setLoading] = useState(true);
 
-    const refreshHosts = async () => {
+    const refreshHosts = useCallback(async () => {
         if (!localStorage.getItem('token')) {
             setLoading(false);
             return;
@@ -56,7 +62,7 @@ export const HostProvider = ({ children }: { children: ReactNode }) => {
         } finally {
             setLoading(false);
         }
-    };
+    }, []);
 
     // Load saved host from localStorage on mount
     useEffect(() => {

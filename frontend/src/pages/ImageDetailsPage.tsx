@@ -1,4 +1,5 @@
 import { isConmanSystemImage } from '../utils/systemProtection';
+import { safeExternalUrl } from '../lib/url';
 import React, { useEffect, useState, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../services/api';
@@ -661,6 +662,8 @@ export const ImageDetailsPage = () => {
                                     const cveId = vuln.vulnerability_id || vuln.id || '';
                                     const pkgName = vuln.pkg_name || vuln.package || '';
                                     const isExpanded = expandedCves[cveId];
+                                    // Advisory URLs come from scanner output (untrusted): only allow http(s).
+                                    const primaryUrl = vuln.primary_url ? safeExternalUrl(vuln.primary_url) : undefined;
                                     return (
                                         <div
                                             key={cveId + pkgName}
@@ -695,9 +698,9 @@ export const ImageDetailsPage = () => {
                                                         </span>
                                                     )}
 
-                                                    {vuln.primary_url && (
+                                                    {primaryUrl && (
                                                         <a
-                                                            href={vuln.primary_url}
+                                                            href={primaryUrl}
                                                             target="_blank"
                                                             rel="noopener noreferrer"
                                                             onClick={(e) => e.stopPropagation()}
@@ -731,15 +734,15 @@ export const ImageDetailsPage = () => {
                                                             {vuln.description}
                                                         </p>
                                                     )}
-                                                    {vuln.primary_url && (
+                                                    {primaryUrl && (
                                                         <div className="pt-1">
                                                             <a
-                                                                href={vuln.primary_url}
+                                                                href={primaryUrl}
                                                                 target="_blank"
                                                                 rel="noopener noreferrer"
                                                                 className="inline-flex items-center text-xs text-cyan-600 dark:text-cyan-400 hover:underline font-mono"
                                                             >
-                                                                <span>{vuln.primary_url}</span>
+                                                                <span>{primaryUrl}</span>
                                                                 <ArrowTopRightOnSquareIcon className="w-3 h-3 ml-1" />
                                                             </a>
                                                         </div>

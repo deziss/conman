@@ -11,13 +11,15 @@ import {
   CpuChipIcon,
   ClockIcon,
   EyeIcon,
-  XMarkIcon
+  XMarkIcon,
+  LockClosedIcon
 } from '@heroicons/react/24/outline';
 import api from '../services/api';
 import { GlassCard } from './ui/GlassCard';
 import type { Activity } from '../types/activity';
 import clsx from 'clsx';
 import { Link } from 'react-router-dom';
+import { accessNotice, isAccessBlocked, resolveAccessState, type AccessState } from '../utils/accessState';
 
 interface ActivityTimelineProps {
   agentId?: string;
@@ -52,6 +54,10 @@ export const ActivityTimeline: React.FC<ActivityTimelineProps> = ({
   const [page, setPage] = useState(1);
   const [limit] = useState(compact ? 15 : 40);
   const [inspectActivity, setInspectActivity] = useState<Activity | null>(null);
+  // 'ok' until a fetch proves the trail is unreachable for this caller.
+  const [accessState, setAccessState] = useState<AccessState>('ok');
+  const accessBlocked = isAccessBlocked(accessState);
+  const accessNoticeData = accessNotice(accessState);
 
   const fetchActivities = useCallback(async (isSilent = false) => {
     if (!isSilent) setRefreshing(true);
@@ -70,8 +76,17 @@ export const ActivityTimeline: React.FC<ActivityTimelineProps> = ({
       const { data } = await api.get<{ activities: Activity[]; total: number }>('/activities', { params });
       setActivities(data?.activities || []);
       setTotal(data?.total || 0);
+      setAccessState('ok');
     } catch (err) {
-      console.error('Failed to fetch activities:', err);
+      const state = resolveAccessState(err);
+      // A denied trail is not an empty trail: say so instead of showing "no records".
+      setAccessState(state);
+      if (!isAccessBlocked(state)) {
+        console.error('Failed to fetch activities:', err);
+      } else {
+        setActivities([]);
+        setTotal(0);
+      }
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -84,12 +99,12 @@ export const ActivityTimeline: React.FC<ActivityTimelineProps> = ({
   }, [fetchActivities]);
 
   useEffect(() => {
-    if (!autoRefresh) return;
+    if (!autoRefresh || accessBlocked) return;
     const interval = setInterval(() => {
       fetchActivities(true);
     }, 6000);
     return () => clearInterval(interval);
-  }, [autoRefresh, fetchActivities]);
+  }, [autoRefresh, accessBlocked, fetchActivities]);
 
   const getSeverityBadge = (severity: string) => {
     switch (severity) {
@@ -232,14 +247,14 @@ export const ActivityTimeline: React.FC<ActivityTimelineProps> = ({
               onClick={() => setAutoRefresh(!autoRefresh)}
               className={clsx(
                 "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors",
-                autoRefresh
+                autoRefresh && !accessBlocked
                   ? "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/20"
                   : "bg-slate-100 dark:bg-slate-800 text-slate-500 border-slate-200 dark:border-slate-700"
               )}
-              title={autoRefresh ? "Auto-refreshing every 6s" : "Auto-refresh paused"}
+              title={accessBlocked ? "Live updates stopped — activity history is not accessible" : (autoRefresh ? "Auto-refreshing every 6s" : "Auto-refresh paused")}
             >
-              <span className={clsx("w-2 h-2 rounded-full", autoRefresh ? "bg-emerald-500 animate-ping" : "bg-slate-400")} />
-              <span>{autoRefresh ? 'Live' : 'Paused'}</span>
+              <span className={clsx("w-2 h-2 rounded-full", autoRefresh && !accessBlocked ? "bg-emerald-500 animate-ping" : "bg-slate-400")} />
+              <span>{autoRefresh && !accessBlocked ? 'Live' : 'Paused'}</span>
             </button>
 
             {/* Manual Refresh */}
@@ -263,8 +278,20 @@ export const ActivityTimeline: React.FC<ActivityTimelineProps> = ({
         </GlassCard>
       )}
 
+      {/* Restricted / license-gated trail — distinct from "no records" */}
+      {!loading && accessNoticeData && (
+        <GlassCard className="p-8 text-center space-y-3">
+          <div className="mx-auto w-11 h-11 rounded-xl flex items-center justify-center bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20 text-amber-600 dark:text-amber-400">
+            <LockClosedIcon className="w-5 h-5" />
+          </div>
+          <p className="text-sm font-semibold text-slate-900 dark:text-white">{accessNoticeData.title}</p>
+          <p className="text-xs text-slate-500 max-w-lg mx-auto leading-relaxed">{accessNoticeData.detail}</p>
+          <p className="text-[11px] text-slate-400 font-mono">Live updates paused for this view</p>
+        </GlassCard>
+      )}
+
       {/* Activity Table / List */}
-      {!loading && (
+      {!loading && !accessNoticeData && (
         <GlassCard className="p-0 overflow-hidden shadow-xl border border-slate-200 dark:border-white/10">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs text-slate-700 dark:text-slate-300">

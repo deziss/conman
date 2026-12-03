@@ -166,11 +166,11 @@ func TestCalculateDelay(t *testing.T) {
 		attempt  int
 		expected time.Duration
 	}{
-		{1, 100 * time.Millisecond},      // 100 * 2^0
-		{2, 200 * time.Millisecond},      // 100 * 2^1
-		{3, 400 * time.Millisecond},      // 100 * 2^2
-		{10, 10 * time.Second},           // capped at max
-		{20, 10 * time.Second},           // still capped
+		{1, 100 * time.Millisecond}, // 100 * 2^0
+		{2, 200 * time.Millisecond}, // 100 * 2^1
+		{3, 400 * time.Millisecond}, // 100 * 2^2
+		{10, 10 * time.Second},      // capped at max
+		{20, 10 * time.Second},      // still capped
 	}
 
 	for _, tt := range tests {
@@ -183,8 +183,8 @@ func TestCalculateDelay(t *testing.T) {
 
 func TestIsRetryable(t *testing.T) {
 	tests := []struct {
-		name     string
-		err      error
+		name      string
+		err       error
 		retryable bool
 	}{
 		{"nil error", nil, false},

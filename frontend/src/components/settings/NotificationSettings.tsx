@@ -14,6 +14,7 @@ import {
 import { ConfirmModal } from '../ui/ConfirmModal';
 import api from '../../services/api';
 import { toast } from 'react-hot-toast';
+import { displayConfigValue, isMaskedConfigValue, maskMaskedConfigText, MASKED_CONFIG_HINT, REDACTED_CONFIG_SENTINEL } from '../../utils/format';
 
 interface AlertRule {
     ID: number;
@@ -329,9 +330,15 @@ export const NotificationSettings: React.FC = () => {
                     <div className="space-y-3 mb-6">
                         {channels.map((ch) => {
                             const cfg = parseConfig(ch.Config);
-                            const displaySummary = ch.Type === 'com0' 
-                                ? `Com0 [${(cfg.channel || 'SMS').toUpperCase()}]: ${cfg.to} via ${cfg.endpoint || 'http://localhost:3000'}`
-                                : (cfg.url || ch.Config || '');
+                            // Secrets come back as the masked sentinel; only ever show the
+                            // friendly text and never send display text back to the API.
+                            const urlMasked = isMaskedConfigValue(cfg.url);
+                            const endpointMasked = isMaskedConfigValue(cfg.endpoint);
+                            const rawMasked = typeof ch.Config === 'string' && ch.Config.includes(REDACTED_CONFIG_SENTINEL);
+                            const displaySummary = ch.Type === 'com0'
+                                ? `Com0 [${(cfg.channel || 'SMS').toUpperCase()}]: ${displayConfigValue(cfg.to)} via ${displayConfigValue(cfg.endpoint) || 'http://localhost:3000'}`
+                                : (displayConfigValue(cfg.url) || maskMaskedConfigText(ch.Config));
+                            const summaryIsMasked = urlMasked || endpointMasked || rawMasked;
                             const isTesting = testingChannelId === ch.ID;
 
                             return (
@@ -346,7 +353,10 @@ export const NotificationSettings: React.FC = () => {
                                                 {ch.Type}
                                             </span>
                                         </div>
-                                        <p className="text-xs text-slate-500 font-mono truncate max-w-xl mt-1" title={displaySummary}>
+                                        <p
+                                            className={`text-xs text-slate-500 dark:text-slate-400 font-mono truncate max-w-xl mt-1 ${summaryIsMasked ? 'italic' : ''}`}
+                                            title={summaryIsMasked ? MASKED_CONFIG_HINT : displaySummary}
+                                        >
                                             {displaySummary}
                                         </p>
                                     </div>

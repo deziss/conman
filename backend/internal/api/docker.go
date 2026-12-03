@@ -8,11 +8,11 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/image"
+	"github.com/go-chi/chi/v5"
 	"strings"
 )
 
@@ -31,50 +31,50 @@ func (h *DockerHandler) ListImages(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Get running containers to check usage
-    containers, err := cli.ContainerList(context.Background(), container.ListOptions{})
-    if err != nil {
-        ErrorJSON(w, http.StatusInternalServerError, err.Error())
-        return
-    }
+	containers, err := cli.ContainerList(context.Background(), container.ListOptions{})
+	if err != nil {
+		ErrorJSON(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 
-    usedImages := make(map[string]bool)
-    for _, c := range containers {
-        usedImages[c.ImageID] = true
-        // Also check against image names just in case
-        usedImages[c.Image] = true
-    }
+	usedImages := make(map[string]bool)
+	for _, c := range containers {
+		usedImages[c.ImageID] = true
+		// Also check against image names just in case
+		usedImages[c.Image] = true
+	}
 
 	var result []models.Image
 	for _, img := range images {
-        status := "unused"
-        if usedImages[img.ID] {
-            status = "used"
-        } else {
-             // Check repo tags
-             for _, tag := range img.RepoTags {
-                 if usedImages[tag] {
-                     status = "used"
-                     break
-                 }
-             }
-        }
+		status := "unused"
+		if usedImages[img.ID] {
+			status = "used"
+		} else {
+			// Check repo tags
+			for _, tag := range img.RepoTags {
+				if usedImages[tag] {
+					status = "used"
+					break
+				}
+			}
+		}
 
-        repo := "<none>"
-        if len(img.RepoTags) > 0 {
-            parts := strings.Split(img.RepoTags[0], ":")
-            if len(parts) > 0 {
-                repo = parts[0]
-            }
-        }
+		repo := "<none>"
+		if len(img.RepoTags) > 0 {
+			parts := strings.Split(img.RepoTags[0], ":")
+			if len(parts) > 0 {
+				repo = parts[0]
+			}
+		}
 
 		result = append(result, models.Image{
 			ID:              img.ID,
-            Repo:            repo,
+			Repo:            repo,
 			Tags:            img.RepoTags,
 			Size:            img.Size,
 			Created:         img.Created,
-            Status:          status,
-            UpdateAvailable: false, // Not implemented yet
+			Status:          status,
+			UpdateAvailable: false, // Not implemented yet
 		})
 	}
 	WriteJSON(w, http.StatusOK, result)
@@ -109,15 +109,15 @@ func (h *DockerHandler) GetSystemInfo(w http.ResponseWriter, r *http.Request) {
 	}
 
 	WriteJSON(w, http.StatusOK, models.SystemInfo{
-		Containers:    info.Containers,
-		Images:        info.Images,
-		DockerVersion: info.ServerVersion,
-		MemoryTotal:   info.MemTotal,
-		CPUCount:      info.NCPU,
-        Name:          info.Name,
-        KernelVersion: info.KernelVersion,
-        OperatingSystem: info.OperatingSystem,
-        Architecture:  info.Architecture,
+		Containers:      info.Containers,
+		Images:          info.Images,
+		DockerVersion:   info.ServerVersion,
+		MemoryTotal:     info.MemTotal,
+		CPUCount:        info.NCPU,
+		Name:            info.Name,
+		KernelVersion:   info.KernelVersion,
+		OperatingSystem: info.OperatingSystem,
+		Architecture:    info.Architecture,
 	})
 }
 
@@ -168,7 +168,7 @@ func (h *DockerHandler) PullImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer reader.Close()
-	
+
 	// Read the output to ensure pull completes (blocking for simplicity for now)
 	// In a real app, we might stream this back to the client via WebSocket
 	io.Copy(io.Discard, reader)
@@ -194,9 +194,9 @@ func (h *DockerHandler) InspectImage(w http.ResponseWriter, r *http.Request) {
 
 func (h *DockerHandler) GetSystemDF(w http.ResponseWriter, r *http.Request) {
 	cli := service.GetDockerClient()
-	
+
 	// DiskUsage returns (types.DiskUsage, error)
-    // Pass types.DiskUsageOptions instead of filters.Args
+	// Pass types.DiskUsageOptions instead of filters.Args
 	usage, err := cli.DiskUsage(context.Background(), types.DiskUsageOptions{})
 	if err != nil {
 		ErrorJSON(w, http.StatusInternalServerError, err.Error())
@@ -212,32 +212,32 @@ func (h *DockerHandler) CheckUpdate(w http.ResponseWriter, r *http.Request) {
 		id = sanitizeImageID(r.URL.Query().Get("id"))
 	}
 	cli := service.GetDockerClient()
-	
+
 	// We need image info to get repo:tag
 	info, _, err := cli.ImageInspectWithRaw(context.Background(), id)
 	if err != nil {
 		ErrorJSON(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	
+
 	if len(info.RepoTags) == 0 {
 		WriteJSON(w, http.StatusOK, map[string]interface{}{"update_available": false, "reason": "no_tag"})
 		return
 	}
-	
+
 	// Check first tag
 	currentTag := info.RepoTags[0]
 	updateAvailable, latestVersion, err := service.CheckForUpdate(currentTag, info.ID)
 	if err != nil {
-		 // Don't fail the request, just report error in JSON
-		 WriteJSON(w, http.StatusOK, map[string]interface{}{
-			"update_available": false, 
-			"error": err.Error(),
-			"current_tag": currentTag,
-		 })
-		 return
+		// Don't fail the request, just report error in JSON
+		WriteJSON(w, http.StatusOK, map[string]interface{}{
+			"update_available": false,
+			"error":            err.Error(),
+			"current_tag":      currentTag,
+		})
+		return
 	}
-	
+
 	WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"update_available": updateAvailable,
 		"current_tag":      currentTag,
@@ -246,18 +246,18 @@ func (h *DockerHandler) CheckUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *DockerHandler) GetSystemStats(w http.ResponseWriter, r *http.Request) {
-    collector := service.GetStatsCollector()
-    if collector == nil {
-        ErrorJSON(w, http.StatusServiceUnavailable, "Stats collector not initialized")
-        return
-    }
+	collector := service.GetStatsCollector()
+	if collector == nil {
+		ErrorJSON(w, http.StatusServiceUnavailable, "Stats collector not initialized")
+		return
+	}
 
-    stats := collector.GetSystemStats()
-    if stats == nil {
-        // Fallback or return empty if not yet collected
-        WriteJSON(w, http.StatusOK, models.SystemStats{})
-        return
-    }
+	stats := collector.GetSystemStats()
+	if stats == nil {
+		// Fallback or return empty if not yet collected
+		WriteJSON(w, http.StatusOK, models.SystemStats{})
+		return
+	}
 
 	WriteJSON(w, http.StatusOK, stats)
 }

@@ -1,5 +1,9 @@
 name: CI
 
+# Least privilege: workflows only need to read the repository.
+permissions:
+  contents: read
+
 on:
   push:
     branches: [main]

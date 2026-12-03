@@ -1,26 +1,26 @@
 package agent
 
 import (
-	"strings"
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"math"
 	"math/rand/v2"
 	"net/http"
+	"strings"
 	"time"
 
 	"conman-agent/internal/buildinfo"
+	"conman-agent/internal/runtime"
 	"conman-agent/pkg/protocol"
-
-	"github.com/docker/docker/api/types"
 )
 
 const (
-	backoffBase    = 5 * time.Second
-	backoffMax     = 60 * time.Second
+	backoffBase     = 5 * time.Second
+	backoffMax      = 60 * time.Second
 	registerMaxWait = 5 * time.Minute
 )
 
@@ -44,6 +44,10 @@ func (a *Agent) runPushClient(ctx context.Context) {
 		if err := a.registerWithServer(ctx); err != nil {
 			if time.Now().After(deadline) {
 				log.Printf("Failed to register after %v, continuing without registration: %v", registerMaxWait, err)
+				a.mu.Lock()
+				a.registered = false
+				a.registerFailed = true
+				a.mu.Unlock()
 				break
 			}
 			wait := backoffDuration(attempt)
@@ -64,7 +68,6 @@ func (a *Agent) runPushClient(ctx context.Context) {
 	ticker := time.NewTicker(a.cfg.CollectInterval)
 	defer ticker.Stop()
 
-	consecutiveFailures := 0
 	for {
 		select {
 		case <-ctx.Done():
@@ -73,16 +76,29 @@ func (a *Agent) runPushClient(ctx context.Context) {
 			return
 		case <-ticker.C:
 			if err := a.pushReport(ctx); err != nil {
-				consecutiveFailures++
-				wait := backoffDuration(consecutiveFailures)
-				log.Printf("Failed to push report (attempt %d): %v (next retry backoff: %v)", consecutiveFailures, err, wait)
+				a.mu.Lock()
+				a.pushFailures++
+				failures := a.pushFailures
+				a.mu.Unlock()
+				wait := backoffDuration(failures)
+				log.Printf("Failed to push report (attempt %d): %v (backing off %v)", failures, err, wait)
 				// Buffer the failed report for later retry
 				a.mu.RLock()
 				report := a.buildReport()
 				a.mu.RUnlock()
 				a.buffer.Enqueue(*report)
+				// Actually pause before the next attempt instead of hammering.
+				select {
+				case <-ctx.Done():
+					return
+				case <-a.stopCh:
+					return
+				case <-time.After(wait):
+				}
 			} else {
-				consecutiveFailures = 0
+				a.mu.Lock()
+				a.pushFailures = 0
+				a.mu.Unlock()
 				// Drain any buffered reports on success
 				a.drainBuffer(ctx)
 			}
@@ -95,7 +111,6 @@ func (a *Agent) runHeartbeat(ctx context.Context) {
 	ticker := time.NewTicker(a.cfg.HeartbeatInterval)
 	defer ticker.Stop()
 
-	consecutiveFailures := 0
 	for {
 		select {
 		case <-ctx.Done():
@@ -104,62 +119,104 @@ func (a *Agent) runHeartbeat(ctx context.Context) {
 			return
 		case <-ticker.C:
 			if err := a.sendHeartbeat(ctx); err != nil {
-				consecutiveFailures++
-				wait := backoffDuration(consecutiveFailures)
-				log.Printf("Failed to send heartbeat (attempt %d): %v (next retry backoff: %v)", consecutiveFailures, err, wait)
+				a.mu.Lock()
+				a.heartbeatFailures++
+				failures := a.heartbeatFailures
+				a.mu.Unlock()
+				wait := backoffDuration(failures)
+				log.Printf("Failed to send heartbeat (attempt %d): %v (backing off %v)", failures, err, wait)
+				select {
+				case <-ctx.Done():
+					return
+				case <-a.stopCh:
+					return
+				case <-time.After(wait):
+				}
 			} else {
-				consecutiveFailures = 0
+				a.mu.Lock()
+				a.heartbeatFailures = 0
+				a.mu.Unlock()
 			}
 		}
 	}
 }
 
-// runEventWatcher watches for Docker events and pushes them to server
+// runEventWatcher watches for runtime container events and forwards them.
+// It uses the runtime interface's WatchEvents API so it works with any
+// runtime provider (Docker, Podman API, containerd) instead of assuming a
+// Docker SDK client exists (which panics for containerd / podman-cli).
 func (a *Agent) runEventWatcher(ctx context.Context) {
-	eventsCh, errsCh := a.dockerClient().Events(ctx, types.EventsOptions{})
-
 	for {
-		select {
-		case <-ctx.Done():
+		if ctx.Err() != nil {
 			return
+		}
+		select {
 		case <-a.stopCh:
 			return
-		case err := <-errsCh:
-			if err != nil {
-				log.Printf("Docker events error: %v", err)
-				// Retry after delay
-				time.Sleep(5 * time.Second)
-				eventsCh, errsCh = a.dockerClient().Events(ctx, types.EventsOptions{})
-			}
-		case event := <-eventsCh:
-			// Filter noisy healthcheck exec events
-			if strings.HasPrefix(string(event.Action), "exec_") {
-				continue
-			}
+		default:
+		}
 
-			targetName := event.Actor.Attributes["name"]
-			if targetName == "" {
-				targetName = event.Actor.ID
-			}
+		// Give each subscription attempt its own cancellable context so the
+		// previous stream is torn down (not leaked) when we re-subscribe.
+		attemptCtx, cancelAttempt := context.WithCancel(ctx)
+		eventsCh, errsCh := a.runtime.WatchEvents(attemptCtx)
 
-			var eventTs time.Time
-			if event.TimeNano > 0 {
-				eventTs = time.Unix(0, event.TimeNano)
-			} else if event.Time > 0 {
-				eventTs = time.Unix(event.Time, 0)
-			} else {
-				eventTs = time.Now()
-			}
+		var streamErr error
+	eventLoop:
+		for {
+			select {
+			case <-ctx.Done():
+				cancelAttempt()
+				return
+			case <-a.stopCh:
+				cancelAttempt()
+				return
+			case err, ok := <-errsCh:
+				if !ok {
+					// Provider closed the error channel without an error;
+					// treat as a stream end and re-subscribe.
+					streamErr = fmt.Errorf("event stream closed")
+					break eventLoop
+				}
+				if err != nil {
+					streamErr = err
+					break eventLoop
+				}
+			case event, ok := <-eventsCh:
+				if !ok {
+					streamErr = fmt.Errorf("event stream closed")
+					break eventLoop
+				}
 
-			containerEvent := protocol.ContainerEvent{
-				AgentID:       a.cfg.AgentID,
-				Type:          string(event.Type),
-				ContainerID:   event.Actor.ID,
-				ContainerName: targetName,
-				Action:        string(event.Action),
-				Timestamp:     eventTs,
-				Attributes:    event.Actor.Attributes,
-			}
+				// Filter noisy healthcheck exec events
+				if strings.HasPrefix(event.Action, "exec_") {
+					continue
+				}
+
+				targetName := event.ContainerName
+				if targetName == "" {
+					targetName = event.ContainerID
+				}
+
+				eventTs := event.Timestamp
+				if eventTs.IsZero() {
+					eventTs = time.Now()
+				}
+
+				eventType := event.Type
+				if eventType == "" {
+					eventType = "container"
+				}
+
+				containerEvent := protocol.ContainerEvent{
+					AgentID:       a.cfg.AgentID,
+					Type:          eventType,
+					ContainerID:   event.ContainerID,
+					ContainerName: targetName,
+					Action:        event.Action,
+					Timestamp:     eventTs,
+					Attributes:    event.Attributes,
+				}
 
 				// Push event to server
 				if a.cfg.PushEnabled {
@@ -172,8 +229,34 @@ func (a *Agent) runEventWatcher(ctx context.Context) {
 				default:
 					// Channel full, skip
 				}
+			}
+		}
+
+		// End the previous subscription before re-subscribing.
+		cancelAttempt()
+
+		// Runtime does not support events at all: disable the watcher.
+		if errors.Is(streamErr, runtime.ErrNotSupported) {
+			log.Printf("Runtime events not supported: %v (event watcher disabled)", streamErr)
+			return
+		}
+
+		log.Printf("Runtime events error: %v (re-subscribing in 5s)", streamErr)
+		select {
+		case <-ctx.Done():
+			return
+		case <-a.stopCh:
+			return
+		case <-time.After(5 * time.Second):
 		}
 	}
+}
+
+func scrapeURLScheme(cfg *Config) string {
+	if cfg != nil && cfg.TLSCert != "" && cfg.TLSKey != "" {
+		return "https"
+	}
+	return "http"
 }
 
 // registerWithServer registers the agent with the central server
@@ -197,7 +280,8 @@ func (a *Agent) registerWithServer(ctx context.Context) error {
 		if a.cfg.AdvertisedAddress != "" {
 			host = a.cfg.AdvertisedAddress
 		}
-		registration.ScrapeURL = fmt.Sprintf("http://%s:%d", host, a.cfg.ScrapePort)
+		scheme := scrapeURLScheme(a.cfg)
+		registration.ScrapeURL = fmt.Sprintf("%s://%s:%d", scheme, host, a.cfg.ScrapePort)
 	}
 
 	data, err := json.Marshal(registration)
@@ -217,7 +301,7 @@ func (a *Agent) registerWithServer(ctx context.Context) error {
 		req.Header.Set("X-Agent-Token", a.cfg.ServerToken)
 	}
 
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := a.serverHTTPClient(10 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		return err
@@ -230,6 +314,7 @@ func (a *Agent) registerWithServer(ctx context.Context) error {
 
 	a.mu.Lock()
 	a.registered = true
+	a.registerFailed = false
 	a.mu.Unlock()
 
 	log.Println("Successfully registered with server")
@@ -259,7 +344,7 @@ func (a *Agent) pushReport(ctx context.Context) error {
 		req.Header.Set("X-Agent-Token", a.cfg.ServerToken)
 	}
 
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := a.serverHTTPClient(30 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		return err
@@ -269,6 +354,10 @@ func (a *Agent) pushReport(ctx context.Context) error {
 	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusUnauthorized {
 		log.Printf("Server returned %d, attempting to re-register...", resp.StatusCode)
 		if err := a.registerWithServer(ctx); err != nil {
+			a.mu.Lock()
+			a.registered = false
+			a.registerFailed = true
+			a.mu.Unlock()
 			return fmt.Errorf("re-registration failed: %v", err)
 		}
 		return fmt.Errorf("server session lost, re-registered")
@@ -294,14 +383,13 @@ func (a *Agent) sendHeartbeat(ctx context.Context) error {
 			runningCount++
 		}
 	}
-
 	heartbeat := protocol.AgentHeartbeat{
 		AgentID:        a.cfg.AgentID,
 		AgentName:      a.cfg.AgentName,
 		Timestamp:      time.Now(),
 		ContainerCount: len(a.containers),
 		RunningCount:   runningCount,
-		Status:         "healthy",
+		Status:         a.healthStatusLocked(),
 	}
 	a.mu.RUnlock()
 
@@ -322,7 +410,7 @@ func (a *Agent) sendHeartbeat(ctx context.Context) error {
 		req.Header.Set("X-Agent-Token", a.cfg.ServerToken)
 	}
 
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := a.serverHTTPClient(10 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		return err
@@ -332,6 +420,10 @@ func (a *Agent) sendHeartbeat(ctx context.Context) error {
 	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusUnauthorized {
 		log.Printf("Server returned %d, attempting to re-register...", resp.StatusCode)
 		if err := a.registerWithServer(ctx); err != nil {
+			a.mu.Lock()
+			a.registered = false
+			a.registerFailed = true
+			a.mu.Unlock()
 			return fmt.Errorf("re-registration failed: %v", err)
 		}
 		return fmt.Errorf("server session lost, re-registered")
@@ -367,7 +459,7 @@ func (a *Agent) pushEvent(ctx context.Context, event protocol.ContainerEvent) er
 		req.Header.Set("X-Agent-Token", a.cfg.ServerToken)
 	}
 
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := a.serverHTTPClient(10 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		return err
@@ -384,7 +476,7 @@ func (a *Agent) pushEvent(ctx context.Context, event protocol.ContainerEvent) er
 // drainBuffer sends any buffered reports that failed to push earlier.
 func (a *Agent) drainBuffer(ctx context.Context) {
 	reports := a.buffer.Drain()
-	for _, report := range reports {
+	for i, report := range reports {
 		data, err := json.Marshal(report)
 		if err != nil {
 			continue
@@ -402,18 +494,35 @@ func (a *Agent) drainBuffer(ctx context.Context) {
 			req.Header.Set("X-Agent-Token", a.cfg.ServerToken)
 		}
 
-		client := &http.Client{Timeout: 30 * time.Second}
+		client := a.serverHTTPClient(30 * time.Second)
 		resp, err := client.Do(req)
 		if err != nil {
 			log.Printf("Failed to send buffered report: %v", err)
-			// Re-buffer the remaining reports and stop
-			a.buffer.Enqueue(report)
+			// Re-buffer the failed report and all remaining untried reports
+			// (in order) so nothing is silently dropped, then stop.
+			for _, remaining := range reports[i:] {
+				a.buffer.Enqueue(remaining)
+			}
 			return
 		}
 		resp.Body.Close()
 
-		if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
-			log.Printf("Buffered report rejected with status %d, discarding", resp.StatusCode)
+		if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusAccepted {
+			continue
 		}
+
+		if resp.StatusCode == http.StatusRequestTimeout ||
+			resp.StatusCode == http.StatusTooManyRequests ||
+			(resp.StatusCode >= 500 && resp.StatusCode <= 599) {
+			log.Printf("Buffered report rejected transiently with status %d, retaining for retry", resp.StatusCode)
+			for _, remaining := range reports[i:] {
+				a.buffer.Enqueue(remaining)
+			}
+			return
+		}
+
+		// Permanent client/protocol rejections must not remain in the bounded
+		// buffer indefinitely. Drop this report and continue with later reports.
+		log.Printf("Buffered report rejected permanently with status %d, discarding", resp.StatusCode)
 	}
 }
