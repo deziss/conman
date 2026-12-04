@@ -20,9 +20,12 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version to publish (e.g. 1.4.0) — for rebuilding without a new tag'
+        # No default on purpose. Dispatch now also builds .deb/.rpm and attaches
+        # them to a release, so a pre-filled stale version would silently ship
+        # mislabelled packages onto the wrong release. The operator has to type
+        # the version being republished.
+        description: 'Version to publish, no leading "v" (e.g. 1.5.0) — for rebuilding without a new tag'
         required: true
-        default: '1.4.0'
 
 permissions:
   contents: write
@@ -42,9 +45,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # agent/go.mod requires go 1.24.2 and backend/go.mod 1.24.0, so pin the
+      # higher of the two; pointing at backend/go.mod would make the agent step
+      # silently download a second toolchain at test time.
       - uses: actions/setup-go@v5
         with:
-          go-version-file: backend/go.mod
+          go-version-file: agent/go.mod
           cache: true
           cache-dependency-path: |
             backend/go.sum
@@ -194,9 +200,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # agent/go.mod needs the newer toolchain; build-packages.sh compiles both
+      # modules, and a toolchain >= 1.24.2 satisfies backend/go.mod as well.
       - uses: actions/setup-go@v5
         with:
-          go-version-file: backend/go.mod
+          go-version-file: agent/go.mod
           cache: true
           cache-dependency-path: |
             backend/go.sum
@@ -236,8 +244,17 @@ jobs:
       - name: Attach packages to release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.event_name == 'workflow_dispatch' && format('v{0}', inputs.version) || github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            # Releases are named vX.Y.Z. The dispatch input is a bare version, so
+            # normalise to exactly one leading "v" rather than assuming the
+            # operator's typing.
+            TAG="v${INPUT_VERSION#v}"
+          else
+            TAG="$GITHUB_REF_NAME"
+          fi
+          echo "attaching packages to release $TAG"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/*.deb dist/*.rpm --clobber --repo "$GITHUB_REPOSITORY"
           else
