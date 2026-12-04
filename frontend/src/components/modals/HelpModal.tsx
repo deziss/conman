@@ -72,7 +72,7 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
                     leaveFrom="opacity-100"
                     leaveTo="opacity-0"
                 >
-                    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm" />
+                    <div className="fixed inset-0 bg-scrim/60 backdrop-blur-sm" />
                 </Transition.Child>
 
                 <div className="fixed inset-0 overflow-y-auto">
@@ -86,36 +86,36 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
                             leaveFrom="opacity-100 scale-100"
                             leaveTo="opacity-0 scale-95"
                         >
-                            <Dialog.Panel className="w-full max-w-2xl transform overflow-hidden rounded-2xl bg-white dark:bg-slate-900 p-6 border border-slate-200 dark:border-slate-800 shadow-2xl transition-all">
-                                <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-white/10">
+                            <Dialog.Panel className="w-full max-w-2xl transform overflow-hidden rounded-2xl bg-surface p-6 border border-border shadow-2xl transition-all">
+                                <div className="flex items-center justify-between pb-4 border-b border-border">
                                     <div className="flex items-center gap-2.5">
-                                        <div className="p-2 rounded-xl bg-cyan-500/10 text-cyan-500">
+                                        <div className="p-2 rounded-xl bg-ice/10 text-ice">
                                             <QuestionMarkCircleIcon className="w-5 h-5" />
                                         </div>
                                         <div>
-                                            <Dialog.Title as="h3" className="text-base font-semibold text-slate-900 dark:text-white">
+                                            <Dialog.Title as="h3" className="text-base font-semibold text-ink">
                                                 Conman Help & Documentation
                                             </Dialog.Title>
-                                            <p className="text-xs text-slate-500 dark:text-slate-400">
+                                            <p className="text-xs text-ink-muted">
                                                 Guides, shortcuts, and troubleshooting tips
                                             </p>
                                         </div>
                                     </div>
                                     <button
                                         onClick={onClose}
-                                        className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg"
+                                        className="p-1.5 text-ink-muted hover:text-ink rounded-lg"
                                     >
                                         <XMarkIcon className="w-5 h-5" />
                                     </button>
                                 </div>
 
                                 <Tab.Group selectedIndex={selectedTab} onChange={setSelectedTab}>
-                                    <Tab.List className="flex gap-2 p-1 bg-slate-100 dark:bg-slate-800/60 rounded-xl my-4">
+                                    <Tab.List className="flex gap-2 p-1 bg-elevated/60 rounded-xl my-4">
                                         <Tab className={({ selected }) =>
                                             `flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${
                                                 selected
-                                                    ? 'bg-white dark:bg-slate-700 text-cyan-600 dark:text-cyan-400 shadow-sm'
-                                                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                                                    ? 'bg-surface text-ice shadow-sm'
+                                                    : 'text-ink-muted hover:text-ink'
                                             }`
                                         }>
                                             <BookOpenIcon className="w-3.5 h-3.5" /> Quick Start
@@ -123,8 +123,8 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
                                         <Tab className={({ selected }) =>
                                             `flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${
                                                 selected
-                                                    ? 'bg-white dark:bg-slate-700 text-cyan-600 dark:text-cyan-400 shadow-sm'
-                                                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                                                    ? 'bg-surface text-ice shadow-sm'
+                                                    : 'text-ink-muted hover:text-ink'
                                             }`
                                         }>
                                             <CommandLineIcon className="w-3.5 h-3.5" /> Shortcuts
@@ -132,8 +132,8 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
                                         <Tab className={({ selected }) =>
                                             `flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${
                                                 selected
-                                                    ? 'bg-white dark:bg-slate-700 text-cyan-600 dark:text-cyan-400 shadow-sm'
-                                                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                                                    ? 'bg-surface text-ice shadow-sm'
+                                                    : 'text-ink-muted hover:text-ink'
                                             }`
                                         }>
                                             <WrenchScrewdriverIcon className="w-3.5 h-3.5" /> Troubleshooting
@@ -145,11 +145,11 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
                                         <Tab.Panel className="space-y-3 focus:outline-none">
                                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                                 {quickStart.map((item, idx) => (
-                                                    <div key={idx} className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-white/5">
-                                                        <h4 className="text-xs font-semibold text-slate-800 dark:text-slate-200 mb-1">
+                                                    <div key={idx} className="p-3.5 rounded-xl bg-elevated/40 border border-border dark:border-white/5">
+                                                        <h4 className="text-xs font-semibold text-ink mb-1">
                                                             {item.title}
                                                         </h4>
-                                                        <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                                                        <p className="text-xs text-ink-muted leading-relaxed">
                                                             {item.desc}
                                                         </p>
                                                     </div>
@@ -160,9 +160,9 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
                                         {/* Shortcuts Panel */}
                                         <Tab.Panel className="space-y-2 focus:outline-none">
                                             {shortcuts.map((sc, idx) => (
-                                                <div key={idx} className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-white/5">
-                                                    <span className="text-xs text-slate-600 dark:text-slate-300">{sc.action}</span>
-                                                    <kbd className="px-2.5 py-1 text-[11px] font-mono font-semibold text-slate-700 dark:text-slate-200 bg-slate-200 dark:bg-slate-700/80 rounded border border-slate-300 dark:border-slate-600">
+                                                <div key={idx} className="flex items-center justify-between p-2.5 rounded-xl bg-elevated/40 border border-border dark:border-white/5">
+                                                    <span className="text-xs text-ink-muted">{sc.action}</span>
+                                                    <kbd className="px-2.5 py-1 text-[11px] font-mono font-semibold text-ink bg-elevated rounded border border-border">
                                                         {sc.key}
                                                     </kbd>
                                                 </div>
@@ -172,11 +172,11 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
                                         {/* Troubleshooting Panel */}
                                         <Tab.Panel className="space-y-3 focus:outline-none">
                                             {troubleshooting.map((item, idx) => (
-                                                <div key={idx} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-white/5">
-                                                    <p className="text-xs font-semibold text-rose-500 dark:text-rose-400 mb-1">
+                                                <div key={idx} className="p-3 rounded-xl bg-elevated/40 border border-border dark:border-white/5">
+                                                    <p className="text-xs font-semibold text-critical mb-1">
                                                         {item.problem}
                                                     </p>
-                                                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                                                    <p className="text-xs text-ink-muted leading-relaxed">
                                                         {item.solution}
                                                     </p>
                                                 </div>
@@ -185,19 +185,19 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
                                     </Tab.Panels>
                                 </Tab.Group>
 
-                                <div className="mt-6 pt-4 border-t border-slate-200 dark:border-white/10 flex items-center justify-between">
+                                <div className="mt-6 pt-4 border-t border-border flex items-center justify-between">
                                     <a
                                         href={APP_CONFIG.DOCS_URL}
                                         target="_blank"
                                         rel="noreferrer"
-                                        className="inline-flex items-center gap-1.5 text-xs text-cyan-600 dark:text-cyan-400 hover:underline font-medium"
+                                        className="inline-flex items-center gap-1.5 text-xs text-ice hover:underline font-medium"
                                     >
                                         <span>Read Full Documentation</span>
                                         <ArrowTopRightOnSquareIcon className="w-3.5 h-3.5" />
                                     </a>
                                     <button
                                         onClick={onClose}
-                                        className="px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
+                                        className="px-4 py-2 text-xs font-medium text-ink hover:bg-elevated dark:hover:bg-elevated rounded-xl transition-colors"
                                     >
                                         Close
                                     </button>

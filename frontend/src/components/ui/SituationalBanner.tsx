@@ -25,40 +25,40 @@ const actionConfig: Record<ActionType, {
 }> = {
     pruning: {
         icon: TrashIcon,
-        color: 'text-amber-500',
-        bg: 'bg-amber-50 dark:bg-amber-950/40',
-        border: 'border-amber-200 dark:border-amber-800/60',
+        color: 'text-warning',
+        bg: 'bg-warning/10',
+        border: 'border-warning/30',
     },
     pulling: {
         icon: ArrowDownTrayIcon,
-        color: 'text-cyan-500',
-        bg: 'bg-cyan-50 dark:bg-cyan-950/40',
-        border: 'border-cyan-200 dark:border-cyan-800/60',
+        color: 'text-ice',
+        bg: 'bg-ice/10',
+        border: 'border-ice/30',
     },
     deleting: {
         icon: TrashIcon,
-        color: 'text-rose-500',
-        bg: 'bg-rose-50 dark:bg-rose-950/40',
-        border: 'border-rose-200 dark:border-rose-800/60',
+        color: 'text-critical',
+        bg: 'bg-critical/10',
+        border: 'border-critical/30',
     },
     updating: {
         icon: SparklesIcon,
-        color: 'text-indigo-500',
-        bg: 'bg-indigo-50 dark:bg-indigo-950/40',
-        border: 'border-indigo-200 dark:border-indigo-800/60',
+        color: 'text-info',
+        bg: 'bg-info/10',
+        border: 'border-info/30',
     },
     restarting: {
         icon: ArrowPathIcon,
-        color: 'text-emerald-500',
-        bg: 'bg-emerald-50 dark:bg-emerald-950/40',
-        border: 'border-emerald-200 dark:border-emerald-800/60',
+        color: 'text-healthy',
+        bg: 'bg-healthy/10',
+        border: 'border-healthy/30',
         spin: true,
     },
     generic: {
         icon: CpuChipIcon,
-        color: 'text-cyan-500',
-        bg: 'bg-cyan-50 dark:bg-cyan-950/40',
-        border: 'border-cyan-200 dark:border-cyan-800/60',
+        color: 'text-ice',
+        bg: 'bg-ice/10',
+        border: 'border-ice/30',
     }
 };
 
@@ -82,26 +82,26 @@ export const SituationalBanner = ({
             )}>
                 {/* Icon with Spinning Ring */}
                 <div className="relative flex-shrink-0 mt-0.5">
-                    <div className="w-10 h-10 rounded-xl bg-white/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-700/60 flex items-center justify-center shadow-sm">
+                    <div className="w-10 h-10 rounded-xl bg-surface/80 border border-border/60 flex items-center justify-center shadow-sm">
                         <Icon className={clsx("w-5 h-5", config.color, config.spin && "animate-spin")} />
                     </div>
-                    <div className="absolute -inset-0.5 rounded-xl border border-cyan-500/40 animate-ping opacity-30" />
+                    <div className="absolute -inset-0.5 rounded-xl border border-ice/40 animate-ping opacity-30" />
                 </div>
 
                 <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between">
-                        <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        <h4 className="text-sm font-semibold text-ink">
                             {title}
                         </h4>
-                        <div className="w-4 h-4 rounded-full border-2 border-slate-300 dark:border-slate-600 border-t-cyan-500 animate-spin" />
+                        <div className="w-4 h-4 rounded-full border-2 border-border border-t-ice animate-spin" />
                     </div>
                     {description && (
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                        <p className="text-xs text-ink-muted mt-0.5 leading-relaxed">
                             {description}
                         </p>
                     )}
-                    <div className="mt-2.5 h-1 w-full bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
-                        <div className="h-full bg-cyan-500 rounded-full animate-shimmer" style={{ width: '70%' }} />
+                    <div className="mt-2.5 h-1 w-full bg-elevated rounded-full overflow-hidden">
+                        <div className="h-full bg-ice rounded-full animate-shimmer" style={{ width: '70%' }} />
                     </div>
                 </div>
             </div>

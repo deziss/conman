@@ -59,11 +59,11 @@ export const Hosts = () => {
     const getStatusColor = (status: string) => {
         switch (status) {
             case 'healthy':
-                return 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20';
+                return 'bg-healthy/10 text-healthy border-healthy/20';
             case 'degraded':
-                return 'bg-amber-500/10 text-amber-400 border-amber-500/20';
+                return 'bg-warning/10 text-warning border-warning/20';
             default:
-                return 'bg-rose-500/10 text-rose-400 border-rose-500/20';
+                return 'bg-critical/10 text-critical border-critical/20';
         }
     };
 
@@ -94,20 +94,20 @@ export const Hosts = () => {
     return (
         <div className="space-y-6">
              <div className="flex items-center justify-between">
-                <h2 className="text-3xl font-bold tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-cyan-500 to-blue-500">
+                <h2 className="text-3xl font-bold tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-ice to-info">
                     Hosts
                 </h2>
                 <div className="flex items-center gap-3">
                     <button
                         onClick={() => setShowAddHost(true)}
-                        className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors shadow-lg shadow-indigo-500/20"
+                        className="inline-flex items-center gap-2 bg-copper hover:bg-copper-strong text-copper-on text-sm font-medium px-4 py-2 rounded-lg transition-colors shadow-lg shadow-info/20"
                     >
                         <PlusIcon className="w-4 h-4" />
                         Add Host
                     </button>
                     <button
                         onClick={refreshHosts}
-                        className="inline-flex items-center gap-2 text-sm px-4 py-2 rounded-lg border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 transition-colors"
+                        className="inline-flex items-center gap-2 text-sm px-4 py-2 rounded-lg border border-border text-ink-muted hover:bg-elevated dark:hover:bg-surface/5 transition-colors"
                     >
                         <ArrowPathIcon className="w-4 h-4" />
                         Refresh
@@ -116,14 +116,14 @@ export const Hosts = () => {
             </div>
 
             {/* Info Card */}
-            <GlassCard className="p-4 bg-blue-500/5 border-blue-500/20">
+            <GlassCard className="p-4 bg-info/5 border-info/20">
                 <div className="flex items-start space-x-3">
-                    <ServerStackIcon className="w-5 h-5 text-blue-400 mt-0.5" />
+                    <ServerStackIcon className="w-5 h-5 text-info mt-0.5" />
                     <div>
-                        <p className="text-sm text-slate-300">
+                        <p className="text-sm text-ink-muted">
                             Hosts are machines running the Conman agent. They automatically register and push container data to this server.
                         </p>
-                        <p className="text-xs text-slate-500 mt-1">
+                        <p className="text-xs text-ink-muted mt-1">
                             Click on a host row to see containers and detailed system information.
                         </p>
                     </div>
@@ -133,9 +133,9 @@ export const Hosts = () => {
             {/* Hosts List */}
             <div className="space-y-4">
                 {loading ? (
-                    <GlassCard className="p-8 text-center animate-pulse text-slate-400">Loading...</GlassCard>
+                    <GlassCard className="p-8 text-center animate-pulse text-ink-muted">Loading...</GlassCard>
                 ) : hosts.length === 0 ? (
-                    <GlassCard className="p-8 text-center text-slate-500">
+                    <GlassCard className="p-8 text-center text-ink-muted">
                         No hosts connected. Deploy the agent to register hosts.
                     </GlassCard>
                 ) : (
@@ -143,17 +143,17 @@ export const Hosts = () => {
                         <GlassCard key={host.id} className="p-0 overflow-hidden">
                             {/* Main Row */}
                             <div 
-                                className="p-4 hover:bg-white/5 cursor-pointer transition-colors"
+                                className="p-4 hover:bg-surface/5 cursor-pointer transition-colors"
                                 onClick={() => toggleExpand(host.id)}
                             >
                                 <div className="flex items-center justify-between">
                                     <div className="flex items-center space-x-4">
-                                        <div className="p-2 bg-slate-800 rounded-lg">
-                                            <ComputerDesktopIcon className="w-6 h-6 text-cyan-400" />
+                                        <div className="p-2 bg-elevated rounded-lg">
+                                            <ComputerDesktopIcon className="w-6 h-6 text-ice" />
                                         </div>
                                         <div>
-                                            <p className="font-semibold text-slate-200">{host.name}</p>
-                                            <p className="text-xs text-slate-500">
+                                            <p className="font-semibold text-ink">{host.name}</p>
+                                            <p className="text-xs text-ink-muted">
                                                 {host.host_info?.hostname || host.id.substring(0, 12)}...
                                             </p>
                                         </div>
@@ -167,10 +167,10 @@ export const Hosts = () => {
                                         </span>
                                         <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border ${
                                             (host.runtime_type || host.host_info?.runtime_type || 'docker') === 'containerd'
-                                                ? 'bg-amber-500/10 text-amber-400 border-amber-500/30'
+                                                ? 'bg-warning/10 text-warning border-warning/30'
                                                 : (host.runtime_type || host.host_info?.runtime_type || 'docker') === 'podman'
-                                                    ? 'bg-purple-500/10 text-purple-400 border-purple-500/30'
-                                                    : 'bg-blue-500/10 text-blue-400 border-blue-500/30'
+                                                    ? 'bg-copper/10 text-copper border-copper/30'
+                                                    : 'bg-info/10 text-info border-info/30'
                                         }`}>
                                             {host.runtime_type || host.host_info?.runtime_type || 'docker'}
                                         </span>
@@ -179,33 +179,33 @@ export const Hosts = () => {
                                     {/* Stats Summary */}
                                     <div className="flex items-center space-x-6">
                                         <div className="flex items-center space-x-2 text-sm">
-                                            <Square3Stack3DIcon className="w-4 h-4 text-emerald-400" />
-                                            <span className="text-emerald-400 font-semibold">
+                                            <Square3Stack3DIcon className="w-4 h-4 text-healthy" />
+                                            <span className="text-healthy font-semibold">
                                                 {host.containers?.filter(c => c.state === 'running').length || 0}
                                             </span>
-                                            <span className="text-slate-500">/ {host.containers?.length || 0}</span>
+                                            <span className="text-ink-muted">/ {host.containers?.length || 0}</span>
                                         </div>
                                         <div className="flex items-center space-x-2 text-sm">
-                                            <CircleStackIcon className="w-4 h-4 text-blue-400" />
-                                            <span className="text-slate-400">{host.images?.length || 0}</span>
+                                            <CircleStackIcon className="w-4 h-4 text-info" />
+                                            <span className="text-ink-muted">{host.images?.length || 0}</span>
                                         </div>
                                         <div className="flex items-center space-x-2 text-sm">
-                                            <CubeIcon className="w-4 h-4 text-purple-400" />
-                                            <span className="text-slate-400">{host.volumes?.length || 0}</span>
+                                            <CubeIcon className="w-4 h-4 text-copper" />
+                                            <span className="text-ink-muted">{host.volumes?.length || 0}</span>
                                         </div>
-                                        <div className="text-xs text-slate-500 w-24">
+                                        <div className="text-xs text-ink-muted w-24">
                                             {formatTimeAgo(host.last_report || host.last_heartbeat || '')}
                                         </div>
                                         <button 
                                             onClick={(e) => { e.stopPropagation(); handleDelete(host.id); }}
-                                            className="text-slate-500 hover:text-rose-400 transition-colors p-1"
+                                            className="text-ink-muted hover:text-critical/85 transition-colors p-1"
                                         >
                                             <TrashIcon className="w-5 h-5" />
                                         </button>
                                         {expandedHost === host.id ? (
-                                            <ChevronUpIcon className="w-5 h-5 text-slate-400" />
+                                            <ChevronUpIcon className="w-5 h-5 text-ink-muted" />
                                         ) : (
-                                            <ChevronDownIcon className="w-5 h-5 text-slate-400" />
+                                            <ChevronDownIcon className="w-5 h-5 text-ink-muted" />
                                         )}
                                     </div>
                                 </div>
@@ -213,81 +213,81 @@ export const Hosts = () => {
 
                             {/* Expanded Details */}
                             {expandedHost === host.id && (
-                                <div className="border-t border-slate-200 dark:border-white/5 bg-slate-50/70 dark:bg-slate-900/30">
+                                <div className="border-t border-border dark:border-white/5 bg-elevated/70">
                                     {/* System Info */}
-                                    <div className="p-4 border-b border-slate-200 dark:border-white/5">
-                                        <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-200 mb-3">System Information</h4>
+                                    <div className="p-4 border-b border-border dark:border-white/5">
+                                        <h4 className="text-sm font-semibold text-ink mb-3">System Information</h4>
                                         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
                                             <div>
-                                                <p className="text-slate-500">OS</p>
-                                                <p className="text-slate-800 dark:text-slate-300 font-medium">{host.host_info?.os || 'Unknown'}</p>
+                                                <p className="text-ink-muted">OS</p>
+                                                <p className="text-ink-muted font-medium">{host.host_info?.os || 'Unknown'}</p>
                                             </div>
                                             <div>
-                                                <p className="text-slate-500">Runtime</p>
-                                                <p className="text-slate-800 dark:text-slate-300 font-medium">{host.host_info?.runtime_version || host.host_info?.docker_version || 'Unknown'}</p>
+                                                <p className="text-ink-muted">Runtime</p>
+                                                <p className="text-ink-muted font-medium">{host.host_info?.runtime_version || host.host_info?.docker_version || 'Unknown'}</p>
                                             </div>
                                             <div>
-                                                <p className="text-slate-500">Kernel</p>
-                                                <p className="text-slate-800 dark:text-slate-300 font-medium">{host.host_info?.kernel_version || 'Unknown'}</p>
+                                                <p className="text-ink-muted">Kernel</p>
+                                                <p className="text-ink-muted font-medium">{host.host_info?.kernel_version || 'Unknown'}</p>
                                             </div>
                                             <div>
-                                                <p className="text-slate-500">Memory</p>
-                                                <p className="text-slate-800 dark:text-slate-300 font-medium">{host.host_info?.memory_total ? formatBytes(host.host_info.memory_total) : 'Unknown'}</p>
+                                                <p className="text-ink-muted">Memory</p>
+                                                <p className="text-ink-muted font-medium">{host.host_info?.memory_total ? formatBytes(host.host_info.memory_total) : 'Unknown'}</p>
                                             </div>
                                             <div>
-                                                <p className="text-slate-500">CPUs</p>
-                                                <p className="text-slate-800 dark:text-slate-300 font-medium">{host.host_info?.cpus || 'Unknown'}</p>
+                                                <p className="text-ink-muted">CPUs</p>
+                                                <p className="text-ink-muted font-medium">{host.host_info?.cpus || 'Unknown'}</p>
                                             </div>
                                             <div>
-                                                <p className="text-slate-500">Mode</p>
-                                                <p className="text-slate-800 dark:text-slate-300 font-medium">{host.mode || 'hybrid'}</p>
+                                                <p className="text-ink-muted">Mode</p>
+                                                <p className="text-ink-muted font-medium">{host.mode || 'hybrid'}</p>
                                             </div>
                                             <div>
-                                                <p className="text-slate-500">Agent version</p>
-                                                <p className="text-slate-800 dark:text-slate-300 font-medium font-mono">
+                                                <p className="text-ink-muted">Agent version</p>
+                                                <p className="text-ink-muted font-medium font-mono">
                                                     {host.agent_version || 'unknown'}
                                                 </p>
                                             </div>
                                             <div>
-                                                <p className="text-slate-500">Last Report</p>
-                                                <p className="text-slate-800 dark:text-slate-300 font-medium">{formatTimeAgo(host.last_report || '')}</p>
+                                                <p className="text-ink-muted">Last Report</p>
+                                                <p className="text-ink-muted font-medium">{formatTimeAgo(host.last_report || '')}</p>
                                             </div>
                                             <div>
-                                                <p className="text-slate-500">Last Heartbeat</p>
-                                                <p className="text-slate-800 dark:text-slate-300 font-medium">{formatTimeAgo(host.last_heartbeat || '')}</p>
+                                                <p className="text-ink-muted">Last Heartbeat</p>
+                                                <p className="text-ink-muted font-medium">{formatTimeAgo(host.last_heartbeat || '')}</p>
                                             </div>
                                         </div>
                                     </div>
 
                                     {/* Containers */}
                                     <div className="p-4">
-                                        <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-200 mb-3">
+                                        <h4 className="text-sm font-semibold text-ink mb-3">
                                             Containers ({host.containers?.length || 0})
                                         </h4>
                                         {host.containers && host.containers.length > 0 ? (
                                             <div className="space-y-2">
                                                 {host.containers.slice(0, 10).map((container) => (
-                                                    <div key={container.id} className="flex items-center justify-between text-sm bg-slate-100 dark:bg-slate-800/50 border border-slate-200 dark:border-white/5 rounded px-3 py-2">
+                                                    <div key={container.id} className="flex items-center justify-between text-sm bg-elevated/50 border border-border dark:border-white/5 rounded px-3 py-2">
                                                         <div className="flex items-center space-x-3">
-                                                            <span className={`w-2 h-2 rounded-full ${container.state === 'running' ? 'bg-emerald-500' : 'bg-slate-400 dark:bg-slate-500'}`} />
-                                                            <span className="text-slate-800 dark:text-slate-300 font-mono">{container.name?.replace('/', '') || container.id.substring(0, 12)}</span>
+                                                            <span className={`w-2 h-2 rounded-full ${container.state === 'running' ? 'bg-healthy' : 'bg-elevated'}`} />
+                                                            <span className="text-ink-muted font-mono">{container.name?.replace('/', '') || container.id.substring(0, 12)}</span>
                                                         </div>
                                                         <div className="flex items-center space-x-4">
-                                                            <span className="text-xs text-slate-500">{container.image}</span>
-                                                            <span className={`text-xs px-2 py-0.5 rounded font-medium ${container.state === 'running' ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400' : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-400'}`}>
+                                                            <span className="text-xs text-ink-muted">{container.image}</span>
+                                                            <span className={`text-xs px-2 py-0.5 rounded font-medium ${container.state === 'running' ? 'bg-healthy/20 text-healthy' : 'bg-elevated text-ink-muted'}`}>
                                                                 {container.state}
                                                             </span>
                                                         </div>
                                                     </div>
                                                 ))}
                                                 {host.containers.length > 10 && (
-                                                    <p className="text-xs text-slate-500 text-center py-2">
+                                                    <p className="text-xs text-ink-muted text-center py-2">
                                                         + {host.containers.length - 10} more containers
                                                     </p>
                                                 )}
                                             </div>
                                         ) : (
-                                            <p className="text-sm text-slate-500">No containers</p>
+                                            <p className="text-sm text-ink-muted">No containers</p>
                                         )}
                                     </div>
                                 </div>
@@ -298,7 +298,7 @@ export const Hosts = () => {
             </div>
 
             {/* Footer */}
-            <div className="text-xs text-slate-500 text-center">
+            <div className="text-xs text-ink-muted text-center">
                 Showing {hosts.length} host(s) • Auto-refresh every 15s
             </div>
 

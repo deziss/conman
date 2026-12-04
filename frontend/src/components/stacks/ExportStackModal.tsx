@@ -199,16 +199,16 @@ export const ExportStackModal: React.FC<ExportStackModalProps> = ({ isOpen, onCl
     if (!isOpen) return null;
 
     return createPortal(
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/80 backdrop-blur-md">
-            <div className="bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden text-slate-100">
-                <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800 bg-slate-950/40">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-scrim/60 backdrop-blur-md">
+            <div className="bg-canvas border border-border/80 rounded-2xl shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden text-ink">
+                <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-canvas/40">
                     <div className="flex items-center space-x-3">
-                        <div className="p-2 bg-indigo-500/10 border border-indigo-500/20 rounded-xl text-indigo-400">
+                        <div className="p-2 bg-info/10 border border-info/20 rounded-xl text-info">
                             <ArrowDownTrayIcon className="w-6 h-6" />
                         </div>
                         <div>
-                            <h2 className="text-lg font-bold tracking-tight text-white">Export {stackName}</h2>
-                            <p className="text-xs text-slate-400 mt-0.5">
+                            <h2 className="text-lg font-bold tracking-tight text-ink">Export {stackName}</h2>
+                            <p className="text-xs text-ink-muted mt-0.5">
                                 {loading ? 'Inspecting the stack…' : `${summary?.files?.length ?? 0} files · ${formatBytes(summary?.total_bytes ?? 0)}`}
                             </p>
                         </div>
@@ -217,14 +217,14 @@ export const ExportStackModal: React.FC<ExportStackModalProps> = ({ isOpen, onCl
                         type="button"
                         onClick={onClose}
                         disabled={busy}
-                        className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors disabled:opacity-40"
+                        className="p-1.5 text-ink-muted hover:text-ink rounded-lg hover:bg-elevated transition-colors disabled:opacity-40"
                     >
                         <XMarkIcon className="w-5 h-5" />
                     </button>
                 </div>
 
                 <div className="px-6 pt-4">
-                    <div className="flex items-center gap-1 bg-slate-950/60 p-1 rounded-xl border border-slate-800">
+                    <div className="flex items-center gap-1 bg-canvas/60 p-1 rounded-xl border border-border">
                         {([
                             { id: 'archive', label: 'Download zip', icon: ArrowDownTrayIcon },
                             { id: 'git', label: 'Push to git', icon: ArrowUpTrayIcon },
@@ -235,7 +235,7 @@ export const ExportStackModal: React.FC<ExportStackModalProps> = ({ isOpen, onCl
                                 onClick={() => setTab(t.id)}
                                 className={clsx(
                                     'flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold transition-all flex-1 justify-center',
-                                    tab === t.id ? 'bg-slate-800 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200',
+                                    tab === t.id ? 'bg-elevated text-ink shadow-sm' : 'text-ink-muted hover:text-ink',
                                 )}
                             >
                                 <t.icon className="w-4 h-4" />
@@ -247,7 +247,7 @@ export const ExportStackModal: React.FC<ExportStackModalProps> = ({ isOpen, onCl
 
                 <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
                     <div>
-                        <div className="text-xs font-semibold text-slate-300 mb-2">Environment</div>
+                        <div className="text-xs font-semibold text-ink-muted mb-2">Environment</div>
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                             {ENV_OPTIONS.map(o => {
                                 const active = (tab === 'archive' ? env : gitIncludeEnv ? 'include' : 'exclude') === o.id;
@@ -259,39 +259,39 @@ export const ExportStackModal: React.FC<ExportStackModalProps> = ({ isOpen, onCl
                                         className={clsx(
                                             'text-left p-3 rounded-xl border transition-colors',
                                             active
-                                                ? 'border-indigo-500/60 bg-indigo-500/10'
-                                                : 'border-slate-800 bg-slate-950/40 hover:border-slate-700',
+                                                ? 'border-info/60 bg-info/10'
+                                                : 'border-border bg-canvas/40 hover:border-border-strong',
                                         )}
                                     >
-                                        <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
-                                            {o.id === 'include' && <KeyIcon className="w-3.5 h-3.5 text-amber-400" />}
+                                        <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                                            {o.id === 'include' && <KeyIcon className="w-3.5 h-3.5 text-warning" />}
                                             {o.label}
                                         </div>
-                                        <div className="text-[11px] text-slate-500 mt-1 leading-snug">{o.detail}</div>
+                                        <div className="text-[11px] text-ink-muted mt-1 leading-snug">{o.detail}</div>
                                     </button>
                                 );
                             })}
                         </div>
 
                         {secretsSelected && envKeys.length > 0 && (
-                            <div className="mt-2 p-3 rounded-xl bg-amber-500/10 border border-amber-500/20">
-                                <div className="flex items-center gap-2 text-xs font-semibold text-amber-300">
+                            <div className="mt-2 p-3 rounded-xl bg-warning/10 border border-warning/20">
+                                <div className="flex items-center gap-2 text-xs font-semibold text-warning">
                                     <ExclamationTriangleIcon className="w-4 h-4" />
                                     This exports real secret values for:
                                 </div>
                                 <div className="flex flex-wrap gap-1 mt-2">
                                     {envKeys.map(k => (
-                                        <span key={k} className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-amber-500/10 text-amber-200 border border-amber-500/20">
+                                        <span key={k} className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-warning/10 text-warning border border-warning/20">
                                             {k}
                                         </span>
                                     ))}
                                 </div>
-                                <label className="flex items-center gap-2 mt-2.5 text-xs text-amber-200 cursor-pointer">
+                                <label className="flex items-center gap-2 mt-2.5 text-xs text-warning cursor-pointer">
                                     <input
                                         type="checkbox"
                                         checked={confirmSecrets}
                                         onChange={e => setConfirmSecrets(e.target.checked)}
-                                        className="rounded border-slate-600 bg-slate-950 text-amber-500 focus:ring-amber-500"
+                                        className="rounded border-border bg-canvas text-warning focus:ring-warning"
                                     />
                                     I understand these values leave this host
                                 </label>
@@ -301,10 +301,10 @@ export const ExportStackModal: React.FC<ExportStackModalProps> = ({ isOpen, onCl
 
                     {summary && summary.files?.length > 0 && (
                         <div>
-                            <div className="text-xs font-semibold text-slate-300 mb-2">Files</div>
-                            <div className="max-h-36 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/40 p-3 space-y-0.5">
+                            <div className="text-xs font-semibold text-ink-muted mb-2">Files</div>
+                            <div className="max-h-36 overflow-y-auto rounded-xl border border-border bg-canvas/40 p-3 space-y-0.5">
                                 {summary.files.map(f => (
-                                    <div key={f} className="text-[11px] font-mono text-slate-300 truncate">{f}</div>
+                                    <div key={f} className="text-[11px] font-mono text-ink-muted truncate">{f}</div>
                                 ))}
                             </div>
                         </div>
@@ -313,36 +313,36 @@ export const ExportStackModal: React.FC<ExportStackModalProps> = ({ isOpen, onCl
                     {tab === 'git' && (
                         <div className="space-y-3">
                             <label className="block">
-                                <span className="text-xs font-semibold text-slate-300">Repository URL</span>
+                                <span className="text-xs font-semibold text-ink-muted">Repository URL</span>
                                 <input
                                     value={url}
                                     onChange={e => setUrl(e.target.value)}
                                     placeholder="https://github.com/acme/conman-stacks.git"
-                                    className="mt-1 w-full text-xs px-3 py-2 rounded-lg border border-slate-700 bg-slate-950/60 text-slate-100 font-mono placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                    className="mt-1 w-full text-xs px-3 py-2 rounded-lg border border-border bg-canvas/60 text-ink font-mono placeholder:text-ink-muted/60 focus:outline-none focus:ring-2 focus:ring-ice"
                                 />
                             </label>
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                                 <label className="block">
-                                    <span className="text-xs font-semibold text-slate-300">Branch</span>
+                                    <span className="text-xs font-semibold text-ink-muted">Branch</span>
                                     <input
                                         value={ref}
                                         onChange={e => setRef(e.target.value)}
-                                        className="mt-1 w-full text-xs px-3 py-2 rounded-lg border border-slate-700 bg-slate-950/60 text-slate-100 font-mono placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                        className="mt-1 w-full text-xs px-3 py-2 rounded-lg border border-border bg-canvas/60 text-ink font-mono placeholder:text-ink-muted/60 focus:outline-none focus:ring-2 focus:ring-ice"
                                     />
                                 </label>
                                 <label className="block sm:col-span-2">
-                                    <span className="text-xs font-semibold text-slate-300">Commit message</span>
+                                    <span className="text-xs font-semibold text-ink-muted">Commit message</span>
                                     <input
                                         value={message}
                                         onChange={e => setMessage(e.target.value)}
                                         placeholder={`Update ${stackName} from ConMan`}
-                                        className="mt-1 w-full text-xs px-3 py-2 rounded-lg border border-slate-700 bg-slate-950/60 text-slate-100 placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                        className="mt-1 w-full text-xs px-3 py-2 rounded-lg border border-border bg-canvas/60 text-ink placeholder:text-ink-muted/60 focus:outline-none focus:ring-2 focus:ring-ice"
                                     />
                                 </label>
                             </div>
 
-                            <details className="rounded-xl border border-slate-800 bg-slate-950/40">
-                                <summary className="px-3 py-2 text-xs font-semibold text-slate-300 cursor-pointer select-none">
+                            <details className="rounded-xl border border-border bg-canvas/40">
+                                <summary className="px-3 py-2 text-xs font-semibold text-ink-muted cursor-pointer select-none">
                                     Credentials (optional, used once and never stored)
                                 </summary>
                                 <div className="px-3 pb-3 space-y-2">
@@ -352,7 +352,7 @@ export const ExportStackModal: React.FC<ExportStackModalProps> = ({ isOpen, onCl
                                             onChange={e => setUsername(e.target.value)}
                                             placeholder="username"
                                             autoComplete="off"
-                                            className="text-xs px-3 py-2 rounded-lg border border-slate-700 bg-slate-950/60 text-slate-100 placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                            className="text-xs px-3 py-2 rounded-lg border border-border bg-canvas/60 text-ink placeholder:text-ink-muted/60 focus:outline-none focus:ring-2 focus:ring-ice"
                                         />
                                         <input
                                             type="password"
@@ -360,7 +360,7 @@ export const ExportStackModal: React.FC<ExportStackModalProps> = ({ isOpen, onCl
                                             onChange={e => setPassword(e.target.value)}
                                             placeholder="token or password"
                                             autoComplete="new-password"
-                                            className="text-xs px-3 py-2 rounded-lg border border-slate-700 bg-slate-950/60 text-slate-100 placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                            className="text-xs px-3 py-2 rounded-lg border border-border bg-canvas/60 text-ink placeholder:text-ink-muted/60 focus:outline-none focus:ring-2 focus:ring-ice"
                                         />
                                     </div>
                                     <textarea
@@ -369,7 +369,7 @@ export const ExportStackModal: React.FC<ExportStackModalProps> = ({ isOpen, onCl
                                         placeholder="-----BEGIN OPENSSH PRIVATE KEY----- (ssh remotes)"
                                         rows={3}
                                         spellCheck={false}
-                                        className="w-full text-[11px] px-3 py-2 rounded-lg border border-slate-700 bg-slate-950/60 text-slate-100 font-mono placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                        className="w-full text-[11px] px-3 py-2 rounded-lg border border-border bg-canvas/60 text-ink font-mono placeholder:text-ink-muted/60 focus:outline-none focus:ring-2 focus:ring-ice"
                                     />
                                     <input
                                         type="password"
@@ -377,23 +377,23 @@ export const ExportStackModal: React.FC<ExportStackModalProps> = ({ isOpen, onCl
                                         onChange={e => setPassphrase(e.target.value)}
                                         placeholder="key passphrase (if encrypted)"
                                         autoComplete="new-password"
-                                        className="w-full text-xs px-3 py-2 rounded-lg border border-slate-700 bg-slate-950/60 text-slate-100 placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                        className="w-full text-xs px-3 py-2 rounded-lg border border-border bg-canvas/60 text-ink placeholder:text-ink-muted/60 focus:outline-none focus:ring-2 focus:ring-ice"
                                     />
                                 </div>
                             </details>
 
-                            <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                            <label className="flex items-center gap-2 text-xs text-ink-muted cursor-pointer">
                                 <input
                                     type="checkbox"
                                     checked={force}
                                     onChange={e => setForce(e.target.checked)}
-                                    className="rounded border-slate-600 bg-slate-950 text-rose-500 focus:ring-rose-500"
+                                    className="rounded border-border bg-canvas text-critical focus:ring-critical"
                                 />
                                 Force push (discards commits on the remote branch)
                             </label>
 
                             {pushedCommit !== null && (
-                                <div className="flex items-center gap-2 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-300">
+                                <div className="flex items-center gap-2 p-3 rounded-xl bg-healthy/10 border border-healthy/20 text-xs text-healthy">
                                     <CheckCircleIcon className="w-4 h-4 shrink-0" />
                                     {pushStatus === 'unchanged'
                                         ? 'Nothing to publish — the remote branch already matches this stack.'
@@ -406,15 +406,15 @@ export const ExportStackModal: React.FC<ExportStackModalProps> = ({ isOpen, onCl
                     )}
 
                     {errorMsg && (
-                        <div className="flex items-start gap-2 p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-xs text-rose-300">
+                        <div className="flex items-start gap-2 p-3 rounded-xl bg-critical/10 border border-critical/20 text-xs text-critical">
                             <ExclamationTriangleIcon className="w-4 h-4 shrink-0 mt-0.5" />
                             <span className="break-all whitespace-pre-wrap">{errorMsg}</span>
                         </div>
                     )}
                 </div>
 
-                <div className="px-6 py-4 border-t border-slate-800 bg-slate-950/40 flex items-center justify-between gap-3">
-                    <p className="text-[11px] text-slate-500">
+                <div className="px-6 py-4 border-t border-border bg-canvas/40 flex items-center justify-between gap-3">
+                    <p className="text-[11px] text-ink-muted">
                         {tab === 'git'
                             ? 'The remote keeps its history; one commit is added on top.'
                             : 'The archive never contains secrets unless you opted in above.'}
@@ -428,7 +428,7 @@ export const ExportStackModal: React.FC<ExportStackModalProps> = ({ isOpen, onCl
                                 ? 'Confirm the secret export first'
                                 : undefined
                         }
-                        className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors"
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-copper hover:bg-copper-strong disabled:opacity-40 disabled:cursor-not-allowed text-on-accent text-sm font-semibold transition-colors"
                     >
                         {busy ? <ArrowPathIcon className="w-4 h-4 animate-spin" /> : tab === 'archive' ? <ArrowDownTrayIcon className="w-4 h-4" /> : <ArrowUpTrayIcon className="w-4 h-4" />}
                         {tab === 'archive' ? (downloading ? 'Preparing…' : 'Download zip') : pushing ? 'Pushing…' : 'Push to git'}

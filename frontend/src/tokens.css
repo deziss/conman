@@ -1,0 +1,174 @@
+/* =============================================================================
+   ConMan Design Tokens — "Tactical Ice & Copper"
+   Tuned for 24/7 low-fatigue NOC use: dark canvas first, copper for actions,
+   Glacial Ice for focus/telemetry/links.
+
+   Two rules keep the two accents from fighting:
+
+     Copper (--brand-accent)     → primary CTAs, active nav indicator,
+                                   destructive-confirm emphasis, wordmark.
+     Ice    (--accent-secondary) → focus rings, command-palette selection,
+                                   inline links, telemetry sparklines,
+                                   secondary buttons, active filter chips.
+
+   Theme is selected by the `dark` / `light` class that ThemeContext puts on
+   <html> (see src/contexts/ThemeContext.tsx) — NOT by a data-mode attribute.
+   `:root` carries the dark values so an unhydrated document never flashes
+   light surfaces.
+
+   Every fg/bg pair below is WCAG-checked; the ratios in comments are actual
+   computed values, not targets. Non-text UI (focus rings, sparklines,
+   borders) only needs 3:1 (WCAG 1.4.11); text needs 4.5:1.
+   ========================================================================== */
+
+@theme inline {
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-elevated: var(--bg-elevated);
+  --color-scrim: var(--bg-scrim);
+  --color-on-accent: var(--text-on-accent);
+  --color-body: var(--bg-body);
+  --color-border: var(--border-subtle);
+  --color-border-strong: var(--border-strong);
+  --color-ink: var(--text-primary);
+  --color-ink-muted: var(--text-secondary);
+  --color-copper: var(--brand-accent);
+  --color-copper-strong: var(--brand-accent-strong);
+  --color-copper-on: var(--brand-accent-text);
+  --color-copper-muted: var(--brand-muted);
+  --color-ice: var(--accent-secondary);
+  --color-ice-strong: var(--accent-secondary-strong);
+  --color-ice-on: var(--accent-secondary-text);
+  --color-ice-muted: var(--accent-secondary-muted);
+  --color-healthy: var(--status-healthy);
+  --color-warning: var(--status-warning);
+  --color-critical: var(--status-critical);
+  --color-info: var(--status-info);
+  --color-info-strong: var(--status-info-strong);
+  --color-runtime-containerd: var(--runtime-containerd);
+  --color-runtime-podman: var(--runtime-podman);
+  --color-runtime-docker: var(--runtime-docker);
+  --radius-ui: var(--ui-radius);
+}
+
+/* -----------------------------------------------------------------------------
+   DARK — the primary mode for this product.
+   -------------------------------------------------------------------------- */
+:root,
+.dark {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --bg-canvas: #0f1419;
+  --bg-surface: #161d24;
+  --bg-elevated: #1f2933;
+  --bg-body: #0f1419;
+  /* Label placed on top of a saturated fill (copper/ice/status buttons).
+     In dark mode every accent is a bright colour, so the label must be the dark
+     canvas: white on these fills measures 1.7-3.0:1 (fails), dark ink 6.2-11.1:1. */
+  --text-on-accent: #0f1419;
+  /* Modal/overlay scrim. Deliberately dark in both modes: a scrim dims the page
+     behind it, so a light-mode scrim must still be near-black to read as dimming
+     rather than as a highlight. */
+  --bg-scrim: #05080c;
+  --border-subtle: #2a3642;
+  /* 3.9:1 on canvas, 3.6:1 on surface. #3b4c5e was only 2.1:1, so an input
+     outline or focus boundary drawn with it was effectively invisible. */
+  --border-strong: #5a7691;
+
+  /* Typography — 15.7:1 and 6.5:1 on canvas */
+  --text-primary: #e6edf3;
+  --text-secondary: #8b9bb0;
+
+  /* Primary accent — Copper. 7.2:1 as text on canvas; dark label on copper fill */
+  --brand-accent: #e08e5a;
+  --brand-accent-strong: #ea9f70;
+  --brand-accent-text: #0f1419; /* 7.2:1 on --brand-accent */
+  --brand-muted: #332218;
+
+  /* Secondary accent — Glacial Ice. 9.5:1 on canvas */
+  --accent-secondary: #7cc4d8;
+  --accent-secondary-strong: #97d1e1;
+  --accent-secondary-text: #0f1419; /* 9.5:1 on --accent-secondary */
+  --accent-secondary-muted: #162c36;
+
+  /* Semantic status.
+     --status-info is indigo, not the usual sky-blue #38bdf8: that hue is 5°
+     from Glacial Ice and only 1.10:1 against it, so "info" and "secondary
+     accent" would have been the same colour wearing two names. Moving info to
+     234° puts 41° of hue and 1.53:1 between them. */
+  --status-healthy: #34d399;
+  --status-warning: #fbbf24;
+  --status-critical: #f87171;
+  --status-info: #818cf8;
+  /* Brighter step used only for gradient/button hover ends. */
+  --status-info-strong: #a5b4fc;
+
+  /* Runtime badges: 60a5fa (docker) / a78bfa (containerd) / e879c9 (podman).
+     Podman moved off purple #c084fc, which sat only 15° from containerd — two
+     near-identical purples across a screenful of mixed hosts. At 317° it is
+     62° away. Hue, not luminance, is what separates these: all three sit at
+     ~7:1 on canvas and 1.03-1.04:1 against each other by design. Badges always
+     carry the runtime name, so they are held to 3:1, not text contrast. */
+  --runtime-containerd: #a78bfa;
+  --runtime-podman: #e879c9;
+  --runtime-docker: #60a5fa;
+
+  --ui-radius: 6px;
+}
+
+/* -----------------------------------------------------------------------------
+   LIGHT
+   -------------------------------------------------------------------------- */
+.light {
+  color-scheme: light;
+
+  /* Surfaces */
+  --bg-canvas: #f8fafc;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f1f5f9;
+  --bg-body: #f8fafc;
+  --bg-scrim: #0f172a;
+  /* Mirrors dark: light-mode accents are all deep colours, so white wins at
+     4.8-6.3:1 while dark ink only reaches 2.9-3.5:1. */
+  --text-on-accent: #ffffff;
+  --border-subtle: #cbd5e1;
+  /* 4.6:1 on canvas. #94a3b8 was 2.5:1 — fine as decoration, too faint for
+     the input borders this token is used for. */
+  --border-strong: #64748b;
+
+  /* Typography — 17.1:1 and 7.2:1 on canvas */
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+
+  /* Primary accent — Copper.
+     #c2652e was rejected: 4.04:1, which fails AA for the white button label
+     it would carry. #a9541f gives 5.3:1 on that label and 5.3:1 as text. */
+  --brand-accent: #a9541f;
+  --brand-accent-strong: #8f451a;
+  --brand-accent-text: #ffffff;
+  --brand-muted: #ffedd5;
+
+  /* Secondary accent — Glacial Ice, deepened for light. 5.7:1 on white */
+  --accent-secondary: #1e6f88;
+  --accent-secondary-strong: #185a6e;
+  --accent-secondary-text: #ffffff;
+  --accent-secondary-muted: #e0f2f7;
+
+  /* Semantic status.
+     --status-healthy: #059669 (Tailwind emerald-600) is 3.60:1 on this canvas,
+     which fails AA — a green "healthy" label is exactly the text people read
+     at a glance. #047857 is 5.24:1.
+     --status-warning sits at 39° rather than amber's usual ~26° so it does not
+     read as a second copper (23°); #b45309 was 3° away. */
+  --status-healthy: #047857;
+  --status-warning: #8a5a00;
+  --status-critical: #dc2626;
+  --status-info: #4f46e5;
+  --status-info-strong: #4338ca;
+
+  /* Runtime badges; hue spacing as in dark mode. */
+  --runtime-containerd: #7c3aed;
+  --runtime-podman: #a21caf;
+  --runtime-docker: #2563eb;
+}

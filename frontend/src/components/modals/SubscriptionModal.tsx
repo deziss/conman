@@ -199,7 +199,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                     leaveFrom="opacity-100"
                     leaveTo="opacity-0"
                 >
-                    <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-md" />
+                    <div className="fixed inset-0 bg-scrim/60 backdrop-blur-md" />
                 </Transition.Child>
 
                 <div className="fixed inset-0 overflow-y-auto">
@@ -213,19 +213,19 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                             leaveFrom="opacity-100 scale-100"
                             leaveTo="opacity-0 scale-95"
                         >
-                            <Dialog.Panel className="w-full max-w-5xl transform overflow-hidden rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 p-6 sm:p-8 text-left align-middle shadow-2xl transition-all">
+                            <Dialog.Panel className="w-full max-w-5xl transform overflow-hidden rounded-3xl bg-surface border border-border p-6 sm:p-8 text-left align-middle shadow-2xl transition-all">
                                 {/* Header */}
-                                <div className="flex items-start justify-between pb-6 border-b border-slate-100 dark:border-white/5">
+                                <div className="flex items-start justify-between pb-6 border-b border-border dark:border-white/5">
                                     <div>
                                         <div className="flex items-center gap-2.5">
-                                            <div className="p-2 rounded-xl bg-gradient-to-tr from-cyan-500 to-indigo-600 text-white shadow-md shadow-cyan-500/20">
+                                            <div className="p-2 rounded-xl bg-gradient-to-tr from-ice to-info text-on-accent shadow-md shadow-ice/20">
                                                 <SparklesIcon className="w-6 h-6" />
                                             </div>
                                             <div>
-                                                <Dialog.Title as="h3" className="text-xl font-bold text-slate-900 dark:text-white">
+                                                <Dialog.Title as="h3" className="text-xl font-bold text-ink">
                                                     Conman Subscription & Licencia Plans
                                                 </Dialog.Title>
-                                                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                                                <p className="text-xs text-ink-muted mt-0.5">
                                                     Unlock multi-host fleet orchestration, Docker Compose stacks, and enterprise security.
                                                 </p>
                                             </div>
@@ -233,7 +233,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                                     </div>
                                     <button
                                         onClick={onClose}
-                                        className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                                        className="p-2 text-ink-muted hover:text-ink rounded-xl hover:bg-elevated dark:hover:bg-elevated transition-colors"
                                     >
                                         <XMarkIcon className="w-5 h-5" />
                                     </button>
@@ -242,13 +242,13 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                                 {/* Tabs & Billing Cycle Controls */}
                                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mt-6">
                                     {/* Navigation Tabs */}
-                                    <div className="flex bg-slate-100 dark:bg-slate-800/70 p-1 rounded-xl border border-slate-200 dark:border-white/5 self-start">
+                                    <div className="flex bg-elevated/70 p-1 rounded-xl border border-border dark:border-white/5 self-start">
                                         <button
                                             onClick={() => setActiveTab('plans')}
                                             className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                                                 activeTab === 'plans'
-                                                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
-                                                    : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                                                    ? 'bg-surface text-ink shadow-sm'
+                                                    : 'text-ink-muted hover:text-ink'
                                             }`}
                                         >
                                             Tiers & Pricing
@@ -257,8 +257,8 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                                             onClick={() => setActiveTab('compare')}
                                             className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                                                 activeTab === 'compare'
-                                                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
-                                                    : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                                                    ? 'bg-surface text-ink shadow-sm'
+                                                    : 'text-ink-muted hover:text-ink'
                                             }`}
                                         >
                                             Feature Comparison
@@ -267,8 +267,8 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                                             onClick={() => setActiveTab('activate')}
                                             className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${
                                                 activeTab === 'activate'
-                                                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
-                                                    : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                                                    ? 'bg-surface text-ink shadow-sm'
+                                                    : 'text-ink-muted hover:text-ink'
                                             }`}
                                         >
                                             <KeyIcon className="w-3.5 h-3.5" />
@@ -278,25 +278,25 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
 
                                     {/* Monthly / Annual Toggle (Only visible in 'plans' tab) */}
                                     {activeTab === 'plans' && (
-                                        <div className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300">
-                                            <span className={billingCycle === 'monthly' ? 'font-bold text-slate-900 dark:text-white' : ''}>
+                                        <div className="flex items-center gap-2 text-xs font-medium text-ink-muted">
+                                            <span className={billingCycle === 'monthly' ? 'font-bold text-ink' : ''}>
                                                 Monthly
                                             </span>
                                             <button
                                                 onClick={() => setBillingCycle(prev => prev === 'monthly' ? 'annually' : 'monthly')}
                                                 className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none ${
-                                                    billingCycle === 'annually' ? 'bg-cyan-600' : 'bg-slate-300 dark:bg-slate-700'
+                                                    billingCycle === 'annually' ? 'bg-ice' : 'bg-elevated'
                                                 }`}
                                             >
                                                 <span
-                                                    className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                                                    className={`inline-block h-4 w-4 transform rounded-full bg-surface transition-transform ${
                                                         billingCycle === 'annually' ? 'translate-x-6' : 'translate-x-1'
                                                     }`}
                                                 />
                                             </button>
-                                            <span className={`flex items-center gap-1 ${billingCycle === 'annually' ? 'font-bold text-slate-900 dark:text-white' : ''}`}>
+                                            <span className={`flex items-center gap-1 ${billingCycle === 'annually' ? 'font-bold text-ink' : ''}`}>
                                                 <span>Annual Billing</span>
-                                                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                                                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-healthy/10 text-healthy border border-healthy/20">
                                                     Save 20%
                                                 </span>
                                             </span>
@@ -318,21 +318,21 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                                                     key={p.slug}
                                                     className={`relative flex flex-col justify-between rounded-2xl p-6 transition-all duration-200 ${
                                                         p.highlight
-                                                            ? 'bg-gradient-to-b from-cyan-500/[0.08] to-indigo-500/[0.04] dark:from-cyan-500/[0.12] dark:to-indigo-500/[0.05] border-2 border-cyan-500 shadow-xl shadow-cyan-500/10'
-                                                            : 'bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-white/5'
+                                                            ? 'bg-gradient-to-b from-ice/[0.08] to-info/[0.04] dark:from-ice/[0.12] dark:to-info/[0.05] border-2 border-ice shadow-xl shadow-ice/10'
+                                                            : 'bg-elevated/40 border border-border dark:border-white/5'
                                                     }`}
                                                 >
                                                     {/* Top Badges */}
                                                     <div className="flex items-center justify-between mb-4">
                                                         <span className={`text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${
                                                             p.highlight 
-                                                                ? 'bg-cyan-500/20 text-cyan-600 dark:text-cyan-300 border-cyan-500/30'
-                                                                : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-600'
+                                                                ? 'bg-ice/20 text-ice border-ice/30'
+                                                                : 'bg-elevated text-ink border-border'
                                                         }`}>
                                                             {p.badge}
                                                         </span>
                                                         {isCurrent && (
-                                                            <span className="text-[10px] font-mono uppercase bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded-full font-bold">
+                                                            <span className="text-[10px] font-mono uppercase bg-healthy/10 text-healthy border border-healthy/20 px-2 py-0.5 rounded-full font-bold">
                                                                 Active Tier
                                                             </span>
                                                         )}
@@ -340,40 +340,40 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
 
                                                     {/* Title & Description */}
                                                     <div>
-                                                        <h4 className="text-xl font-bold text-slate-900 dark:text-white">{p.name}</h4>
-                                                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 min-h-[36px]">
+                                                        <h4 className="text-xl font-bold text-ink">{p.name}</h4>
+                                                        <p className="text-xs text-ink-muted mt-1 min-h-[36px]">
                                                             {p.description}
                                                         </p>
 
                                                         {/* Price */}
                                                         <div className="mt-4 mb-2 flex items-baseline gap-1">
-                                                            <span className="text-3xl font-extrabold text-slate-900 dark:text-white">
+                                                            <span className="text-3xl font-extrabold text-ink">
                                                                 ${price}
                                                             </span>
-                                                            <span className="text-xs text-slate-500 dark:text-slate-400">
+                                                            <span className="text-xs text-ink-muted">
                                                                 {p.monthlyPrice === 0 ? 'forever' : '/ month'}
                                                             </span>
                                                         </div>
                                                         {billingCycle === 'annually' && p.annualPrice > 0 && (
-                                                            <p className="text-[11px] text-cyan-600 dark:text-cyan-400 font-medium">
+                                                            <p className="text-[11px] text-ice font-medium">
                                                                 ${p.annualPrice} billed annually
                                                             </p>
                                                         )}
 
                                                         {/* Host Capacity Pill */}
-                                                        <div className="mt-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700">
-                                                            <ServerStackIcon className="w-3.5 h-3.5 text-cyan-500" />
+                                                        <div className="mt-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-elevated text-xs font-semibold text-ink border border-border">
+                                                            <ServerStackIcon className="w-3.5 h-3.5 text-ice" />
                                                             <span>{p.hostsText}</span>
                                                         </div>
 
                                                         {/* Feature Checklist */}
-                                                        <div className="mt-6 space-y-2.5 border-t border-slate-200 dark:border-white/5 pt-4">
-                                                            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                                                        <div className="mt-6 space-y-2.5 border-t border-border dark:border-white/5 pt-4">
+                                                            <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
                                                                 Key Benefits:
                                                             </p>
                                                             {p.features.map((f, idx) => (
-                                                                <div key={idx} className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-300">
-                                                                    <CheckIcon className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                                                                <div key={idx} className="flex items-start gap-2 text-xs text-ink">
+                                                                    <CheckIcon className="w-4 h-4 text-healthy shrink-0 mt-0.5" />
                                                                     <span>{f}</span>
                                                                 </div>
                                                             ))}
@@ -381,16 +381,16 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                                                     </div>
 
                                                     {/* Action Button */}
-                                                    <div className="mt-8 pt-4 border-t border-slate-100 dark:border-white/5">
+                                                    <div className="mt-8 pt-4 border-t border-border dark:border-white/5">
                                                         <button
                                                             onClick={() => handleBuyClick(liveCheckoutUrl(p.slug), p.slug)}
                                                             disabled={p.disabled}
                                                             className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
                                                                 p.disabled
-                                                                    ? 'bg-slate-100 dark:bg-slate-800 text-slate-400 cursor-not-allowed border border-slate-200 dark:border-white/5'
+                                                                    ? 'bg-elevated text-ink-muted cursor-not-allowed border border-border dark:border-white/5'
                                                                     : p.highlight
-                                                                    ? 'bg-gradient-to-r from-cyan-500 to-indigo-600 text-white hover:from-cyan-400 hover:to-indigo-500 shadow-lg shadow-cyan-500/25'
-                                                                    : 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-slate-100 shadow-md'
+                                                                    ? 'bg-gradient-to-r from-ice to-info text-on-accent hover:from-ice-strong hover:to-info-strong shadow-lg shadow-ice/25'
+                                                                    : 'bg-canvas text-ink hover:bg-elevated hover:bg-elevated shadow-md'
                                                             }`}
                                                         >
                                                             <span>{p.buttonText}</span>
@@ -408,36 +408,36 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                                     <div className="mt-6 overflow-x-auto">
                                         <table className="w-full text-left text-xs border-collapse">
                                             <thead>
-                                                <tr className="border-b border-slate-200 dark:border-white/10 text-slate-400 uppercase text-[10px] tracking-wider">
+                                                <tr className="border-b border-border text-ink-muted uppercase text-[10px] tracking-wider">
                                                     <th className="py-3 px-4">Feature / Capability</th>
-                                                    <th className="py-3 px-4 font-bold text-slate-700 dark:text-slate-300">Community</th>
-                                                    <th className="py-3 px-4 font-bold text-cyan-600 dark:text-cyan-400">Pro Edition</th>
-                                                    <th className="py-3 px-4 font-bold text-purple-600 dark:text-purple-400">Enterprise</th>
+                                                    <th className="py-3 px-4 font-bold text-ink">Community</th>
+                                                    <th className="py-3 px-4 font-bold text-ice">Pro Edition</th>
+                                                    <th className="py-3 px-4 font-bold text-copper">Enterprise</th>
                                                 </tr>
                                             </thead>
-                                            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+                                            <tbody className="divide-y divide-border/60">
                                                 {comparisonFeatures.map((row, i) => (
-                                                    <tr key={i} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
-                                                        <td className="py-3 px-4 font-medium text-slate-800 dark:text-slate-200">
+                                                    <tr key={i} className="hover:bg-elevated/50 dark:hover:bg-elevated/30">
+                                                        <td className="py-3 px-4 font-medium text-ink">
                                                             {row.name}
                                                         </td>
-                                                        <td className="py-3 px-4 text-slate-600 dark:text-slate-400">
+                                                        <td className="py-3 px-4 text-ink-muted">
                                                             {typeof row.community === 'boolean' ? (
-                                                                row.community ? <CheckIcon className="w-4 h-4 text-emerald-500" /> : <span className="text-slate-300 dark:text-slate-600">—</span>
+                                                                row.community ? <CheckIcon className="w-4 h-4 text-healthy" /> : <span className="text-ink-muted">—</span>
                                                             ) : (
                                                                 row.community
                                                             )}
                                                         </td>
-                                                        <td className="py-3 px-4 font-semibold text-slate-800 dark:text-slate-200">
+                                                        <td className="py-3 px-4 font-semibold text-ink">
                                                             {typeof row.pro === 'boolean' ? (
-                                                                row.pro ? <CheckIcon className="w-4 h-4 text-cyan-500 font-bold" /> : <span className="text-slate-300 dark:text-slate-600">—</span>
+                                                                row.pro ? <CheckIcon className="w-4 h-4 text-ice font-bold" /> : <span className="text-ink-muted">—</span>
                                                             ) : (
                                                                 row.pro
                                                             )}
                                                         </td>
-                                                        <td className="py-3 px-4 font-semibold text-purple-600 dark:text-purple-400">
+                                                        <td className="py-3 px-4 font-semibold text-copper">
                                                             {typeof row.enterprise === 'boolean' ? (
-                                                                row.enterprise ? <CheckIcon className="w-4 h-4 text-purple-500 font-bold" /> : <span className="text-slate-300 dark:text-slate-600">—</span>
+                                                                row.enterprise ? <CheckIcon className="w-4 h-4 text-copper font-bold" /> : <span className="text-ink-muted">—</span>
                                                             ) : (
                                                                 row.enterprise
                                                             )}
@@ -451,16 +451,16 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
 
                                 {/* TAB 3: Instant Key Activation */}
                                 {activeTab === 'activate' && (
-                                    <div className="mt-6 max-w-xl mx-auto p-6 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-white/5">
+                                    <div className="mt-6 max-w-xl mx-auto p-6 rounded-2xl bg-elevated/40 border border-border dark:border-white/5">
                                         <div className="flex items-center gap-3 mb-4">
-                                            <div className="p-2.5 rounded-xl bg-purple-500/10 text-purple-500">
+                                            <div className="p-2.5 rounded-xl bg-copper/10 text-copper">
                                                 <KeyIcon className="w-6 h-6" />
                                             </div>
                                             <div>
-                                                <h4 className="text-base font-bold text-slate-900 dark:text-white">
+                                                <h4 className="text-base font-bold text-ink">
                                                     Activate Your Licencia Key
                                                 </h4>
-                                                <p className="text-xs text-slate-500">
+                                                <p className="text-xs text-ink-muted">
                                                     Purchased a license on Licencia or received an offline key? Enter it below.
                                                 </p>
                                             </div>
@@ -468,7 +468,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
 
                                         <form onSubmit={handleActivateKey} className="space-y-4">
                                             <div>
-                                                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                                                <label className="block text-xs font-semibold text-ink mb-1.5">
                                                     License Key
                                                 </label>
                                                 <input
@@ -476,16 +476,16 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                                                     value={licenseKeyInput}
                                                     onChange={(e) => setLicenseKeyInput(e.target.value)}
                                                     placeholder="LIC-XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX"
-                                                    className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-white/10 rounded-xl px-4 py-2.5 text-xs font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-500"
+                                                    className="w-full bg-surface border border-border dark:border-white/10 rounded-xl px-4 py-2.5 text-xs font-mono text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-ice"
                                                 />
                                             </div>
 
-                                            <div className="p-3 rounded-xl bg-cyan-500/[0.04] border border-cyan-500/20 text-xs text-slate-600 dark:text-slate-300 space-y-1">
-                                                <p className="font-semibold text-cyan-600 dark:text-cyan-400 flex items-center gap-1.5">
+                                            <div className="p-3 rounded-xl bg-ice/[0.04] border border-ice/20 text-xs text-ink-muted space-y-1">
+                                                <p className="font-semibold text-ice flex items-center gap-1.5">
                                                     <ShieldCheckIcon className="w-4 h-4" />
                                                     Online & Hybrid Offline Leases Supported
                                                 </p>
-                                                <p className="text-[11px] text-slate-500">
+                                                <p className="text-[11px] text-ink-muted">
                                                     Conman automatically registers this node's hardware fingerprint and requests a cryptographically signed lease token.
                                                 </p>
                                             </div>
@@ -493,7 +493,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                                             <button
                                                 type="submit"
                                                 disabled={activating || !licenseKeyInput.trim()}
-                                                className="w-full py-2.5 px-4 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 disabled:opacity-50 transition-all shadow-md flex items-center justify-center gap-2"
+                                                className="w-full py-2.5 px-4 rounded-xl text-xs font-bold text-on-accent bg-gradient-to-r from-ice to-info hover:from-ice-strong hover:to-info-strong disabled:opacity-50 transition-all shadow-md flex items-center justify-center gap-2"
                                             >
                                                 {activating ? (
                                                     <>
@@ -509,9 +509,9 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                                 )}
 
                                 {/* Footer & Licencia Platform Attribution */}
-                                <div className="mt-8 pt-4 border-t border-slate-100 dark:border-white/5 flex flex-col sm:flex-row items-center justify-between text-[11px] text-slate-400 gap-2">
+                                <div className="mt-8 pt-4 border-t border-border dark:border-white/5 flex flex-col sm:flex-row items-center justify-between text-[11px] text-ink-muted gap-2">
                                     <div className="flex items-center gap-2">
-                                        <span className="inline-block w-2 h-2 rounded-full bg-emerald-500" />
+                                        <span className="inline-block w-2 h-2 rounded-full bg-healthy" />
                                         <span>Secure subscription management & key generation powered by <strong>Licencia Platform</strong></span>
                                     </div>
                                     <div className="flex items-center gap-3">
@@ -519,7 +519,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                                             href="https://licencia.deziss.com" 
                                             target="_blank" 
                                             rel="noopener noreferrer"
-                                            className="hover:text-cyan-500 transition-colors flex items-center gap-1"
+                                            className="hover:bg-ice-strong transition-colors flex items-center gap-1"
                                         >
                                             <span>Licencia Portal</span>
                                             <ArrowTopRightOnSquareIcon className="w-3 h-3" />

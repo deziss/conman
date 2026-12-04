@@ -204,7 +204,7 @@ export const UpdatesModal: React.FC<UpdatesModalProps> = ({ isOpen, onClose }) =
                     leaveFrom="opacity-100"
                     leaveTo="opacity-0"
                 >
-                    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm" />
+                    <div className="fixed inset-0 bg-scrim/60 backdrop-blur-sm" />
                 </Transition.Child>
 
                 <div className="fixed inset-0 overflow-y-auto">
@@ -218,24 +218,24 @@ export const UpdatesModal: React.FC<UpdatesModalProps> = ({ isOpen, onClose }) =
                             leaveFrom="opacity-100 scale-100"
                             leaveTo="opacity-0 scale-95"
                         >
-                            <Dialog.Panel className="w-full max-w-xl transform overflow-hidden rounded-2xl bg-white dark:bg-slate-900 p-6 border border-slate-200 dark:border-slate-800 shadow-2xl transition-all">
-                                <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-white/10">
+                            <Dialog.Panel className="w-full max-w-xl transform overflow-hidden rounded-2xl bg-surface p-6 border border-border shadow-2xl transition-all">
+                                <div className="flex items-center justify-between pb-4 border-b border-border">
                                     <div className="flex items-center gap-2.5">
-                                        <div className="p-2 rounded-xl bg-emerald-500/10 text-emerald-500">
+                                        <div className="p-2 rounded-xl bg-healthy/10 text-healthy">
                                             <SparklesIcon className="w-5 h-5" />
                                         </div>
                                         <div>
-                                            <Dialog.Title as="h3" className="text-base font-semibold text-slate-900 dark:text-white">
+                                            <Dialog.Title as="h3" className="text-base font-semibold text-ink">
                                                 Conman Release Notes & Updates
                                             </Dialog.Title>
-                                            <p className="text-xs text-slate-500 dark:text-slate-400">
+                                            <p className="text-xs text-ink-muted">
                                                 Latest features, improvements, and system updates
                                             </p>
                                         </div>
                                     </div>
                                     <button
                                         onClick={onClose}
-                                        className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg"
+                                        className="p-1.5 text-ink-muted hover:text-ink rounded-lg"
                                     >
                                         <XMarkIcon className="w-5 h-5" />
                                     </button>
@@ -246,10 +246,10 @@ export const UpdatesModal: React.FC<UpdatesModalProps> = ({ isOpen, onClose }) =
                                         <div key={idx} className="space-y-3">
                                             <div className="flex items-center justify-between">
                                                 <div className="flex items-center gap-2">
-                                                    <span className="text-sm font-mono font-bold text-slate-900 dark:text-white">{rel.version}</span>
-                                                    <span className="text-xs text-slate-400">({rel.date})</span>
+                                                    <span className="text-sm font-mono font-bold text-ink">{rel.version}</span>
+                                                    <span className="text-xs text-ink-muted">({rel.date})</span>
                                                 </div>
-                                                <span className="text-[10px] uppercase font-semibold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/20">
+                                                <span className="text-[10px] uppercase font-semibold px-2 py-0.5 rounded-full bg-healthy/10 text-healthy border border-healthy/30 dark:border-healthy/20">
                                                     {rel.badge}
                                                 </span>
                                             </div>
@@ -258,13 +258,13 @@ export const UpdatesModal: React.FC<UpdatesModalProps> = ({ isOpen, onClose }) =
                                                 {rel.features.map((feat, fIdx) => {
                                                     const Icon = feat.icon;
                                                     return (
-                                                        <div key={fIdx} className="flex items-start gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-white/5">
-                                                            <div className="p-1.5 rounded-lg bg-slate-200/60 dark:bg-slate-700/50 text-slate-700 dark:text-slate-300 shrink-0 mt-0.5">
+                                                        <div key={fIdx} className="flex items-start gap-3 p-3 rounded-xl bg-elevated/40 border border-border dark:border-white/5">
+                                                            <div className="p-1.5 rounded-lg bg-elevated/60 text-ink shrink-0 mt-0.5">
                                                                 <Icon className="w-4 h-4" />
                                                             </div>
                                                             <div>
-                                                                <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">{feat.title}</p>
-                                                                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed mt-0.5">{feat.desc}</p>
+                                                                <p className="text-xs font-semibold text-ink">{feat.title}</p>
+                                                                <p className="text-xs text-ink-muted leading-relaxed mt-0.5">{feat.desc}</p>
                                                             </div>
                                                         </div>
                                                     );
@@ -274,19 +274,19 @@ export const UpdatesModal: React.FC<UpdatesModalProps> = ({ isOpen, onClose }) =
                                     ))}
                                 </div>
 
-                                <div className="mt-6 pt-4 border-t border-slate-200 dark:border-white/10 flex items-center justify-between">
+                                <div className="mt-6 pt-4 border-t border-border flex items-center justify-between">
                                     <a
                                         href={APP_CONFIG.UPDATES_URL}
                                         target="_blank"
                                         rel="noreferrer"
-                                        className="inline-flex items-center gap-1.5 text-xs text-cyan-600 dark:text-cyan-400 hover:underline font-medium"
+                                        className="inline-flex items-center gap-1.5 text-xs text-ice hover:underline font-medium"
                                     >
                                         <span>View GitHub Releases</span>
                                         <ArrowTopRightOnSquareIcon className="w-3.5 h-3.5" />
                                     </a>
                                     <button
                                         onClick={onClose}
-                                        className="px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
+                                        className="px-4 py-2 text-xs font-medium text-ink hover:bg-elevated dark:hover:bg-elevated rounded-xl transition-colors"
                                     >
                                         Close
                                     </button>

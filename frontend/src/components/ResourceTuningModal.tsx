@@ -129,7 +129,7 @@ export const ResourceTuningModal = ({
           leaveFrom="opacity-100"
           leaveTo="opacity-0"
         >
-          <div className="fixed inset-0 bg-black/70 backdrop-blur-sm transition-opacity" />
+          <div className="fixed inset-0 bg-scrim/60 backdrop-blur-sm transition-opacity" />
         </Transition.Child>
 
         <div className="fixed inset-0 z-10 overflow-y-auto">
@@ -143,20 +143,20 @@ export const ResourceTuningModal = ({
               leaveFrom="opacity-100 translate-y-0 sm:scale-100"
               leaveTo="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"
             >
-              <Dialog.Panel className="relative transform overflow-hidden rounded-2xl text-left shadow-2xl transition-all sm:my-8 sm:w-full sm:max-w-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+              <Dialog.Panel className="relative transform overflow-hidden rounded-2xl text-left shadow-2xl transition-all sm:my-8 sm:w-full sm:max-w-xl border border-border bg-surface">
                 <form onSubmit={handleSubmit}>
                   {/* Header */}
-                  <div className="p-6 pb-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                  <div className="p-6 pb-4 border-b border-border flex items-center justify-between">
                     <div className="flex items-center space-x-3">
-                      <div className="p-2.5 bg-indigo-500/10 dark:bg-indigo-500/20 border border-indigo-500/30 rounded-xl">
-                        <WrenchScrewdriverIcon className="w-6 h-6 text-indigo-500 dark:text-indigo-400" />
+                      <div className="p-2.5 bg-info/10 dark:bg-info/20 border border-info/30 rounded-xl">
+                        <WrenchScrewdriverIcon className="w-6 h-6 text-info" />
                       </div>
                       <div>
-                        <Dialog.Title as="h3" className="text-lg font-bold text-slate-900 dark:text-white">
+                        <Dialog.Title as="h3" className="text-lg font-bold text-ink">
                           Live Resource Tuning
                         </Dialog.Title>
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
-                          Container: <span className="font-mono text-indigo-600 dark:text-indigo-400 font-semibold">{containerName}</span>
+                        <p className="text-xs text-ink-muted">
+                          Container: <span className="font-mono text-info font-semibold">{containerName}</span>
                         </p>
                       </div>
                     </div>
@@ -164,7 +164,7 @@ export const ResourceTuningModal = ({
                       type="button"
                       disabled={loading}
                       onClick={onClose}
-                      className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-white transition-colors"
+                      className="p-1 rounded-lg text-ink-muted transition-colors"
                     >
                       <XMarkIcon className="w-5 h-5" />
                     </button>
@@ -173,20 +173,20 @@ export const ResourceTuningModal = ({
                   {/* Body */}
                   <div className="p-6 space-y-6">
                     {/* Zero-Downtime Guarantee Callout */}
-                    <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-start space-x-3">
-                      <BoltIcon className="w-5 h-5 text-emerald-500 flex-shrink-0 mt-0.5" />
-                      <div className="text-xs text-emerald-700 dark:text-emerald-300 leading-relaxed">
-                        <strong>Zero-Downtime Cgroups Update:</strong> Changes apply instantly via <code className="font-mono bg-emerald-500/20 px-1 py-0.5 rounded">docker update</code> without stopping, terminating, or recreating the running container.
+                    <div className="p-3.5 rounded-xl bg-healthy/10 border border-healthy/20 flex items-start space-x-3">
+                      <BoltIcon className="w-5 h-5 text-healthy flex-shrink-0 mt-0.5" />
+                      <div className="text-xs text-healthy leading-relaxed">
+                        <strong>Zero-Downtime Cgroups Update:</strong> Changes apply instantly via <code className="font-mono bg-healthy/20 px-1 py-0.5 rounded">docker update</code> without stopping, terminating, or recreating the running container.
                       </div>
                     </div>
 
                     {/* Memory Limit */}
                     <div className="space-y-2">
                       <div className="flex justify-between items-center">
-                        <label className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                        <label className="text-xs font-bold uppercase tracking-wider text-ink">
                           Memory Limit (RAM)
                         </label>
-                        <span className="text-xs font-mono font-semibold text-indigo-600 dark:text-indigo-400">
+                        <span className="text-xs font-mono font-semibold text-info">
                           {memoryMB === 0 ? 'Unlimited' : `${memoryMB} MB (${(memoryMB / 1024).toFixed(2)} GB)`}
                         </span>
                       </div>
@@ -199,8 +199,8 @@ export const ResourceTuningModal = ({
                             className={clsx(
                               "py-1.5 px-2 text-xs rounded-lg border font-mono transition-all",
                               memoryMB === mb
-                                ? "bg-indigo-600 text-white border-indigo-600 font-bold shadow-sm"
-                                : "bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-400"
+                                ? "bg-copper text-on-accent border-info font-bold shadow-sm"
+                                : "bg-elevated text-ink border-border hover:border-info"
                             )}
                           >
                             {mb === 0 ? 'Unlimited' : `${mb}MB`}
@@ -214,20 +214,20 @@ export const ResourceTuningModal = ({
                           step="64"
                           value={memoryMB}
                           onChange={(e) => setMemoryMB(Math.max(0, parseInt(e.target.value) || 0))}
-                          className="flex-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          className="flex-1 px-3 py-2 bg-elevated border border-border rounded-xl text-sm font-mono text-ink focus:outline-none focus:ring-2 focus:ring-ice"
                           placeholder="Enter custom RAM limit in MB (0 for unlimited)"
                         />
-                        <span className="text-xs font-mono text-slate-500">MB</span>
+                        <span className="text-xs font-mono text-ink-muted">MB</span>
                       </div>
                     </div>
 
                     {/* CPU Limit */}
                     <div className="space-y-2">
                       <div className="flex justify-between items-center">
-                        <label className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                        <label className="text-xs font-bold uppercase tracking-wider text-ink">
                           CPU Cores Allocation
                         </label>
-                        <span className="text-xs font-mono font-semibold text-cyan-600 dark:text-cyan-400">
+                        <span className="text-xs font-mono font-semibold text-ice">
                           {cpuCores === 0 ? 'Unlimited' : `${cpuCores} Core${cpuCores > 1 ? 's' : ''}`}
                         </span>
                       </div>
@@ -240,8 +240,8 @@ export const ResourceTuningModal = ({
                             className={clsx(
                               "py-1.5 px-2 text-xs rounded-lg border font-mono transition-all",
                               cpuCores === cores
-                                ? "bg-cyan-600 text-white border-cyan-600 font-bold shadow-sm"
-                                : "bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-cyan-400"
+                                ? "bg-ice text-on-accent border-ice font-bold shadow-sm"
+                                : "bg-elevated text-ink border-border hover:border-ice"
                             )}
                           >
                             {cores === 0 ? 'Unlimited' : `${cores} Core`}
@@ -256,17 +256,17 @@ export const ResourceTuningModal = ({
                           step="0.1"
                           value={cpuCores}
                           onChange={(e) => setCpuCores(Math.max(0, parseFloat(e.target.value) || 0))}
-                          className="flex-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-500"
+                          className="flex-1 px-3 py-2 bg-elevated border border-border rounded-xl text-sm font-mono text-ink focus:outline-none focus:ring-2 focus:ring-ice"
                           placeholder="CPU limit (e.g. 1.5, 0 = unlimited)"
                         />
-                        <span className="text-xs font-mono text-slate-500">Cores</span>
+                        <span className="text-xs font-mono text-ink-muted">Cores</span>
                       </div>
                     </div>
 
                     {/* CPU Shares & Restart Policy */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div className="space-y-1.5">
-                        <label className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                        <label className="text-xs font-bold uppercase tracking-wider text-ink">
                           CPU Relative Shares
                         </label>
                         <input
@@ -275,48 +275,48 @@ export const ResourceTuningModal = ({
                           max="262144"
                           value={cpuShares}
                           onChange={(e) => setCpuShares(parseInt(e.target.value) || 1024)}
-                          className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          className="w-full px-3 py-2 bg-elevated border border-border rounded-xl text-sm font-mono text-ink focus:outline-none focus:ring-2 focus:ring-ice"
                           placeholder="Default 1024"
                         />
-                        <p className="text-[10px] text-slate-400">Relative weight (2 - 262144, standard: 1024)</p>
+                        <p className="text-[10px] text-ink-muted">Relative weight (2 - 262144, standard: 1024)</p>
                       </div>
 
                       <div className="space-y-1.5">
-                        <label className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                        <label className="text-xs font-bold uppercase tracking-wider text-ink">
                           Restart Policy
                         </label>
                         <select
                           value={restartPolicy}
                           onChange={(e) => setRestartPolicy(e.target.value)}
-                          className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          className="w-full px-3 py-2 bg-elevated border border-border rounded-xl text-sm text-ink focus:outline-none focus:ring-2 focus:ring-ice"
                         >
                           <option value="unless-stopped">Unless Stopped</option>
                           <option value="always">Always</option>
                           <option value="on-failure">On Failure</option>
                           <option value="no">Never (No)</option>
                         </select>
-                        <p className="text-[10px] text-slate-400">How Docker restarts this container upon host boot/crash</p>
+                        <p className="text-[10px] text-ink-muted">How Docker restarts this container upon host boot/crash</p>
                       </div>
                     </div>
                   </div>
 
                   {/* Footer */}
-                  <div className="p-6 pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end space-x-3 bg-slate-50/50 dark:bg-slate-800/20">
+                  <div className="p-6 pt-4 border-t border-border flex items-center justify-end space-x-3 bg-elevated/50">
                     <button
                       type="button"
                       disabled={loading}
                       onClick={onClose}
-                      className="px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
+                      className="px-4 py-2 text-sm font-medium text-ink-muted hover:bg-elevated dark:hover:bg-elevated rounded-xl transition-colors"
                     >
                       Cancel
                     </button>
                     <button
                       type="submit"
                       disabled={loading}
-                      className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-500 hover:to-indigo-400 rounded-xl transition-all shadow-md shadow-indigo-500/25 disabled:opacity-50"
+                      className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-on-accent bg-gradient-to-r from-info to-info hover:from-info hover:to-info rounded-xl transition-all shadow-md shadow-info/25 disabled:opacity-50"
                     >
                       {loading ? (
-                        <div className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                        <div className="w-4 h-4 border-2 border-on-accent/40 border-t-on-accent rounded-full animate-spin" />
                       ) : (
                         <CpuChipIcon className="w-4 h-4" />
                       )}

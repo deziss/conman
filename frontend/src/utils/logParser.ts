@@ -30,13 +30,13 @@ const parseLogfmt = (line: string): Record<string, string> => {
 
 // Colors for levels
 export const getLevelColorClass = (level: string) => {
-    if (!level || typeof level !== 'string') return 'text-slate-300';
+    if (!level || typeof level !== 'string') return 'text-ink-muted';
     const l = level.toLowerCase();
-    if (l === 'error' || l === 'err' || l === 'fatal' || l === 'crit') return 'text-rose-400';
-    if (l === 'warn' || l === 'warning') return 'text-amber-400';
-    if (l === 'info') return 'text-emerald-400';
-    if (l === 'debug') return 'text-blue-400';
-    return 'text-slate-300';
+    if (l === 'error' || l === 'err' || l === 'fatal' || l === 'crit') return 'text-critical';
+    if (l === 'warn' || l === 'warning') return 'text-warning';
+    if (l === 'info') return 'text-healthy';
+    if (l === 'debug') return 'text-info';
+    return 'text-ink-muted';
 };
 
 export const parseLogLine = (line: string, index: number): LogEntry => {

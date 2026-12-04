@@ -1,18 +1,45 @@
 @import "tailwindcss";
+@import "./tokens.css";
 @variant dark (&:where(.dark, .dark *));
 
 @layer base {
+  /* One focus treatment for the whole app. Previously each page picked its own
+     ring colour (cyan, blue, indigo, purple, amber, green and rose were all in
+     use), so "the app's accent" meant nothing. Ice is the focus accent. */
+  :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--accent-secondary);
+    outline-offset: 2px;
+  }
+
+  /* Honour the OS reduced-motion setting. Independent of theming; the in-app
+     theme toggle is unaffected by it. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
 }
 
 @layer utilities {
   .glass {
-    @apply bg-white/70 backdrop-blur-lg border border-slate-200/50 shadow-xl dark:bg-white/5 dark:border-white/10;
+    @apply backdrop-blur-lg shadow-xl;
+    background: color-mix(in oklab, var(--bg-surface) 82%, transparent);
+    border: 1px solid var(--border-subtle);
   }
   .glass-hover {
-    @apply hover:bg-white/90 dark:hover:bg-white/10 transition-colors duration-300;
+    @apply transition-colors duration-300;
+    background: color-mix(in oklab, var(--bg-elevated) 90%, transparent);
   }
+  /* Kept as a name because call sites exist; now follows the accent instead of
+     a hardcoded cyan. */
   .neon-text {
-    @apply text-cyan-600 dark:text-cyan-400 drop-shadow-[0_0_5px_rgba(8,145,178,0.3)] dark:drop-shadow-[0_0_5px_rgba(34,211,238,0.5)];
+    color: var(--accent-secondary);
+    text-shadow: 0 0 12px color-mix(in oklab, var(--accent-secondary) 45%, transparent);
   }
 }
 

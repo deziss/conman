@@ -66,7 +66,7 @@ function App() {
                       borderRadius: '12px',
                       fontSize: '13px',
                     },
-                    className: 'dark:!bg-slate-900 dark:!text-slate-100 dark:!border dark:!border-slate-800 shadow-xl'
+                    className: '!bg-canvas !text-ink dark:!border !border-border shadow-xl'
                   }}
                 />
                 <TaskToastDrawer />
@@ -98,7 +98,7 @@ function App() {
                                     <Route path="/users" element={<Users />} />
                                     <Route path="/profile" element={<Profile />} />
                                     <Route path="/settings" element={<Settings />} />
-                                    <Route path="*" element={<div className="text-slate-500 text-center mt-20">Work in Progress</div>} />
+                                    <Route path="*" element={<div className="text-ink-muted text-center mt-20">Work in Progress</div>} />
                                   </Routes>
                                 </Suspense>
                               </DashboardLayout>

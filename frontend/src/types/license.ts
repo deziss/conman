@@ -121,9 +121,9 @@ export const TIER_LABELS: Record<LicenseTier, string> = {
 };
 
 export const TIER_COLORS: Record<LicenseTier, string> = {
-  community: 'text-slate-500 bg-slate-500/10 border-slate-500/20',
-  pro: 'text-cyan-500 bg-cyan-500/10 border-cyan-500/20',
-  enterprise: 'text-purple-500 bg-purple-500/10 border-purple-500/20',
+  community: 'text-ink-muted bg-elevated/10 border-border/20',
+  pro: 'text-ice bg-ice/10 border-ice/20',
+  enterprise: 'text-copper bg-copper/10 border-copper/20',
 };
 
 export const FEATURE_LABELS: Record<string, string> = {

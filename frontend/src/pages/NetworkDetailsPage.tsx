@@ -26,13 +26,13 @@ const Badge = ({ children, className }: { children: React.ReactNode; className?:
 );
 
 const InfoItem = ({ icon: Icon, label, value }: { icon: any, label: string, value: string }) => (
-    <div className="flex items-center space-x-3 p-3 rounded-lg bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/5">
-        <div className="p-2 bg-slate-200 dark:bg-slate-800 rounded-lg">
-            <Icon className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+    <div className="flex items-center space-x-3 p-3 rounded-lg bg-elevated dark:bg-surface/5 border border-border dark:border-white/5">
+        <div className="p-2 bg-elevated rounded-lg">
+            <Icon className="w-5 h-5 text-info" />
         </div>
         <div>
-            <div className="text-xs text-slate-500 uppercase tracking-wider">{label}</div>
-            <div className="text-sm font-medium text-slate-900 dark:text-slate-200 truncate max-w-[150px] md:max-w-xs" title={value}>{value || '-'}</div>
+            <div className="text-xs text-ink-muted uppercase tracking-wider">{label}</div>
+            <div className="text-sm font-medium text-ink truncate max-w-[150px] md:max-w-xs" title={value}>{value || '-'}</div>
         </div>
     </div>
 );
@@ -94,7 +94,7 @@ export const NetworkDetailsPage = () => {
 
     if (loading) {
         return (
-            <div className="flex items-center justify-center h-full text-slate-500 animate-pulse">
+            <div className="flex items-center justify-center h-full text-ink-muted animate-pulse">
                 Loading network details...
             </div>
         );
@@ -114,16 +114,16 @@ export const NetworkDetailsPage = () => {
             <div className="flex items-center justify-between">
                 <button 
                     onClick={() => navigate('/networks')}
-                    className="flex items-center text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
+                    className="flex items-center text-ink-muted hover:text-ink transition-colors"
                 >
                     <ArrowLeftIcon className="w-5 h-5 mr-2" />
                     Back to Networks
                 </button>
                 <div className="flex items-center space-x-3">
-                     <span className="text-xs text-slate-500 font-mono">{network.Id}</span>
+                     <span className="text-xs text-ink-muted font-mono">{network.Id}</span>
                      <button 
                         onClick={handleRemove}
-                        className="flex items-center space-x-2 bg-rose-500/10 text-rose-500 hover:bg-rose-500 hover:text-white px-3 py-1.5 rounded-lg text-sm font-medium transition-colors border border-rose-500/20"
+                        className="flex items-center space-x-2 bg-critical/10 text-critical hover:bg-critical/85 hover:text-on-accent px-3 py-1.5 rounded-lg text-sm font-medium transition-colors border border-critical/20"
                     >
                         <TrashIcon className="w-4 h-4" />
                         <span>Remove</span>
@@ -132,26 +132,26 @@ export const NetworkDetailsPage = () => {
             </div>
 
             {/* Header Card */}
-            <div className="relative overflow-hidden rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-white/10 p-8 shadow-2xl">
-                 <div className="absolute top-0 right-0 p-32 bg-indigo-500/5 blur-3xl rounded-full pointer-events-none transform translate-x-1/2 -translate-y-1/2" />
+            <div className="relative overflow-hidden rounded-2xl bg-surface border border-border p-8 shadow-2xl">
+                 <div className="absolute top-0 right-0 p-32 bg-info/5 blur-3xl rounded-full pointer-events-none transform translate-x-1/2 -translate-y-1/2" />
                  
                  <div className="relative z-10">
                     <div className="flex flex-col md:flex-row md:items-start justify-between gap-6">
                         <div>
                             <div className="flex items-center space-x-3 mb-2">
-                                <SignalIcon className="w-10 h-10 text-indigo-500" />
-                                <h1 className="text-3xl font-bold text-slate-900 dark:text-white tracking-tight break-all">
+                                <SignalIcon className="w-10 h-10 text-info" />
+                                <h1 className="text-3xl font-bold text-ink tracking-tight break-all">
                                     {network.Name}
                                 </h1>
                             </div>
-                            <div className="flex items-center space-x-2 text-slate-400 font-mono text-sm ml-1">
+                            <div className="flex items-center space-x-2 text-ink-muted font-mono text-sm ml-1">
                                 <span>ID: {shortId}</span>
                             </div>
                             
                             <div className="flex flex-wrap items-center gap-2 mt-4 ml-1">
-                                <Badge className="bg-emerald-500/10 text-emerald-400 border-emerald-500/20">In Use ({containers.length})</Badge>
-                                <Badge className="bg-purple-500/10 text-purple-400 border-purple-500/20">{network.Driver}</Badge>
-                                <Badge className="bg-blue-500/10 text-blue-400 border-blue-500/20">{network.Scope}</Badge>
+                                <Badge className="bg-healthy/10 text-healthy border-healthy/20">In Use ({containers.length})</Badge>
+                                <Badge className="bg-copper/10 text-copper border-copper/20">{network.Driver}</Badge>
+                                <Badge className="bg-info/10 text-info border-info/20">{network.Scope}</Badge>
                             </div>
                         </div>
                     </div>
@@ -161,8 +161,8 @@ export const NetworkDetailsPage = () => {
             {/* Info Grid */}
             <GlassCard className="p-6">
                  <div className="flex items-center space-x-2 mb-6">
-                    <InformationCircleIcon className="w-5 h-5 text-indigo-500" />
-                    <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Network Details</h3>
+                    <InformationCircleIcon className="w-5 h-5 text-info" />
+                    <h3 className="text-lg font-semibold text-ink">Network Details</h3>
                  </div>
                  
                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -181,15 +181,15 @@ export const NetworkDetailsPage = () => {
              {/* Connected Containers */}
              <GlassCard className="p-6">
                 <div className="flex items-center space-x-2 mb-6">
-                    <ServerIcon className="w-5 h-5 text-purple-500" />
-                    <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Connected Containers</h3>
-                    <span className="text-xs bg-slate-200 dark:bg-white/10 text-slate-700 dark:text-slate-300 px-2 py-0.5 rounded-full">{containers.length}</span>
+                    <ServerIcon className="w-5 h-5 text-copper" />
+                    <h3 className="text-lg font-semibold text-ink">Connected Containers</h3>
+                    <span className="text-xs bg-elevated dark:bg-surface/10 text-ink px-2 py-0.5 rounded-full">{containers.length}</span>
                 </div>
                 
                 {containers.length > 0 ? (
-                    <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-white/5">
-                        <table className="w-full text-left text-sm text-slate-500 dark:text-slate-400">
-                            <thead className="bg-slate-100 dark:bg-black/20 text-slate-700 dark:text-slate-200">
+                    <div className="overflow-x-auto rounded-lg border border-border dark:border-white/5">
+                        <table className="w-full text-left text-sm text-ink-muted">
+                            <thead className="bg-elevated dark:bg-black/20 text-ink">
                                 <tr>
                                     <th className="px-6 py-3 font-medium">Name</th>
                                     <th className="px-6 py-3 font-medium">IPv4 Address</th>
@@ -197,10 +197,10 @@ export const NetworkDetailsPage = () => {
                                     <th className="px-6 py-3 font-medium">Mac Address</th>
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-slate-200 dark:divide-white/5">
+                            <tbody className="divide-y divide-border dark:divide-white/5">
                                 {containers.map((c: any) => (
-                                    <tr key={c.Name} className="hover:bg-slate-50 dark:hover:bg-white/5 transition-colors">
-                                        <td className="px-6 py-4 font-medium text-indigo-400">{c.Name}</td>
+                                    <tr key={c.Name} className="hover:bg-elevated dark:hover:bg-surface/5 transition-colors">
+                                        <td className="px-6 py-4 font-medium text-info">{c.Name}</td>
                                         <td className="px-6 py-4 font-mono">{c.IPv4Address || '-'}</td>
                                         <td className="px-6 py-4 font-mono">{c.IPv6Address || '-'}</td>
                                         <td className="px-6 py-4 font-mono">{c.MacAddress || '-'}</td>
@@ -210,7 +210,7 @@ export const NetworkDetailsPage = () => {
                         </table>
                     </div>
                 ) : (
-                    <div className="text-center py-10 text-slate-500 border border-slate-200 dark:border-white/5 rounded-lg bg-slate-50 dark:bg-black/10">
+                    <div className="text-center py-10 text-ink-muted border border-border dark:border-white/5 rounded-lg bg-elevated dark:bg-black/10">
                         No containers connected to this network.
                     </div>
                 )}

@@ -113,8 +113,8 @@ export const SelectableTooltip: React.FC<SelectableTooltipProps> = ({
           onClick={(e) => e.stopPropagation()}
           className={clsx(
             'absolute z-50 p-3 rounded-xl shadow-2xl border backdrop-blur-xl transition-all duration-150',
-            'bg-white/95 dark:bg-slate-900/95 border-slate-200 dark:border-slate-700/80',
-            'text-slate-800 dark:text-slate-200 select-text cursor-auto',
+            'bg-surface/95 border-border/80',
+            'text-ink select-text cursor-auto',
             maxWidth,
             placement === 'bottom' && 'top-full left-0 mt-2',
             placement === 'top' && 'bottom-full left-0 mb-2',
@@ -125,12 +125,12 @@ export const SelectableTooltip: React.FC<SelectableTooltipProps> = ({
           style={{ minWidth: '220px' }}
         >
           {title && (
-            <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-900 dark:text-white">
+            <div className="flex items-center justify-between pb-2 mb-2 border-b border-border text-xs font-semibold text-ink">
               <span>{title}</span>
               <button
                 type="button"
                 onClick={() => setIsOpen(false)}
-                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs px-1 rounded"
+                className="text-ink-muted hover:text-ink text-xs px-1 rounded"
                 title="Close"
               >
                 ✕

@@ -1,4 +1,6 @@
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
+import { useId } from 'react';
+import { token } from '../lib/theme';
 
 interface DataPoint {
   time: string;
@@ -7,13 +9,17 @@ interface DataPoint {
 
 interface StatsChartProps {
   data: DataPoint[];
+  /** Any CSS colour, including a `var(--token)` reference. */
   color?: string;
   unit?: string;
   label?: string;
 }
 
-export const StatsChart = ({ data, color = '#22d3ee', unit = '', label = '' }: StatsChartProps) => {
-  const gradientId = `gradient-${color.replace('#', '')}`;
+export const StatsChart = ({ data, color, unit = '', label = '' }: StatsChartProps) => {
+  const accent = color ?? token('--accent-secondary', '#7cc4d8');
+  // Recharts needs a DOM id for the gradient; useId keeps it unique across the
+  // several charts rendered on a details page.
+  const gradientId = `stats-gradient-${useId().replace(/:/g, '')}`;
   const displayValue = data.length > 0
     ? `${data[data.length - 1].value.toFixed(2)}${unit ? ' ' + unit : ''}`
     : '-';
@@ -23,8 +29,8 @@ export const StatsChart = ({ data, color = '#22d3ee', unit = '', label = '' }: S
     <div className="w-full min-w-0">
       {label && (
         <div className="flex justify-between items-center mb-2 px-1">
-           <span className="text-xs font-mono text-slate-500 uppercase">{label}</span>
-           <span className="text-sm font-bold text-slate-700 dark:text-slate-200 font-mono">{displayValue}</span>
+           <span className="text-xs font-mono text-ink-muted uppercase">{label}</span>
+           <span className="text-sm font-bold text-ink font-mono">{displayValue}</span>
         </div>
       )}
       <div style={{ width: '100%', minWidth: 0, height: chartHeight }}>
@@ -32,16 +38,22 @@ export const StatsChart = ({ data, color = '#22d3ee', unit = '', label = '' }: S
           <AreaChart data={data} margin={{ top: 4, right: 4, left: 4, bottom: 4 }}>
             <defs>
               <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="5%" stopColor={color} stopOpacity={0.3} />
-                <stop offset="95%" stopColor={color} stopOpacity={0} />
+                <stop offset="5%" stopColor={accent} stopOpacity={0.3} />
+                <stop offset="95%" stopColor={accent} stopOpacity={0} />
               </linearGradient>
             </defs>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(255,255,255,0.05)" />
+            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-subtle)" />
             <XAxis dataKey="time" hide />
             <YAxis domain={[0, 'dataMax']} hide />
             <Tooltip
-              contentStyle={{ backgroundColor: '#0f172a', borderColor: 'rgba(255,255,255,0.1)', borderRadius: '8px' }}
-              itemStyle={{ color: '#e2e8f0', fontSize: '12px', fontFamily: 'monospace' }}
+              // Recharts paints these inline, so they must be real values: read
+              // them from the live theme instead of hardcoding dark-only hexes.
+              contentStyle={{
+                backgroundColor: token('--bg-elevated'),
+                borderColor: token('--border-subtle'),
+                borderRadius: 'var(--ui-radius, 6px)',
+              }}
+              itemStyle={{ color: token('--text-primary'), fontSize: '12px', fontFamily: 'monospace' }}
               // Recharts types the value as number | string | (number | string)[],
               // so narrow rather than asserting it is always a number.
               formatter={(val) => {
@@ -54,7 +66,7 @@ export const StatsChart = ({ data, color = '#22d3ee', unit = '', label = '' }: S
             <Area
               type="monotone"
               dataKey="value"
-              stroke={color}
+              stroke={accent}
               strokeWidth={2}
               fillOpacity={1}
               fill={`url(#${gradientId})`}

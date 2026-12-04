@@ -14,7 +14,7 @@ export const GlassCard = ({ children, className, hover = false, ...props }: Glas
       initial={false}
       className={twMerge(
         "glass rounded-2xl p-6 transition-all duration-300",
-        hover && "glass-hover hover:scale-[1.01] hover:shadow-2xl hover:shadow-cyan-500/10 cursor-pointer",
+        hover && "glass-hover hover:scale-[1.01] hover:shadow-2xl hover:shadow-ice/10 cursor-pointer",
         className
       )}
       {...props}

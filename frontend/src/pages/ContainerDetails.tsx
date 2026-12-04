@@ -168,10 +168,10 @@ const InfoCard = ({ label, value, mono = false, className = '' }: {
     mono?: boolean;
     className?: string;
 }) => (
-    <div className={clsx("bg-slate-100 dark:bg-slate-800/50 rounded-lg p-4 border border-slate-200 dark:border-white/5", className)}>
-        <div className="text-xs text-slate-500 uppercase tracking-wider mb-2">{label}</div>
+    <div className={clsx("bg-elevated/50 rounded-lg p-4 border border-border dark:border-white/5", className)}>
+        <div className="text-xs text-ink-muted uppercase tracking-wider mb-2">{label}</div>
         <div className={clsx(
-            "text-sm text-slate-800 dark:text-slate-200 break-all",
+            "text-sm text-ink text-ink break-all",
             mono && "font-mono text-xs"
         )}>
             {value || '-'}
@@ -185,19 +185,19 @@ const EnvVarCard = ({ name, value }: { name: string; value: string }) => {
     const [revealed, setRevealed] = useState(false);
     const masked = isSensitive && !revealed;
     return (
-        <div className="bg-slate-100 dark:bg-slate-800/50 rounded-lg p-4 border border-slate-200 dark:border-white/5">
-            <div className="text-xs text-slate-500 uppercase tracking-wider mb-2 truncate" title={name}>{name}</div>
+        <div className="bg-elevated/50 rounded-lg p-4 border border-border dark:border-white/5">
+            <div className="text-xs text-ink-muted uppercase tracking-wider mb-2 truncate" title={name}>{name}</div>
             {isSensitive ? (
                 <button
                     type="button"
                     onClick={() => setRevealed(r => !r)}
-                    className="text-sm text-slate-800 dark:text-slate-200 font-mono break-all truncate w-full text-left"
+                    className="text-sm text-ink font-mono break-all truncate w-full text-left"
                     title={revealed ? 'Click to hide' : 'Click to reveal'}
                 >
                     {masked ? '••••••' : (value || '-')}
                 </button>
             ) : (
-                <div className="text-sm text-slate-800 dark:text-slate-200 font-mono break-all truncate" title={value}>
+                <div className="text-sm text-ink font-mono break-all truncate" title={value}>
                     {value || '-'}
                 </div>
             )}
@@ -212,33 +212,33 @@ const NetworkCard = ({ name, network }: {
     name: string; 
     network: NonNullable<NonNullable<ContainerDetails['NetworkSettings']>['Networks']>[string];
 }) => (
-    <div className="bg-slate-50 dark:bg-slate-800/30 rounded-xl p-5 border border-slate-200 dark:border-white/5">
+    <div className="bg-elevated/30 rounded-xl p-5 border border-border dark:border-white/5">
         <div className="flex items-center space-x-3 mb-5">
-            <div className="p-2 bg-purple-500/20 rounded-lg">
-                <GlobeAltIcon className="w-4 h-4 text-purple-400" />
+            <div className="p-2 bg-copper/20 rounded-lg">
+                <GlobeAltIcon className="w-4 h-4 text-copper" />
             </div>
             <div>
-                <div className="text-sm font-medium text-slate-900 dark:text-white">{name}</div>
-                <div className="text-xs text-slate-500">Network Interface</div>
+                <div className="text-sm font-medium text-ink">{name}</div>
+                <div className="text-xs text-ink-muted">Network Interface</div>
             </div>
         </div>
         
         <div className="grid grid-cols-2 gap-4 mb-4">
             <div>
-                <div className="text-xs text-slate-500 mb-1">IP Address</div>
-                <div className="text-sm text-cyan-400 font-mono">{network.IPAddress || '-'}</div>
+                <div className="text-xs text-ink-muted mb-1">IP Address</div>
+                <div className="text-sm text-ice font-mono">{network.IPAddress || '-'}</div>
             </div>
             <div>
-                <div className="text-xs text-slate-500 mb-1">Gateway</div>
-                <div className="text-sm text-slate-300 font-mono">{network.Gateway || '-'}</div>
+                <div className="text-xs text-ink-muted mb-1">Gateway</div>
+                <div className="text-sm text-ink-muted font-mono">{network.Gateway || '-'}</div>
             </div>
             <div>
-                <div className="text-xs text-slate-500 mb-1">MAC Address</div>
-                <div className="text-sm text-slate-300 font-mono">{network.MacAddress || '-'}</div>
+                <div className="text-xs text-ink-muted mb-1">MAC Address</div>
+                <div className="text-sm text-ink-muted font-mono">{network.MacAddress || '-'}</div>
             </div>
             <div>
-                <div className="text-xs text-slate-500 mb-1">Subnet</div>
-                <div className="text-sm text-slate-300 font-mono">
+                <div className="text-xs text-ink-muted mb-1">Subnet</div>
+                <div className="text-sm text-ink-muted font-mono">
                     {network.IPAddress && network.IPPrefixLen ? `${network.IPAddress}/${network.IPPrefixLen}` : '-'}
                 </div>
             </div>
@@ -246,17 +246,17 @@ const NetworkCard = ({ name, network }: {
         
         <div className="space-y-3">
             <div>
-                <div className="text-xs text-slate-500 mb-1">Network ID</div>
-                <div className="text-sm text-slate-400 font-mono text-xs break-all">{network.NetworkID || '-'}</div>
+                <div className="text-xs text-ink-muted mb-1">Network ID</div>
+                <div className="text-sm text-ink-muted font-mono text-xs break-all">{network.NetworkID || '-'}</div>
             </div>
             <div>
-                <div className="text-xs text-slate-500 mb-1">Endpoint ID</div>
-                <div className="text-sm text-slate-400 font-mono text-xs break-all">{network.EndpointID || '-'}</div>
+                <div className="text-xs text-ink-muted mb-1">Endpoint ID</div>
+                <div className="text-sm text-ink-muted font-mono text-xs break-all">{network.EndpointID || '-'}</div>
             </div>
             {network.Aliases && network.Aliases.length > 0 && (
                 <div>
-                    <div className="text-xs text-slate-500 mb-1">Aliases</div>
-                    <div className="text-sm text-slate-300">
+                    <div className="text-xs text-ink-muted mb-1">Aliases</div>
+                    <div className="text-sm text-ink-muted">
                         {network.Aliases.map((alias: string, i: number) => (
                             <div key={i} className="font-mono">{alias}</div>
                         ))}
@@ -472,8 +472,8 @@ export const ContainerDetails = () => {
         }
     };
 
-    if (loading) return <div className="text-center mt-20 text-slate-500">Loading details...</div>;
-    if (!container) return <div className="text-center mt-20 text-slate-500">Container not found</div>;
+    if (loading) return <div className="text-center mt-20 text-ink-muted">Loading details...</div>;
+    if (!container) return <div className="text-center mt-20 text-ink-muted">Container not found</div>;
 
     const isRunning = container.State.Running;
 
@@ -484,27 +484,27 @@ export const ContainerDetails = () => {
                 <div className="flex items-center space-x-4">
                     <button 
                         onClick={() => window.history.back()} 
-                        className="p-2 hover:bg-slate-100 dark:hover:bg-white/10 rounded-lg transition-colors text-slate-400 hover:text-white"
+                        className="p-2 hover:bg-elevated dark:hover:bg-surface/10 rounded-lg transition-colors text-ink-muted hover:text-ink"
                     >
                         <ArrowLeftIcon className="w-5 h-5" />
                     </button>
                     <div>
-                        <h1 className="text-2xl font-bold text-slate-900 dark:text-white flex items-center flex-wrap gap-2.5">
+                        <h1 className="text-2xl font-bold text-ink flex items-center flex-wrap gap-2.5">
                             <span>{container.Name}</span>
                             <span className={clsx(
                                 "px-2 py-0.5 text-xs font-medium rounded uppercase",
-                                isRunning ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20" : "bg-slate-700 text-slate-400 border border-slate-600"
+                                isRunning ? "bg-healthy/10 text-healthy border border-healthy/20" : "bg-elevated text-ink-muted border border-border"
                             )}>
                                 {container.State.Status}
                             </span>
                             {isConmanSystemContainer(container.Name, container.Image) && (
-                                <span className="px-2 py-0.5 text-xs font-semibold rounded bg-cyan-50 dark:bg-cyan-500/10 text-cyan-700 dark:text-cyan-400 border border-cyan-200 dark:border-cyan-500/20 flex items-center gap-1" title="Protected: Conman System Container">
-                                    <ShieldCheckIcon className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
+                                <span className="px-2 py-0.5 text-xs font-semibold rounded bg-ice/10 text-ice border border-ice/30 dark:border-ice/20 flex items-center gap-1" title="Protected: Conman System Container">
+                                    <ShieldCheckIcon className="w-3.5 h-3.5 text-ice" />
                                     Protected System Container
                                 </span>
                             )}
                         </h1>
-                        <div className="flex items-center space-x-4 text-xs text-slate-500 mt-1">
+                        <div className="flex items-center space-x-4 text-xs text-ink-muted mt-1">
                             <span className="font-mono">{container.Id.substring(0, 12)}</span>
                             <span>•</span>
                             <span>{container.Image}</span>
@@ -522,19 +522,19 @@ export const ContainerDetails = () => {
                                 className={clsx(
                                     "p-2 rounded-lg transition-colors",
                                     isSystem
-                                        ? "opacity-25 cursor-not-allowed text-slate-400"
-                                        : "hover:bg-slate-100 dark:hover:bg-white/10 text-rose-400"
+                                        ? "opacity-25 cursor-not-allowed text-ink-muted"
+                                        : "hover:bg-elevated dark:hover:bg-surface/10 text-critical"
                                 )} 
                                 title={isSystem ? "Protected: Conman core system container cannot be stopped from itself" : "Stop"}
                             >
                                 <StopIcon className="w-5 h-5" />
                             </button>
-                            <button onClick={() => handleAction('restart')} className="p-2 hover:bg-slate-100 dark:hover:bg-white/10 rounded-lg text-amber-400" title="Restart">
+                            <button onClick={() => handleAction('restart')} className="p-2 hover:bg-elevated dark:hover:bg-surface/10 rounded-lg text-warning" title="Restart">
                                 <ArrowPathIcon className="w-5 h-5" />
                             </button>
                         </>
                     ) : (
-                        <button onClick={() => handleAction('start')} className="p-2 hover:bg-slate-100 dark:hover:bg-white/10 rounded-lg text-emerald-400" title="Start">
+                        <button onClick={() => handleAction('start')} className="p-2 hover:bg-elevated dark:hover:bg-surface/10 rounded-lg text-healthy" title="Start">
                             <PlayIcon className="w-5 h-5" />
                         </button>
                     )}
@@ -544,15 +544,15 @@ export const ContainerDetails = () => {
                         className={clsx(
                             "flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all",
                             adopting 
-                                ? "bg-indigo-950/40 text-indigo-400 border-indigo-700/50 cursor-wait" 
-                                : "bg-indigo-600/10 hover:bg-indigo-600/20 text-indigo-400 hover:text-indigo-300 border-indigo-500/30"
+                                ? "bg-info/40 text-info border-info/50 cursor-wait" 
+                                : "bg-info/10 hover:bg-info/20 text-info hover:text-info/85 border-info/30"
                         )}
                         title="Reverse-engineer into Compose manifest & live reconfigure environment variables"
                     >
                         {adopting ? (
-                            <ArrowPathIcon className="w-4 h-4 animate-spin text-indigo-400" />
+                            <ArrowPathIcon className="w-4 h-4 animate-spin text-info" />
                         ) : (
-                            <ServerStackIcon className="w-4 h-4 text-indigo-400" />
+                            <ServerStackIcon className="w-4 h-4 text-info" />
                         )}
                         <span className="hidden sm:inline">Adopt as Stack / Live Config</span>
                     </button>
@@ -562,8 +562,8 @@ export const ContainerDetails = () => {
                         className={clsx(
                             "p-2 rounded-lg transition-colors",
                             isConmanSystemContainer(container.Name, container.Image)
-                                ? "opacity-25 cursor-not-allowed text-slate-400"
-                                : "hover:bg-slate-100 dark:hover:bg-white/10 text-slate-400 hover:text-rose-400"
+                                ? "opacity-25 cursor-not-allowed text-ink-muted"
+                                : "hover:bg-elevated dark:hover:bg-surface/10 text-ink-muted hover:text-critical/85"
                         )} 
                         title={isConmanSystemContainer(container.Name, container.Image) ? "Protected: Conman core system container cannot be removed from itself" : "Remove"}
                     >
@@ -573,7 +573,7 @@ export const ContainerDetails = () => {
             </div>
 
             {/* Tabs */}
-            <div className="flex space-x-1 bg-slate-200/60 dark:bg-white/5 p-1 rounded-lg w-fit border border-slate-200 dark:border-white/5">
+            <div className="flex space-x-1 bg-elevated/60 dark:bg-surface/5 p-1 rounded-lg w-fit border border-border dark:border-white/5">
                 {CONTAINER_TABS.map((tab) => (
                     <button
                         key={tab}
@@ -581,8 +581,8 @@ export const ContainerDetails = () => {
                         className={clsx(
                             "px-4 py-2 rounded-md text-sm font-medium transition-all",
                             activeTab === tab 
-                                ? "bg-indigo-600 text-white shadow-lg shadow-indigo-500/20" 
-                                : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/60 dark:hover:bg-white/5"
+                                ? "bg-copper text-on-accent shadow-lg shadow-info/20" 
+                                : "text-ink-muted hover:text-ink hover:bg-surface/60 dark:hover:bg-surface/5"
                         )}
                     >
                         {tab.charAt(0).toUpperCase() + tab.slice(1)}
@@ -590,36 +590,36 @@ export const ContainerDetails = () => {
                 ))}
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin scrollbar-thumb-slate-700 scrollbar-track-transparent">
+            <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin scrollbar-thumb-ink scrollbar-track-transparent">
                 {activeTab === 'overview' && (
                     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 pb-8">
                          {/* Stats Column */}
                          <div className="space-y-6">
                             <GlassCard className="p-4">
-                                <h3 className="text-sm font-medium text-slate-400 mb-4 flex items-center space-x-2">
+                                <h3 className="text-sm font-medium text-ink-muted mb-4 flex items-center space-x-2">
                                     <CpuChipIcon className="w-4 h-4" />
                                     <span>CPU Usage</span>
                                 </h3>
                                 <div>
-                                    <StatsChart data={cpuData} color="#818cf8" unit="%" label="CPU" />
+                                    <StatsChart data={cpuData} color="var(--accent-secondary)" unit="%" label="CPU" />
                                 </div>
                             </GlassCard>
                             <GlassCard className="p-4">
-                                <h3 className="text-sm font-medium text-slate-400 mb-4 flex items-center space-x-2">
+                                <h3 className="text-sm font-medium text-ink-muted mb-4 flex items-center space-x-2">
                                     <CircleStackIcon className="w-4 h-4" />
                                     <span>Memory Usage</span>
                                 </h3>
                                 <div>
-                                    <StatsChart data={memData} color="#34d399" unit="MB" label="Memory" />
+                                    <StatsChart data={memData} color="var(--brand-accent)" unit="MB" label="Memory" />
                                 </div>
                             </GlassCard>
                             <GlassCard className="p-4">
-                                <h3 className="text-sm font-medium text-slate-400 mb-4 flex items-center space-x-2">
+                                <h3 className="text-sm font-medium text-ink-muted mb-4 flex items-center space-x-2">
                                     <GlobeAltIcon className="w-4 h-4" />
                                     <span>Network I/O</span>
                                 </h3>
                                 <div>
-                                    <StatsChart data={netData} color="#f472b6" unit="KB/s" label="Network" />
+                                    <StatsChart data={netData} color="var(--status-info)" unit="KB/s" label="Network" />
                                 </div>
                             </GlassCard>
                          </div>
@@ -627,7 +627,7 @@ export const ContainerDetails = () => {
                          {/* Details Column */}
                          <div className="lg:col-span-2 space-y-6">
                              <GlassCard className="p-6">
-                                 <h3 className="text-lg font-semibold text-slate-900 dark:text-white mb-6">Container Details</h3>
+                                 <h3 className="text-lg font-semibold text-ink mb-6">Container Details</h3>
                                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                                      <InfoCard label="ID" value={container.Id} mono />
                                      <InfoCard label="Name" value={container.Name} />
@@ -652,31 +652,31 @@ export const ContainerDetails = () => {
 
                              {/* Mounts */}
                              <GlassCard className="p-6">
-                                 <h3 className="text-lg font-semibold text-slate-900 dark:text-white mb-6 flex items-center space-x-2">
-                                     <FolderIcon className="w-5 h-5 text-amber-400" />
+                                 <h3 className="text-lg font-semibold text-ink mb-6 flex items-center space-x-2">
+                                     <FolderIcon className="w-5 h-5 text-warning" />
                                      <span>Mounts</span>
                                  </h3>
                                  {container.Mounts && container.Mounts.length > 0 ? (
                                     <div className="space-y-3">
                                         {container.Mounts.map((mount, i) => (
-                                            <div key={i} className="flex items-center space-x-4 p-3 bg-slate-100 dark:bg-slate-800/50 rounded-lg border border-slate-200 dark:border-white/5">
+                                            <div key={i} className="flex items-center space-x-4 p-3 bg-elevated/50 rounded-lg border border-border dark:border-white/5">
                                                 <div className="flex-1">
-                                                    <div className="text-xs text-slate-500 uppercase mb-1">Source</div>
-                                                    <div className="text-sm text-slate-800 dark:text-slate-300 font-mono truncate">{mount.Source}</div>
+                                                    <div className="text-xs text-ink-muted uppercase mb-1">Source</div>
+                                                    <div className="text-sm text-ink-muted font-mono truncate">{mount.Source}</div>
                                                 </div>
-                                                <div className="text-slate-400 dark:text-slate-500">→</div>
+                                                <div className="text-ink-muted">→</div>
                                                 <div className="flex-1">
-                                                     <div className="text-xs text-slate-500 uppercase mb-1">Target</div>
-                                                     <div className="text-sm text-emerald-600 dark:text-emerald-400 font-mono truncate">{mount.Destination}</div>
+                                                     <div className="text-xs text-ink-muted uppercase mb-1">Target</div>
+                                                     <div className="text-sm text-healthy font-mono truncate">{mount.Destination}</div>
                                                 </div>
-                                                <div className="px-2 py-1 rounded bg-slate-200 dark:bg-slate-700 text-xs text-slate-700 dark:text-slate-300 font-medium uppercase">
+                                                <div className="px-2 py-1 rounded bg-elevated text-xs text-ink font-medium uppercase">
                                                     {mount.Type}
                                                 </div>
                                             </div>
                                         ))}
                                     </div>
                                  ) : (
-                                     <div className="text-slate-500">No mounts configured</div>
+                                     <div className="text-ink-muted">No mounts configured</div>
                                  )}
                              </GlassCard>
                          </div>
@@ -744,12 +744,12 @@ export const ContainerDetails = () => {
                   {/* Environment Variables */}
                   <GlassCard className="p-6">
                       <div className="flex items-center space-x-3 mb-6">
-                          <div className="p-2 bg-emerald-500/20 rounded-lg">
-                              <KeyIcon className="w-5 h-5 text-emerald-400" />
+                          <div className="p-2 bg-healthy/20 rounded-lg">
+                              <KeyIcon className="w-5 h-5 text-healthy" />
                           </div>
                           <div>
-                              <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Environment Variables</h3>
-                              <p className="text-xs text-slate-500">Runtime environment variables for your container</p>
+                              <h3 className="text-lg font-semibold text-ink">Environment Variables</h3>
+                              <p className="text-xs text-ink-muted">Runtime environment variables for your container</p>
                           </div>
                       </div>
                       {envVars.length > 0 ? (
@@ -759,19 +759,19 @@ export const ContainerDetails = () => {
                               ))}
                           </div>
                       ) : (
-                          <div className="text-slate-500 text-sm">No environment variables configured</div>
+                          <div className="text-ink-muted text-sm">No environment variables configured</div>
                       )}
                   </GlassCard>
 
                   {/* Labels */}
                   <GlassCard className="p-6">
                       <div className="flex items-center space-x-3 mb-6">
-                          <div className="p-2 bg-purple-500/20 rounded-lg">
-                              <TagIcon className="w-5 h-5 text-purple-400" />
+                          <div className="p-2 bg-copper/20 rounded-lg">
+                              <TagIcon className="w-5 h-5 text-copper" />
                           </div>
                           <div>
-                              <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Labels</h3>
-                              <p className="text-xs text-slate-500">Metadata labels attached to this container for organization and automation</p>
+                              <h3 className="text-lg font-semibold text-ink">Labels</h3>
+                              <p className="text-xs text-ink-muted">Metadata labels attached to this container for organization and automation</p>
                           </div>
                       </div>
                       {Object.keys(labels).length > 0 ? (
@@ -781,7 +781,7 @@ export const ContainerDetails = () => {
                               ))}
                           </div>
                       ) : (
-                          <div className="text-slate-500 text-sm">No labels configured</div>
+                          <div className="text-ink-muted text-sm">No labels configured</div>
                       )}
                   </GlassCard>
               </div>
@@ -791,12 +791,12 @@ export const ContainerDetails = () => {
           {activeTab === 'networks' && (
               <GlassCard className="p-6">
                   <div className="flex items-center space-x-3 mb-6">
-                      <div className="p-2 bg-purple-500/20 rounded-lg">
-                          <GlobeAltIcon className="w-5 h-5 text-purple-400" />
+                      <div className="p-2 bg-copper/20 rounded-lg">
+                          <GlobeAltIcon className="w-5 h-5 text-copper" />
                       </div>
                       <div>
-                          <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Networks</h3>
-                          <p className="text-xs text-slate-500">Network interfaces and connectivity configuration for this container</p>
+                          <h3 className="text-lg font-semibold text-ink">Networks</h3>
+                          <p className="text-xs text-ink-muted">Network interfaces and connectivity configuration for this container</p>
                       </div>
                   </div>
                   {container.NetworkSettings?.Networks && Object.keys(container.NetworkSettings.Networks).length > 0 ? (
@@ -806,7 +806,7 @@ export const ContainerDetails = () => {
                           ))}
                       </div>
                   ) : (
-                      <div className="text-slate-500 text-sm">No network interfaces configured</div>
+                      <div className="text-ink-muted text-sm">No network interfaces configured</div>
                   )}
               </GlassCard>
           )}
@@ -817,19 +817,19 @@ export const ContainerDetails = () => {
                   {/* Security Configuration */}
                   <GlassCard className="p-6">
                       <div className="flex items-center space-x-3 mb-6">
-                          <div className="p-2 bg-rose-500/20 rounded-lg">
-                              <ShieldCheckIcon className="w-5 h-5 text-rose-400" />
+                          <div className="p-2 bg-critical/20 rounded-lg">
+                              <ShieldCheckIcon className="w-5 h-5 text-critical" />
                           </div>
                           <div>
-                              <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Security & Permissions</h3>
-                              <p className="text-xs text-slate-500">Container security configuration and access controls</p>
+                              <h3 className="text-lg font-semibold text-ink">Security & Permissions</h3>
+                              <p className="text-xs text-ink-muted">Container security configuration and access controls</p>
                           </div>
                       </div>
                       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
                           <InfoCard 
                               label="Privileged" 
                               value={
-                                  <span className={container.HostConfig?.Privileged ? "text-rose-400" : "text-emerald-400"}>
+                                  <span className={container.HostConfig?.Privileged ? "text-critical" : "text-healthy"}>
                                       {container.HostConfig?.Privileged ? 'Yes' : 'No'}
                                   </span>
                               } 
@@ -837,7 +837,7 @@ export const ContainerDetails = () => {
                           <InfoCard 
                               label="Read-Only Rootfs" 
                               value={
-                                  <span className={container.HostConfig?.ReadonlyRootfs ? "text-emerald-400" : "text-slate-400"}>
+                                  <span className={container.HostConfig?.ReadonlyRootfs ? "text-healthy" : "text-ink-muted"}>
                                       {container.HostConfig?.ReadonlyRootfs ? 'Yes' : 'No'}
                                   </span>
                               } 
@@ -847,38 +847,38 @@ export const ContainerDetails = () => {
                       </div>
                       
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                          <div className="bg-slate-100 dark:bg-slate-800/50 rounded-lg p-4 border border-slate-200 dark:border-white/5">
-                              <div className="text-xs text-slate-500 uppercase tracking-wider mb-3">Capabilities Added</div>
+                          <div className="bg-elevated/50 rounded-lg p-4 border border-border dark:border-white/5">
+                              <div className="text-xs text-ink-muted uppercase tracking-wider mb-3">Capabilities Added</div>
                               <div className="flex flex-wrap gap-2">
                                   {container.HostConfig?.CapAdd && container.HostConfig.CapAdd.length > 0 ? (
                                       container.HostConfig.CapAdd.map((cap, i) => (
-                                          <span key={i} className="text-xs px-2 py-1 bg-amber-500/20 text-amber-400 rounded font-mono">{cap}</span>
+                                          <span key={i} className="text-xs px-2 py-1 bg-warning/20 text-warning rounded font-mono">{cap}</span>
                                       ))
                                   ) : (
-                                      <span className="text-slate-500 text-sm">None</span>
+                                      <span className="text-ink-muted text-sm">None</span>
                                   )}
                               </div>
                           </div>
-                          <div className="bg-slate-100 dark:bg-slate-800/50 rounded-lg p-4 border border-slate-200 dark:border-white/5">
-                              <div className="text-xs text-slate-500 uppercase tracking-wider mb-3">Capabilities Dropped</div>
+                          <div className="bg-elevated/50 rounded-lg p-4 border border-border dark:border-white/5">
+                              <div className="text-xs text-ink-muted uppercase tracking-wider mb-3">Capabilities Dropped</div>
                               <div className="flex flex-wrap gap-2">
                                   {container.HostConfig?.CapDrop && container.HostConfig.CapDrop.length > 0 ? (
                                       container.HostConfig.CapDrop.map((cap, i) => (
-                                          <span key={i} className="text-xs px-2 py-1 bg-emerald-500/20 text-emerald-400 rounded font-mono">{cap}</span>
+                                          <span key={i} className="text-xs px-2 py-1 bg-healthy/20 text-healthy rounded font-mono">{cap}</span>
                                       ))
                                   ) : (
-                                      <span className="text-slate-500 text-sm">None</span>
+                                      <span className="text-ink-muted text-sm">None</span>
                                   )}
                               </div>
                           </div>
                       </div>
 
                       {container.HostConfig?.SecurityOpt && container.HostConfig.SecurityOpt.length > 0 && (
-                          <div className="mt-4 bg-slate-100 dark:bg-slate-800/50 rounded-lg p-4 border border-slate-200 dark:border-white/5">
-                              <div className="text-xs text-slate-500 uppercase tracking-wider mb-3">Security Options</div>
+                          <div className="mt-4 bg-elevated/50 rounded-lg p-4 border border-border dark:border-white/5">
+                              <div className="text-xs text-ink-muted uppercase tracking-wider mb-3">Security Options</div>
                               <div className="flex flex-wrap gap-2">
                                   {container.HostConfig.SecurityOpt.map((opt, i) => (
-                                      <span key={i} className="text-xs px-2 py-1 bg-slate-700 text-slate-300 rounded font-mono">{opt}</span>
+                                      <span key={i} className="text-xs px-2 py-1 bg-elevated text-ink-muted rounded font-mono">{opt}</span>
                                   ))}
                               </div>
                           </div>
@@ -889,17 +889,17 @@ export const ContainerDetails = () => {
                   <GlassCard className="p-6">
                       <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
                           <div className="flex items-center space-x-3">
-                              <div className="p-2 bg-cyan-500/20 rounded-lg">
-                                  <CpuChipIcon className="w-5 h-5 text-cyan-400" />
+                              <div className="p-2 bg-ice/20 rounded-lg">
+                                  <CpuChipIcon className="w-5 h-5 text-ice" />
                               </div>
                               <div>
-                                  <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Resource Limits</h3>
-                                  <p className="text-xs text-slate-500">CPU, memory, and runtime resource quotas</p>
+                                  <h3 className="text-lg font-semibold text-ink">Resource Limits</h3>
+                                  <p className="text-xs text-ink-muted">CPU, memory, and runtime resource quotas</p>
                               </div>
                           </div>
                           <button
                               onClick={() => setIsTuningModalOpen(true)}
-                              className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-white bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-500 hover:to-indigo-400 rounded-xl transition-all shadow-md shadow-indigo-500/20"
+                              className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-on-accent bg-gradient-to-r from-info to-info hover:from-info hover:to-info rounded-xl transition-all shadow-md shadow-info/20"
                           >
                               <WrenchScrewdriverIcon className="w-4 h-4" />
                               <span>Live Resource Tuning</span>
@@ -954,33 +954,33 @@ export const ContainerDetails = () => {
                   {container.HostConfig?.DeviceRequests && container.HostConfig.DeviceRequests.length > 0 && (
                       <GlassCard className="p-6">
                           <div className="flex items-center space-x-3 mb-6">
-                              <div className="p-2 bg-purple-500/20 rounded-lg">
-                                  <ServerStackIcon className="w-5 h-5 text-purple-400" />
+                              <div className="p-2 bg-copper/20 rounded-lg">
+                                  <ServerStackIcon className="w-5 h-5 text-copper" />
                               </div>
                               <div>
-                                  <h3 className="text-lg font-semibold text-slate-900 dark:text-white">GPU & Device Requests</h3>
-                                  <p className="text-xs text-slate-500">GPU and specialized device allocations</p>
+                                  <h3 className="text-lg font-semibold text-ink">GPU & Device Requests</h3>
+                                  <p className="text-xs text-ink-muted">GPU and specialized device allocations</p>
                               </div>
                           </div>
                           <div className="space-y-4">
                               {container.HostConfig.DeviceRequests.map((device, i) => (
-                                  <div key={i} className="bg-slate-100 dark:bg-slate-800/50 rounded-lg p-4 border border-slate-200 dark:border-white/5">
+                                  <div key={i} className="bg-elevated/50 rounded-lg p-4 border border-border dark:border-white/5">
                                       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                                           <div>
-                                              <div className="text-xs text-slate-500 uppercase mb-1">Driver</div>
-                                              <div className="text-sm text-slate-200">{device.Driver || 'nvidia'}</div>
+                                              <div className="text-xs text-ink-muted uppercase mb-1">Driver</div>
+                                              <div className="text-sm text-ink">{device.Driver || 'nvidia'}</div>
                                           </div>
                                           <div>
-                                              <div className="text-xs text-slate-500 uppercase mb-1">Count</div>
-                                              <div className="text-sm text-slate-200">{device.Count === -1 ? 'All' : device.Count}</div>
+                                              <div className="text-xs text-ink-muted uppercase mb-1">Count</div>
+                                              <div className="text-sm text-ink">{device.Count === -1 ? 'All' : device.Count}</div>
                                           </div>
                                           <div>
-                                              <div className="text-xs text-slate-500 uppercase mb-1">Device IDs</div>
-                                              <div className="text-sm text-slate-200">{device.DeviceIDs?.join(', ') || 'All'}</div>
+                                              <div className="text-xs text-ink-muted uppercase mb-1">Device IDs</div>
+                                              <div className="text-sm text-ink">{device.DeviceIDs?.join(', ') || 'All'}</div>
                                           </div>
                                           <div>
-                                              <div className="text-xs text-slate-500 uppercase mb-1">Capabilities</div>
-                                              <div className="text-sm text-slate-200">{device.Capabilities?.flat().join(', ') || '-'}</div>
+                                              <div className="text-xs text-ink-muted uppercase mb-1">Capabilities</div>
+                                              <div className="text-sm text-ink">{device.Capabilities?.flat().join(', ') || '-'}</div>
                                           </div>
                                       </div>
                                   </div>
@@ -993,21 +993,21 @@ export const ContainerDetails = () => {
                   {container.HostConfig?.Devices && container.HostConfig.Devices.length > 0 && (
                       <GlassCard className="p-6">
                           <div className="flex items-center space-x-3 mb-6">
-                              <div className="p-2 bg-amber-500/20 rounded-lg">
-                                  <WrenchScrewdriverIcon className="w-5 h-5 text-amber-400" />
+                              <div className="p-2 bg-warning/20 rounded-lg">
+                                  <WrenchScrewdriverIcon className="w-5 h-5 text-warning" />
                               </div>
                               <div>
-                                  <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Device Mappings</h3>
-                                  <p className="text-xs text-slate-500">Host devices accessible to this container</p>
+                                  <h3 className="text-lg font-semibold text-ink">Device Mappings</h3>
+                                  <p className="text-xs text-ink-muted">Host devices accessible to this container</p>
                               </div>
                           </div>
                           <div className="space-y-2">
                               {container.HostConfig.Devices.map((device, i) => (
-                                  <div key={i} className="flex items-center space-x-3 p-3 bg-slate-100 dark:bg-slate-800/50 rounded-lg border border-slate-200 dark:border-white/5">
-                                      <span className="text-sm text-slate-700 dark:text-slate-400 font-mono">{device.PathOnHost}</span>
-                                      <span className="text-slate-400 dark:text-slate-600">→</span>
-                                      <span className="text-sm text-cyan-600 dark:text-cyan-400 font-mono">{device.PathInContainer}</span>
-                                      <span className="text-xs px-2 py-0.5 bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 rounded font-medium">{device.CgroupPermissions}</span>
+                                  <div key={i} className="flex items-center space-x-3 p-3 bg-elevated/50 rounded-lg border border-border dark:border-white/5">
+                                      <span className="text-sm text-ink-muted font-mono">{device.PathOnHost}</span>
+                                      <span className="text-ink-muted">→</span>
+                                      <span className="text-sm text-ice font-mono">{device.PathInContainer}</span>
+                                      <span className="text-xs px-2 py-0.5 bg-elevated text-ink rounded font-medium">{device.CgroupPermissions}</span>
                                   </div>
                               ))}
                           </div>
@@ -1017,12 +1017,12 @@ export const ContainerDetails = () => {
                   {/* Container Runtime Info */}
                   <GlassCard className="p-6">
                       <div className="flex items-center space-x-3 mb-6">
-                          <div className="p-2 bg-slate-500/20 rounded-lg">
-                              <InformationCircleIcon className="w-5 h-5 text-slate-400" />
+                          <div className="p-2 bg-elevated/20 rounded-lg">
+                              <InformationCircleIcon className="w-5 h-5 text-ink-muted" />
                           </div>
                           <div>
-                              <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Runtime Information</h3>
-                              <p className="text-xs text-slate-500">Container runtime and driver details</p>
+                              <h3 className="text-lg font-semibold text-ink">Runtime Information</h3>
+                              <p className="text-xs text-ink-muted">Container runtime and driver details</p>
                           </div>
                       </div>
                       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">

@@ -24,5 +24,10 @@
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true
   },
-  "include": ["src"]
+  "include": ["src"],
+  /* Tests that read files off disk with node:fs (tokens.test.ts asserts WCAG
+     contrast on the shipped hex values; themeBootstrap.test.ts checks the theme
+     classes against tokens.css). They are type-checked by tsconfig.node.json,
+     which enables node types. */
+  "exclude": ["src/tokens.test.ts", "src/lib/themeBootstrap.test.ts"]
 }

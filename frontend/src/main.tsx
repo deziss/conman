@@ -4,6 +4,11 @@ import './index.css'
 import App from './App.tsx'
 import { ErrorBoundary } from './components/ErrorBoundary.tsx'
 import { isChunkLoadError } from './utils/lazyRetry'
+import { applyTheme, resolveTheme } from './lib/themeBootstrap'
+
+// Set the theme class before React renders. `:root` carries the dark palette, so
+// without this every light-mode user saw one dark frame on each reload.
+applyTheme(resolveTheme())
 
 // Auto-recover from stale chunks when a new version of the app is deployed
 const RELOAD_KEY = 'conman_chunk_reload_ts';

@@ -9,6 +9,9 @@ import {
   InformationCircleIcon 
 } from '@heroicons/react/24/outline';
 import clsx from 'clsx';
+import { useTheme } from '../contexts/ThemeContext';
+import { terminalTheme } from '../lib/theme';
+import { controlBase, focusRing } from '../lib/ui';
 
 interface TerminalProps {
   containerId: string;
@@ -25,6 +28,7 @@ export const Terminal = ({ containerId, agentId }: TerminalProps) => {
   const [status, setStatus] = useState<'connecting' | 'connected' | 'closed'>('connecting');
   const [isScratchContainer, setIsScratchContainer] = useState(false);
   const [reconnectKey, setReconnectKey] = useState(0);
+  const { theme } = useTheme();
 
   const handleReconnect = useCallback(() => {
     setIsScratchContainer(false);
@@ -45,22 +49,8 @@ export const Terminal = ({ containerId, agentId }: TerminalProps) => {
 
     // Initialize Xterm instance
     const term = new XTerm({
-      theme: {
-        background: '#0a0f1d', // slate-950/deep space
-        foreground: '#e2e8f0', // slate-200
-        cursor: '#06b6d4',     // cyan-500
-        cursorAccent: '#0a0f1d',
-        selectionBackground: 'rgba(6, 182, 212, 0.3)',
-        black: '#0f172a',
-        red: '#f43f5e',
-        green: '#10b981',
-        yellow: '#f59e0b',
-        blue: '#3b82f6',
-        magenta: '#a855f7',
-        cyan: '#06b6d4',
-        white: '#f8fafc',
-      },
-      fontFamily: 'JetBrains Mono, Menlo, Monaco, Consolas, monospace',
+      theme: terminalTheme(),
+      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
       fontSize: 13,
       lineHeight: 1.3,
       cursorBlink: true,
@@ -185,30 +175,37 @@ export const Terminal = ({ containerId, agentId }: TerminalProps) => {
     };
   }, [containerId, agentId, selectedShell, reconnectKey]);
 
+  // Re-skin the terminal when the app theme changes. Kept out of the connect
+  // effect on purpose — that one would tear down the live shell session.
+  useEffect(() => {
+    if (!xtermRef.current) return;
+    xtermRef.current.options.theme = terminalTheme();
+  }, [theme]);
+
   return (
-    <div className="flex flex-col h-full w-full rounded-2xl overflow-hidden border border-slate-200 dark:border-white/10 bg-slate-950 shadow-2xl">
+    <div className="flex flex-col h-full w-full rounded-ui overflow-hidden border border-border bg-canvas shadow-lg">
       {/* Terminal Header Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 bg-slate-900 border-b border-white/10 text-xs select-none">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 bg-surface border-b border-border text-xs select-none">
         <div className="flex items-center space-x-3">
           <div className="flex items-center space-x-1.5">
             <span className={clsx(
               "w-2.5 h-2.5 rounded-full transition-colors",
-              status === 'connected' && "bg-emerald-500 shadow-sm shadow-emerald-500/50",
-              status === 'connecting' && "bg-amber-500 animate-pulse",
-              status === 'closed' && "bg-rose-500/80"
+              status === 'connected' && "bg-healthy",
+              status === 'connecting' && "bg-warning animate-pulse",
+              status === 'closed' && "bg-critical/70"
             )} />
-            <span className="font-mono text-slate-300 font-medium capitalize">
+            <span className="font-mono text-ink font-medium capitalize">
               {status === 'connected' ? 'Interactive' : status}
             </span>
           </div>
 
           {/* Shell Dropdown */}
-          <div className="flex items-center space-x-1.5 pl-3 border-l border-white/10">
-            <CommandLineIcon className="w-3.5 h-3.5 text-cyan-400" />
+          <div className="flex items-center space-x-1.5 pl-3 border-l border-border">
+            <CommandLineIcon className="w-3.5 h-3.5 text-ice" />
             <select
               value={selectedShell}
               onChange={(e) => setSelectedShell(e.target.value)}
-              className="bg-slate-950 border border-white/15 rounded-lg px-2 py-1 text-slate-200 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-cyan-500 cursor-pointer"
+              className={clsx(controlBase, focusRing, 'rounded-md px-2 py-1 text-xs font-mono cursor-pointer')}
             >
               <option value="auto">Auto-Detect (sh/bash)</option>
               <option value="/bin/sh">/bin/sh</option>
@@ -224,15 +221,15 @@ export const Terminal = ({ containerId, agentId }: TerminalProps) => {
         <div className="flex items-center space-x-2">
           <button
             onClick={handleClear}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-elevated hover:bg-border text-ink-muted hover:text-ink transition-colors cursor-pointer"
             title="Clear terminal buffer"
           >
-            <TrashIcon className="w-3.5 h-3.5 text-slate-400" />
+            <TrashIcon className="w-3.5 h-3.5 text-ink-muted" />
             <span>Clear</span>
           </button>
           <button
             onClick={handleReconnect}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-ice-muted hover:bg-ice/25 text-ice border border-ice/30 transition-colors cursor-pointer"
             title="Reconnect terminal session"
           >
             <ArrowPathIcon className={clsx("w-3.5 h-3.5", status === 'connecting' && "animate-spin")} />
@@ -243,21 +240,21 @@ export const Terminal = ({ containerId, agentId }: TerminalProps) => {
 
       {/* Scratch / Distroless Notice Banner */}
       {isScratchContainer && (
-        <div className="p-3 bg-amber-500/10 border-b border-amber-500/30 flex items-start gap-3 text-xs text-amber-200">
-          <InformationCircleIcon className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+        <div className="p-3 bg-warning/10 border-b border-warning/30 flex items-start gap-3 text-xs text-warning">
+          <InformationCircleIcon className="w-5 h-5 text-warning shrink-0 mt-0.5" />
           <div className="space-y-1 font-sans">
-            <p className="font-semibold text-amber-300">
+            <p className="font-semibold text-warning">
               Scratch / Distroless Container Detected
             </p>
-            <p className="text-amber-200/80 leading-relaxed">
-              This container is built from a minimal scratch or distroless base image (such as Dozzle, Traefik, or a pure Go/Rust binary) that does not include an internal shell binary (<code className="bg-amber-500/20 px-1 py-0.5 rounded text-[11px] font-mono text-amber-100">/bin/sh</code> or <code className="bg-amber-500/20 px-1 py-0.5 rounded text-[11px] font-mono text-amber-100">/bin/bash</code>). Interactive terminal sessions cannot be started for images without an installed shell.
+            <p className="text-ink leading-relaxed">
+              This container is built from a minimal scratch or distroless base image (such as Dozzle, Traefik, or a pure Go/Rust binary) that does not include an internal shell binary (<code className="bg-warning/20 px-1 py-0.5 rounded-md text-[11px] font-mono text-warning">/bin/sh</code> or <code className="bg-warning/20 px-1 py-0.5 rounded-md text-[11px] font-mono text-warning">/bin/bash</code>). Interactive terminal sessions cannot be started for images without an installed shell.
             </p>
           </div>
         </div>
       )}
 
       {/* Terminal Viewport */}
-      <div className="flex-1 w-full p-2 bg-[#0a0f1d] overflow-hidden min-h-[420px]">
+      <div className="flex-1 w-full p-2 bg-canvas overflow-hidden min-h-[420px]">
         <div ref={terminalRef} className="h-full w-full" />
       </div>
     </div>

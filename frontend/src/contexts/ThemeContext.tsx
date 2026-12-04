@@ -1,6 +1,12 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import {
+  applyTheme,
+  rememberTheme,
+  resolveTheme,
+  type Theme,
+} from '../lib/themeBootstrap';
 
-type Theme = 'dark' | 'light';
+export type { Theme };
 
 interface ThemeContextType {
   theme: Theme;
@@ -11,18 +17,13 @@ interface ThemeContextType {
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export const ThemeProvider = ({ children }: { children: ReactNode }) => {
-  const [theme, setThemeState] = useState<Theme>(() => {
-    const storedTheme = localStorage.getItem('conman_theme');
-    if (storedTheme === 'dark' || storedTheme === 'light') return storedTheme;
-    if (window.matchMedia('(prefers-color-scheme: dark)').matches) return 'dark';
-    return 'light';
-  });
+  // main.tsx already applied this on module load; the state starts in sync with
+  // the class on <html> rather than re-deriving it.
+  const [theme, setThemeState] = useState<Theme>(() => resolveTheme());
 
   useEffect(() => {
-    const root = document.documentElement;
-    root.classList.remove('light', 'dark');
-    root.classList.add(theme);
-    localStorage.setItem('conman_theme', theme);
+    applyTheme(theme);
+    rememberTheme(theme);
   }, [theme]);
 
   const toggleTheme = () => {

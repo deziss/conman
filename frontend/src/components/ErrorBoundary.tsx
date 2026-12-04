@@ -77,25 +77,25 @@ export class ErrorBoundary extends Component<Props, State> {
       // Automatic version update screen for stale chunk mismatches
       if (this.state.isChunkError) {
         return (
-          <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
-            <div className="max-w-md w-full glass p-8 rounded-2xl border border-cyan-500/20 shadow-2xl text-center space-y-6 animate-fade-in">
-              <div className="w-16 h-16 mx-auto rounded-2xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400 animate-pulse">
+          <div className="min-h-screen bg-canvas text-ink flex items-center justify-center p-6">
+            <div className="max-w-md w-full glass p-8 rounded-2xl border border-ice/20 shadow-2xl text-center space-y-6 animate-fade-in">
+              <div className="w-16 h-16 mx-auto rounded-2xl bg-ice/10 border border-ice/30 flex items-center justify-center text-ice animate-pulse">
                 <svg className="w-8 h-8 animate-spin" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
                 </svg>
               </div>
               <div className="space-y-2">
-                <h2 className="text-xl font-bold font-mono tracking-tight text-white">
+                <h2 className="text-xl font-bold font-mono tracking-tight text-ink">
                   Updating Conman...
                 </h2>
-                <p className="text-sm text-slate-400">
+                <p className="text-sm text-ink-muted">
                   A newer version of the application has been deployed on the server. Refreshing to load latest updates.
                 </p>
               </div>
               <div className="pt-2">
                 <button
                   onClick={this.handleReload}
-                  className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-purple-600 hover:from-cyan-400 hover:to-purple-500 text-white font-medium text-sm shadow-lg shadow-cyan-500/25 transition-all duration-200 cursor-pointer"
+                  className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-ice to-copper hover:from-ice-strong hover:to-copper-strong text-on-accent font-medium text-sm shadow-lg shadow-ice/25 transition-all duration-200 cursor-pointer"
                 >
                   Refresh Now
                 </button>
@@ -107,40 +107,40 @@ export class ErrorBoundary extends Component<Props, State> {
 
       // Generic elegant error screen for application errors
       return (
-        <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
-          <div className="max-w-lg w-full glass p-8 rounded-2xl border border-rose-500/20 shadow-2xl space-y-6">
+        <div className="min-h-screen bg-canvas text-ink flex items-center justify-center p-6">
+          <div className="max-w-lg w-full glass p-8 rounded-2xl border border-critical/20 shadow-2xl space-y-6">
             <div className="flex items-center space-x-4">
-              <div className="w-12 h-12 rounded-xl bg-rose-500/10 border border-rose-500/30 flex items-center justify-center text-rose-400 shrink-0">
+              <div className="w-12 h-12 rounded-xl bg-critical/10 border border-critical/30 flex items-center justify-center text-critical shrink-0">
                 <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
                 </svg>
               </div>
               <div>
-                <h2 className="text-lg font-bold font-mono text-white">Application Error</h2>
-                <p className="text-xs text-slate-400">An unexpected error occurred in the UI runtime.</p>
+                <h2 className="text-lg font-bold font-mono text-ink">Application Error</h2>
+                <p className="text-xs text-ink-muted">An unexpected error occurred in the UI runtime.</p>
               </div>
             </div>
 
-            <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-800 text-xs font-mono text-rose-300 max-h-40 overflow-y-auto break-all">
+            <div className="p-4 rounded-xl bg-canvas/80 border border-border text-xs font-mono text-critical max-h-40 overflow-y-auto break-all">
               {this.state.error?.message || this.state.error?.toString()}
             </div>
 
             <div className="flex items-center gap-3 pt-2">
               <button
                 onClick={this.handleReload}
-                className="flex-1 py-2.5 px-4 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-medium text-sm transition-colors cursor-pointer"
+                className="flex-1 py-2.5 px-4 rounded-xl bg-ice hover:bg-ice-strong text-on-accent font-medium text-sm transition-colors cursor-pointer"
               >
                 Reload Page
               </button>
               <button
                 onClick={this.handleGoHome}
-                className="flex-1 py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium text-sm transition-colors cursor-pointer"
+                className="flex-1 py-2.5 px-4 rounded-xl bg-elevated hover:bg-border text-ink font-medium text-sm transition-colors cursor-pointer"
               >
                 Go to Dashboard
               </button>
               <button
                 onClick={this.handleCopyError}
-                className="py-2.5 px-3 rounded-xl bg-slate-800/60 hover:bg-slate-700 border border-slate-700 text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
+                className="py-2.5 px-3 rounded-xl bg-elevated/60 hover:bg-elevated border border-border text-ink-muted hover:text-ink transition-colors cursor-pointer"
                 title="Copy error details"
               >
                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">

@@ -249,16 +249,16 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
     if (!isOpen) return null;
 
     return createPortal(
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-950/80 backdrop-blur-md">
-            <div className="bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden text-slate-100">
-                <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800 bg-slate-950/40">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-scrim/60 backdrop-blur-md">
+            <div className="bg-canvas border border-border/80 rounded-2xl shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden text-ink">
+                <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-canvas/40">
                     <div className="flex items-center space-x-3">
-                        <div className="p-2 bg-indigo-500/10 border border-indigo-500/20 rounded-xl text-indigo-400">
+                        <div className="p-2 bg-info/10 border border-info/20 rounded-xl text-info">
                             <ArchiveBoxIcon className="w-6 h-6" />
                         </div>
                         <div>
-                            <h2 className="text-lg font-bold tracking-tight text-white">Import a stack</h2>
-                            <p className="text-xs text-slate-400 mt-0.5">
+                            <h2 className="text-lg font-bold tracking-tight text-ink">Import a stack</h2>
+                            <p className="text-xs text-ink-muted mt-0.5">
                                 Preview what a source contains before anything is written or deployed
                             </p>
                         </div>
@@ -267,7 +267,7 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
                         type="button"
                         onClick={onClose}
                         disabled={busy}
-                        className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors disabled:opacity-40"
+                        className="p-1.5 text-ink-muted hover:text-ink rounded-lg hover:bg-elevated transition-colors disabled:opacity-40"
                     >
                         <XMarkIcon className="w-5 h-5" />
                     </button>
@@ -275,20 +275,20 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
 
                 {result ? (
                     <div className="flex-1 overflow-y-auto px-6 py-6 space-y-4">
-                        <div className="flex items-start gap-3 p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20">
-                            <CheckCircleIcon className="w-6 h-6 text-emerald-400 shrink-0 mt-0.5" />
+                        <div className="flex items-start gap-3 p-4 rounded-xl bg-healthy/10 border border-healthy/20">
+                            <CheckCircleIcon className="w-6 h-6 text-healthy shrink-0 mt-0.5" />
                             <div className="min-w-0">
-                                <div className="font-semibold text-emerald-300">{result.stack.name} is imported</div>
-                                <div className="text-xs text-slate-400 mt-1 font-mono break-all">{result.stack.directory}</div>
+                                <div className="font-semibold text-healthy">{result.stack.name} is imported</div>
+                                <div className="text-xs text-ink-muted mt-1 font-mono break-all">{result.stack.directory}</div>
                             </div>
                         </div>
                         {result.warning && (
-                            <div className="flex items-start gap-3 p-4 rounded-xl bg-amber-500/10 border border-amber-500/20">
-                                <ExclamationTriangleIcon className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
-                                <div className="text-xs text-amber-200">{result.warning}</div>
+                            <div className="flex items-start gap-3 p-4 rounded-xl bg-warning/10 border border-warning/20">
+                                <ExclamationTriangleIcon className="w-5 h-5 text-warning shrink-0 mt-0.5" />
+                                <div className="text-xs text-warning">{result.warning}</div>
                             </div>
                         )}
-                        <p className="text-xs text-slate-400">
+                        <p className="text-xs text-ink-muted">
                             {result.stack.env_included
                                 ? 'The environment file was imported. Review it before deploying.'
                                 : 'No environment was imported — set the variables the stack needs before deploying.'}
@@ -297,7 +297,7 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
                             <button
                                 type="button"
                                 onClick={onClose}
-                                className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition-colors"
+                                className="px-4 py-2 rounded-lg bg-copper hover:bg-copper-strong text-copper-on text-sm font-semibold transition-colors"
                             >
                                 Done
                             </button>
@@ -306,7 +306,7 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
                 ) : (
                     <>
                         <div className="px-6 pt-4">
-                            <div className="flex items-center gap-1 bg-slate-950/60 p-1 rounded-xl border border-slate-800">
+                            <div className="flex items-center gap-1 bg-canvas/60 p-1 rounded-xl border border-border">
                                 {TABS.map(t => (
                                     <button
                                         key={t.id}
@@ -316,8 +316,8 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
                                         className={clsx(
                                             'flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold transition-all flex-1 justify-center',
                                             tab === t.id
-                                                ? 'bg-slate-800 text-white shadow-sm'
-                                                : 'text-slate-400 hover:text-slate-200',
+                                                ? 'bg-elevated text-ink shadow-sm'
+                                                : 'text-ink-muted hover:text-ink',
                                         )}
                                     >
                                         <t.icon className="w-4 h-4" />
@@ -325,7 +325,7 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
                                     </button>
                                 ))}
                             </div>
-                            <p className="text-[11px] text-slate-500 mt-2">{TABS.find(t => t.id === tab)?.hint}</p>
+                            <p className="text-[11px] text-ink-muted mt-2">{TABS.find(t => t.id === tab)?.hint}</p>
                         </div>
 
                         <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
@@ -347,7 +347,7 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
                                         if (dropped) setFile(dropped);
                                     }}
                                     onClick={() => fileInput.current?.click()}
-                                    className="border-2 border-dashed border-slate-700 hover:border-indigo-500/60 rounded-xl p-8 text-center cursor-pointer transition-colors"
+                                    className="border-2 border-dashed border-border hover:border-info/60 rounded-xl p-8 text-center cursor-pointer transition-colors"
                                 >
                                     <input
                                         ref={fileInput}
@@ -356,11 +356,11 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
                                         className="hidden"
                                         onChange={e => setFile(e.target.files?.[0] ?? null)}
                                     />
-                                    <ArchiveBoxIcon className="w-8 h-8 mx-auto text-slate-500" />
-                                    <div className="mt-2 text-sm text-slate-300">
+                                    <ArchiveBoxIcon className="w-8 h-8 mx-auto text-ink-muted" />
+                                    <div className="mt-2 text-sm text-ink-muted">
                                         {file ? file.name : 'Drop a .zip here or click to browse'}
                                     </div>
-                                    <div className="text-[11px] text-slate-500 mt-1">
+                                    <div className="text-[11px] text-ink-muted mt-1">
                                         {file ? formatBytes(file.size) : 'Must contain a compose file at any level'}
                                     </div>
                                 </div>
@@ -368,14 +368,14 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
 
                             {tab === 'directory' && (
                                 <label className="block">
-                                    <span className="text-xs font-semibold text-slate-300">Directory on {hostId}</span>
+                                    <span className="text-xs font-semibold text-ink-muted">Directory on {hostId}</span>
                                     <input
                                         value={directory}
                                         onChange={e => setDirectory(e.target.value)}
                                         placeholder="/opt/stacks/my-app"
-                                        className="mt-1 w-full text-xs px-3 py-2 rounded-lg border border-slate-700 bg-slate-950/60 text-slate-100 font-mono placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                        className="mt-1 w-full text-xs px-3 py-2 rounded-lg border border-border bg-canvas/60 text-ink font-mono placeholder:text-ink-muted/60 focus:outline-none focus:ring-2 focus:ring-ice"
                                     />
-                                    <span className="block text-[11px] text-slate-500 mt-1.5">
+                                    <span className="block text-[11px] text-ink-muted mt-1.5">
                                         Only paths inside the host&apos;s configured import roots are readable.
                                     </span>
                                 </label>
@@ -384,36 +384,36 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
                             {tab === 'git' && (
                                 <div className="space-y-3">
                                     <label className="block">
-                                        <span className="text-xs font-semibold text-slate-300">Repository URL</span>
+                                        <span className="text-xs font-semibold text-ink-muted">Repository URL</span>
                                         <input
                                             value={url}
                                             onChange={e => setUrl(e.target.value)}
                                             placeholder="https://github.com/acme/stack.git"
-                                            className="mt-1 w-full text-xs px-3 py-2 rounded-lg border border-slate-700 bg-slate-950/60 text-slate-100 font-mono placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                            className="mt-1 w-full text-xs px-3 py-2 rounded-lg border border-border bg-canvas/60 text-ink font-mono placeholder:text-ink-muted/60 focus:outline-none focus:ring-2 focus:ring-ice"
                                         />
                                     </label>
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                         <label className="block">
-                                            <span className="text-xs font-semibold text-slate-300">Branch or tag</span>
+                                            <span className="text-xs font-semibold text-ink-muted">Branch or tag</span>
                                             <input
                                                 value={ref}
                                                 onChange={e => setRef(e.target.value)}
                                                 placeholder="main (default branch)"
-                                                className="mt-1 w-full text-xs px-3 py-2 rounded-lg border border-slate-700 bg-slate-950/60 text-slate-100 font-mono placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                                className="mt-1 w-full text-xs px-3 py-2 rounded-lg border border-border bg-canvas/60 text-ink font-mono placeholder:text-ink-muted/60 focus:outline-none focus:ring-2 focus:ring-ice"
                                             />
                                         </label>
                                         <label className="block">
-                                            <span className="text-xs font-semibold text-slate-300">Subdirectory</span>
+                                            <span className="text-xs font-semibold text-ink-muted">Subdirectory</span>
                                             <input
                                                 value={subdir}
                                                 onChange={e => setSubdir(e.target.value)}
                                                 placeholder="deploy (optional)"
-                                                className="mt-1 w-full text-xs px-3 py-2 rounded-lg border border-slate-700 bg-slate-950/60 text-slate-100 font-mono placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                                className="mt-1 w-full text-xs px-3 py-2 rounded-lg border border-border bg-canvas/60 text-ink font-mono placeholder:text-ink-muted/60 focus:outline-none focus:ring-2 focus:ring-ice"
                                             />
                                         </label>
                                     </div>
-                                    <details className="rounded-xl border border-slate-800 bg-slate-950/40">
-                                        <summary className="px-3 py-2 text-xs font-semibold text-slate-300 cursor-pointer select-none">
+                                    <details className="rounded-xl border border-border bg-canvas/40">
+                                        <summary className="px-3 py-2 text-xs font-semibold text-ink-muted cursor-pointer select-none">
                                             Credentials (optional, used once and never stored)
                                         </summary>
                                         <div className="px-3 pb-3 space-y-2">
@@ -423,7 +423,7 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
                                                     onChange={e => setUsername(e.target.value)}
                                                     placeholder="username"
                                                     autoComplete="off"
-                                                    className="text-xs px-3 py-2 rounded-lg border border-slate-700 bg-slate-950/60 text-slate-100 placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                                    className="text-xs px-3 py-2 rounded-lg border border-border bg-canvas/60 text-ink placeholder:text-ink-muted/60 focus:outline-none focus:ring-2 focus:ring-ice"
                                                 />
                                                 <input
                                                     type="password"
@@ -431,7 +431,7 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
                                                     onChange={e => setPassword(e.target.value)}
                                                     placeholder="token or password"
                                                     autoComplete="new-password"
-                                                    className="text-xs px-3 py-2 rounded-lg border border-slate-700 bg-slate-950/60 text-slate-100 placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                                    className="text-xs px-3 py-2 rounded-lg border border-border bg-canvas/60 text-ink placeholder:text-ink-muted/60 focus:outline-none focus:ring-2 focus:ring-ice"
                                                 />
                                             </div>
                                             <textarea
@@ -440,7 +440,7 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
                                                 placeholder="-----BEGIN OPENSSH PRIVATE KEY----- (ssh remotes)"
                                                 rows={3}
                                                 spellCheck={false}
-                                                className="w-full text-[11px] px-3 py-2 rounded-lg border border-slate-700 bg-slate-950/60 text-slate-100 font-mono placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                                className="w-full text-[11px] px-3 py-2 rounded-lg border border-border bg-canvas/60 text-ink font-mono placeholder:text-ink-muted/60 focus:outline-none focus:ring-2 focus:ring-ice"
                                             />
                                             <input
                                                 type="password"
@@ -448,7 +448,7 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
                                                 onChange={e => setPassphrase(e.target.value)}
                                                 placeholder="key passphrase (if encrypted)"
                                                 autoComplete="new-password"
-                                                className="w-full text-xs px-3 py-2 rounded-lg border border-slate-700 bg-slate-950/60 text-slate-100 placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                                className="w-full text-xs px-3 py-2 rounded-lg border border-border bg-canvas/60 text-ink placeholder:text-ink-muted/60 focus:outline-none focus:ring-2 focus:ring-ice"
                                             />
                                         </div>
                                     </details>
@@ -457,21 +457,21 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
 
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                 <label className="block">
-                                    <span className="text-xs font-semibold text-slate-300">Stack name</span>
+                                    <span className="text-xs font-semibold text-ink-muted">Stack name</span>
                                     <input
                                         value={name}
                                         onChange={e => setName(e.target.value)}
                                         placeholder="derived from the source"
-                                        className="mt-1 w-full text-xs px-3 py-2 rounded-lg border border-slate-700 bg-slate-950/60 text-slate-100 font-mono placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                        className="mt-1 w-full text-xs px-3 py-2 rounded-lg border border-border bg-canvas/60 text-ink font-mono placeholder:text-ink-muted/60 focus:outline-none focus:ring-2 focus:ring-ice"
                                     />
                                 </label>
                                 {preview && preview.compose_candidates.length > 1 && (
                                     <label className="block">
-                                        <span className="text-xs font-semibold text-slate-300">Compose file</span>
+                                        <span className="text-xs font-semibold text-ink-muted">Compose file</span>
                                         <select
                                             value={composeFile}
                                             onChange={e => setComposeFile(e.target.value)}
-                                            className="mt-1 w-full text-xs px-3 py-2 rounded-lg border border-slate-700 bg-slate-950/60 text-slate-100 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                            className="mt-1 w-full text-xs px-3 py-2 rounded-lg border border-border bg-canvas/60 text-ink focus:outline-none focus:ring-2 focus:ring-ice"
                                         >
                                             {preview.compose_candidates.map(c => (
                                                 <option key={c} value={c}>{c}</option>
@@ -486,7 +486,7 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
                                     type="button"
                                     onClick={runPreview}
                                     disabled={!canPreview}
-                                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors"
+                                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-copper hover:bg-copper-strong disabled:opacity-40 disabled:cursor-not-allowed text-on-accent text-sm font-semibold transition-colors"
                                 >
                                     {previewing ? <ArrowPathIcon className="w-4 h-4 animate-spin" /> : <ArrowRightIcon className="w-4 h-4" />}
                                     {previewing ? 'Inspecting…' : 'Preview import'}
@@ -494,41 +494,41 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
                             )}
 
                             {errorMsg && (
-                                <div className="flex items-start gap-2 p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-xs text-rose-300">
+                                <div className="flex items-start gap-2 p-3 rounded-xl bg-critical/10 border border-critical/20 text-xs text-critical">
                                     <ExclamationTriangleIcon className="w-4 h-4 shrink-0 mt-0.5" />
                                     <span className="break-all whitespace-pre-wrap">{errorMsg}</span>
                                 </div>
                             )}
 
                             {preview && (
-                                <div className="rounded-xl border border-slate-800 bg-slate-950/40 divide-y divide-slate-800">
+                                <div className="rounded-xl border border-border bg-canvas/40 divide-y divide-border">
                                     <div className="px-4 py-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
                                         <div>
-                                            <div className="text-slate-500">Name</div>
-                                            <div className="font-mono text-slate-200">{preview.suggested_name}</div>
+                                            <div className="text-ink-muted">Name</div>
+                                            <div className="font-mono text-ink">{preview.suggested_name}</div>
                                         </div>
                                         <div>
-                                            <div className="text-slate-500">Base file</div>
-                                            <div className="font-mono text-slate-200 break-all">{preview.base_file}</div>
+                                            <div className="text-ink-muted">Base file</div>
+                                            <div className="font-mono text-ink break-all">{preview.base_file}</div>
                                         </div>
                                         <div>
-                                            <div className="text-slate-500">Files</div>
-                                            <div className="text-slate-200">{totalFiles} · {formatBytes(preview.total_bytes)}</div>
+                                            <div className="text-ink-muted">Files</div>
+                                            <div className="text-ink">{totalFiles} · {formatBytes(preview.total_bytes)}</div>
                                         </div>
                                         {preview.commit && (
                                             <div>
-                                                <div className="text-slate-500">Commit</div>
-                                                <div className="font-mono text-slate-200">{preview.commit.slice(0, 10)}</div>
+                                                <div className="text-ink-muted">Commit</div>
+                                                <div className="font-mono text-ink">{preview.commit.slice(0, 10)}</div>
                                             </div>
                                         )}
                                     </div>
 
                                     {preview.services && preview.services.length > 0 && (
                                         <div className="px-4 py-3">
-                                            <div className="text-[11px] text-slate-500 mb-1.5">Services</div>
+                                            <div className="text-[11px] text-ink-muted mb-1.5">Services</div>
                                             <div className="flex flex-wrap gap-1.5">
                                                 {preview.services.map(s => (
-                                                    <span key={s} className="px-2 py-0.5 rounded-md text-[11px] font-mono bg-slate-800 text-slate-300 border border-slate-700">
+                                                    <span key={s} className="px-2 py-0.5 rounded-md text-[11px] font-mono bg-elevated text-ink-muted border border-border">
                                                         {s}
                                                     </span>
                                                 ))}
@@ -537,12 +537,12 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
                                     )}
 
                                     <div className="px-4 py-3">
-                                        <div className="text-[11px] text-slate-500 mb-1.5">Files</div>
+                                        <div className="text-[11px] text-ink-muted mb-1.5">Files</div>
                                         <div className="max-h-40 overflow-y-auto space-y-0.5">
                                             {preview.files.map(f => (
                                                 <div key={f.path} className="flex items-center justify-between gap-3 text-[11px] font-mono">
-                                                    <span className="text-slate-300 truncate">{f.path}</span>
-                                                    <span className="text-slate-600 shrink-0">{formatBytes(f.size)}</span>
+                                                    <span className="text-ink-muted truncate">{f.path}</span>
+                                                    <span className="text-ink-muted shrink-0">{formatBytes(f.size)}</span>
                                                 </div>
                                             ))}
                                         </div>
@@ -551,13 +551,13 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
                                     {(preview.warnings?.length > 0 || preview.refused?.length) && (
                                         <div className="px-4 py-3 space-y-1.5">
                                             {preview.warnings?.map((w, i) => (
-                                                <div key={`w${i}`} className="flex items-start gap-2 text-[11px] text-amber-300">
+                                                <div key={`w${i}`} className="flex items-start gap-2 text-[11px] text-warning">
                                                     <ExclamationTriangleIcon className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                                                     <span>{w}</span>
                                                 </div>
                                             ))}
                                             {preview.refused?.map((w, i) => (
-                                                <div key={`r${i}`} className="flex items-start gap-2 text-[11px] text-slate-500">
+                                                <div key={`r${i}`} className="flex items-start gap-2 text-[11px] text-ink-muted">
                                                     <ExclamationTriangleIcon className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                                                     <span className="break-all">{w}</span>
                                                 </div>
@@ -566,21 +566,21 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
                                     )}
 
                                     <div className="px-4 py-3 flex flex-wrap items-center gap-4">
-                                        <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                                        <label className="flex items-center gap-2 text-xs text-ink-muted cursor-pointer">
                                             <input
                                                 type="checkbox"
                                                 checked={includeEnv}
                                                 onChange={e => setIncludeEnv(e.target.checked)}
-                                                className="rounded border-slate-600 bg-slate-950 text-indigo-500 focus:ring-indigo-500"
+                                                className="rounded border-border bg-canvas text-info focus:ring-ice"
                                             />
                                             Import the .env found in the source
                                         </label>
-                                        <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                                        <label className="flex items-center gap-2 text-xs text-ink-muted cursor-pointer">
                                             <input
                                                 type="checkbox"
                                                 checked={replace}
                                                 onChange={e => setReplace(e.target.checked)}
-                                                className="rounded border-slate-600 bg-slate-950 text-indigo-500 focus:ring-indigo-500"
+                                                className="rounded border-border bg-canvas text-info focus:ring-ice"
                                             />
                                             Replace an existing stack with this name
                                         </label>
@@ -589,8 +589,8 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
                             )}
                         </div>
 
-                        <div className="px-6 py-4 border-t border-slate-800 bg-slate-950/40 flex items-center justify-between gap-3">
-                            <p className="text-[11px] text-slate-500">
+                        <div className="px-6 py-4 border-t border-border bg-canvas/40 flex items-center justify-between gap-3">
+                            <p className="text-[11px] text-ink-muted">
                                 Nothing is deployed by importing — start the stack from the list when you are ready.
                             </p>
                             <div className="flex items-center gap-2 shrink-0">
@@ -599,7 +599,7 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
                                         type="button"
                                         onClick={resetPreview}
                                         disabled={busy}
-                                        className="px-3 py-2 rounded-lg text-xs font-semibold text-slate-300 hover:text-white hover:bg-slate-800 transition-colors disabled:opacity-40"
+                                        className="px-3 py-2 rounded-lg text-xs font-semibold text-ink-muted hover:text-ink hover:bg-elevated transition-colors disabled:opacity-40"
                                     >
                                         Choose another source
                                     </button>
@@ -609,7 +609,7 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
                                         type="button"
                                         onClick={runCommit}
                                         disabled={busy}
-                                        className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white text-sm font-semibold transition-colors"
+                                        className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-copper hover:bg-copper-strong disabled:opacity-40 text-on-accent text-sm font-semibold transition-colors"
                                     >
                                         {committing && <ArrowPathIcon className="w-4 h-4 animate-spin" />}
                                         {committing ? 'Importing…' : 'Import stack'}
@@ -619,7 +619,7 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
                                         type="button"
                                         onClick={runPreview}
                                         disabled={!canPreview}
-                                        className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors"
+                                        className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-copper hover:bg-copper-strong disabled:opacity-40 disabled:cursor-not-allowed text-on-accent text-sm font-semibold transition-colors"
                                     >
                                         {previewing && <ArrowPathIcon className="w-4 h-4 animate-spin" />}
                                         {previewing ? 'Inspecting…' : 'Preview import'}

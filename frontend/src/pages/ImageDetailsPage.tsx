@@ -65,7 +65,7 @@ interface VulnerabilityReport {
 // Reusable Glass Card Component
 const GlassCard = ({ children, className }: { children: React.ReactNode; className?: string }) => (
     <div className={clsx(
-        "bg-white/70 dark:bg-white/5 backdrop-blur-lg border border-slate-200/50 dark:border-white/10 rounded-xl overflow-hidden shadow-xl",
+        "bg-surface/70 dark:bg-surface/5 backdrop-blur-lg border border-border rounded-xl overflow-hidden shadow-xl",
         className
     )}>
         {children}
@@ -74,14 +74,14 @@ const GlassCard = ({ children, className }: { children: React.ReactNode; classNa
 
 // Info Item Component
 const InfoItem = ({ icon: Icon, label, value, subValue }: { icon: any, label: string, value: string, subValue?: string }) => (
-    <div className="flex items-start space-x-3 p-4 rounded-lg bg-slate-100 dark:bg-black/20 border border-slate-200 dark:border-white/5">
-        <div className="p-2 rounded-full bg-amber-100 dark:bg-amber-500/10 text-amber-600 dark:text-amber-500">
+    <div className="flex items-start space-x-3 p-4 rounded-lg bg-elevated dark:bg-black/20 border border-border dark:border-white/5">
+        <div className="p-2 rounded-full bg-warning/10 text-warning">
             <Icon className="w-5 h-5" />
         </div>
         <div className="min-w-0 flex-1">
-            <p className="text-xs font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider">{label}</p>
-            <p className="text-sm font-semibold text-slate-800 dark:text-slate-200 mt-0.5 truncate" title={value}>{value}</p>
-            {subValue && <p className="text-xs text-slate-500 mt-1">{subValue}</p>}
+            <p className="text-xs font-medium text-ink-muted uppercase tracking-wider">{label}</p>
+            <p className="text-sm font-semibold text-ink mt-0.5 truncate" title={value}>{value}</p>
+            {subValue && <p className="text-xs text-ink-muted mt-1">{subValue}</p>}
         </div>
     </div>
 );
@@ -90,7 +90,7 @@ const InfoItem = ({ icon: Icon, label, value, subValue }: { icon: any, label: st
 const Badge = ({ children, className }: { children: React.ReactNode, className?: string }) => (
     <span className={clsx(
         "px-2.5 py-0.5 rounded-full text-xs font-medium border",
-        className || "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700"
+        className || "bg-elevated text-ink border-border"
     )}>
         {children}
     </span>
@@ -281,8 +281,8 @@ export const ImageDetailsPage = () => {
 
     if (loading) {
         return (
-            <div className="flex flex-col items-center justify-center min-h-[350px] text-slate-400 gap-3">
-                <div className="w-8 h-8 border-2 border-cyan-500/20 border-t-cyan-500 rounded-full animate-spin" />
+            <div className="flex flex-col items-center justify-center min-h-[350px] text-ink-muted gap-3">
+                <div className="w-8 h-8 border-2 border-ice/20 border-t-ice rounded-full animate-spin" />
                 <span className="text-sm animate-pulse">Loading image specifications and security profile...</span>
             </div>
         );
@@ -291,21 +291,21 @@ export const ImageDetailsPage = () => {
     if (fetchError && !image) {
         return (
             <div className="p-8 max-w-xl mx-auto text-center space-y-4 my-12">
-                <div className="p-4 rounded-2xl bg-rose-500/10 text-rose-500 w-16 h-16 mx-auto flex items-center justify-center ring-1 ring-rose-500/20">
+                <div className="p-4 rounded-2xl bg-critical/10 text-critical w-16 h-16 mx-auto flex items-center justify-center ring-1 ring-critical/20">
                     <ExclamationTriangleIcon className="w-8 h-8" />
                 </div>
-                <h2 className="text-xl font-bold text-slate-900 dark:text-white">Failed to Load Image Details</h2>
-                <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed">{fetchError}</p>
+                <h2 className="text-xl font-bold text-ink">Failed to Load Image Details</h2>
+                <p className="text-sm text-ink-muted leading-relaxed">{fetchError}</p>
                 <div className="flex items-center justify-center gap-3 pt-2">
                     <button
                         onClick={() => navigate('/images')}
-                        className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl text-sm font-medium text-slate-700 dark:text-slate-200 transition-colors"
+                        className="px-4 py-2 bg-elevated hover:bg-border rounded-xl text-sm font-medium text-ink transition-colors"
                     >
                         Back to Images
                     </button>
                     <button
                         onClick={() => window.location.reload()}
-                        className="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white rounded-xl text-sm font-medium shadow-md shadow-cyan-500/20 transition-all"
+                        className="px-4 py-2 bg-ice hover:bg-ice-strong text-on-accent rounded-xl text-sm font-medium shadow-md shadow-ice/20 transition-all"
                     >
                         Retry Request
                     </button>
@@ -327,15 +327,15 @@ export const ImageDetailsPage = () => {
     const getSeverityBadgeClass = (severity: string) => {
         switch (severity.toUpperCase()) {
             case 'CRITICAL':
-                return 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30';
+                return 'bg-critical/10 text-critical border-critical/30';
             case 'HIGH':
-                return 'bg-orange-500/10 text-orange-600 dark:text-orange-400 border-orange-500/30';
+                return 'bg-warning/10 text-warning border-warning/30';
             case 'MEDIUM':
-                return 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30';
+                return 'bg-warning/10 text-warning border-warning/30';
             case 'LOW':
-                return 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/30';
+                return 'bg-ice/10 text-ice border-ice/30';
             default:
-                return 'bg-slate-500/10 text-slate-600 dark:text-slate-400 border-slate-500/30';
+                return 'bg-elevated/10 text-ink-muted border-border/30';
         }
     };
 
@@ -345,21 +345,21 @@ export const ImageDetailsPage = () => {
             <div className="flex items-center justify-between">
                 <button 
                     onClick={() => navigate('/images')}
-                    className="flex items-center text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
+                    className="flex items-center text-ink-muted hover:text-ink transition-colors"
                 >
                     <ArrowLeftIcon className="w-5 h-5 mr-2" />
                     Back to Images
                 </button>
                 <div className="flex items-center space-x-3">
-                     <span className="text-xs text-slate-500 font-mono">{image.Id.substring(0, 19)}...</span>
+                     <span className="text-xs text-ink-muted font-mono">{image.Id.substring(0, 19)}...</span>
                      <button
                         onClick={() => handleTriggerScan(true)}
                         disabled={isScanning}
                         className={clsx(
                             "flex items-center space-x-2 px-3 py-1.5 rounded-lg text-sm font-medium transition-all shadow-sm border",
                             isScanning
-                                ? "bg-cyan-500/20 text-cyan-400 border-cyan-500/30 cursor-wait"
-                                : "bg-cyan-600 hover:bg-cyan-500 text-white border-cyan-500/30 hover:shadow-cyan-500/20"
+                                ? "bg-ice/20 text-ice border-ice/30 cursor-wait"
+                                : "bg-ice hover:bg-ice-strong text-on-accent border-ice/30 hover:shadow-ice/20"
                         )}
                      >
                         <ArrowPathIcon className={clsx("w-4 h-4", isScanning && "animate-spin")} />
@@ -371,8 +371,8 @@ export const ImageDetailsPage = () => {
                         className={clsx(
                             "flex items-center space-x-2 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors border",
                             isConmanSystemImage(image.RepoTags, image.Id)
-                                ? "bg-slate-100 dark:bg-white/5 text-slate-400 border-slate-200 dark:border-white/5 cursor-not-allowed"
-                                : "bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-500/20 hover:bg-rose-100 dark:hover:bg-rose-500/20"
+                                ? "bg-elevated dark:bg-surface/5 text-ink-muted border-border dark:border-white/5 cursor-not-allowed"
+                                : "bg-critical/10 text-critical border-critical/30 dark:border-critical/20 hover:bg-critical/20"
                         )}
                         title={isConmanSystemImage(image.RepoTags, image.Id) ? "Protected system image" : "Remove Image"}
                      >
@@ -383,27 +383,27 @@ export const ImageDetailsPage = () => {
             </div>
 
             {/* Hero Header */}
-            <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-amber-500/10 via-orange-500/5 to-rose-500/10 p-8 border border-amber-500/20 dark:border-amber-500/10 backdrop-blur-xl">
+            <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-warning/10 via-warning/5 to-critical/10 p-8 border border-warning/20 dark:border-warning/10 backdrop-blur-xl">
                  <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6 relative z-10">
                     <div className="flex items-center space-x-5">
-                        <div className="p-4 rounded-xl bg-gradient-to-tr from-amber-500 to-orange-500 text-white shadow-lg shadow-amber-500/30">
+                        <div className="p-4 rounded-xl bg-gradient-to-tr from-warning to-warning text-on-accent shadow-lg shadow-warning/30">
                             <CubeIcon className="w-10 h-10" />
                         </div>
                         <div>
                             <div className="flex items-center space-x-3">
-                                <h1 className="text-2xl font-bold text-slate-900 dark:text-white font-mono tracking-tight">
+                                <h1 className="text-2xl font-bold text-ink font-mono tracking-tight">
                                     {repo}
                                 </h1>
-                                <Badge className="bg-amber-100 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-200 dark:border-amber-500/20">
+                                <Badge className="bg-warning/10 text-warning border-warning/30 dark:border-warning/20">
                                     {tag}
                                 </Badge>
                                 {scanReport && (
                                     <Badge className={clsx(
                                         scanReport.critical_count > 0 
-                                            ? "bg-rose-500/10 text-rose-500 border-rose-500/30"
+                                            ? "bg-critical/10 text-critical border-critical/30"
                                             : scanReport.high_count > 0
-                                                ? "bg-orange-500/10 text-orange-500 border-orange-500/30"
-                                                : "bg-emerald-500/10 text-emerald-500 border-emerald-500/30"
+                                                ? "bg-warning/10 text-warning border-warning/30"
+                                                : "bg-healthy/10 text-healthy border-healthy/30"
                                     )}>
                                         {scanReport.critical_count > 0 
                                             ? `${scanReport.critical_count} Critical CVEs`
@@ -413,8 +413,8 @@ export const ImageDetailsPage = () => {
                                     </Badge>
                                 )}
                             </div>
-                            <div className="flex items-center space-x-4 mt-2 text-sm text-slate-500 dark:text-slate-400">
-                                <span>ID: <code className="text-slate-700 dark:text-slate-300">{shortId}</code></span>
+                            <div className="flex items-center space-x-4 mt-2 text-sm text-ink-muted">
+                                <span>ID: <code className="text-ink">{shortId}</code></span>
                                 <span>•</span>
                                 <span>Size: {formatSize(image.Size)}</span>
                                 <span>•</span>
@@ -426,20 +426,20 @@ export const ImageDetailsPage = () => {
             </div>
 
             {/* VULNERABILITY SECURITY SCANNER CARD */}
-            <GlassCard className="p-6 border-cyan-500/20 dark:border-cyan-500/20">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-200 dark:border-white/10">
+            <GlassCard className="p-6 border-ice/20">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-border">
                     <div className="flex items-center space-x-3">
-                        <div className="p-2 rounded-xl bg-cyan-500/10 text-cyan-500 dark:text-cyan-400">
+                        <div className="p-2 rounded-xl bg-ice/10 text-ice">
                             <ShieldCheckIcon className="w-6 h-6" />
                         </div>
                         <div>
                             <div className="flex items-center space-x-2">
-                                <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Security Vulnerability Scan</h3>
-                                <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/20">
+                                <h3 className="text-lg font-semibold text-ink">Security Vulnerability Scan</h3>
+                                <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-ice/10 text-ice border border-ice/20">
                                     Trivy Core
                                 </span>
                             </div>
-                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                            <p className="text-xs text-ink-muted mt-0.5">
                                 Automated CVE vulnerability discovery across OS packages and application dependencies
                             </p>
                         </div>
@@ -448,8 +448,8 @@ export const ImageDetailsPage = () => {
                     <div className="flex items-center space-x-3">
                         {scanReport && (
                             <div className="text-right mr-2 hidden sm:block">
-                                <p className="text-[11px] text-slate-400 uppercase tracking-wider">Last Scanned</p>
-                                <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                                <p className="text-[11px] text-ink-muted uppercase tracking-wider">Last Scanned</p>
+                                <p className="text-xs font-medium text-ink">
                                     {new Date(scanReport.updated_at).toLocaleString()}
                                 </p>
                             </div>
@@ -460,8 +460,8 @@ export const ImageDetailsPage = () => {
                             className={clsx(
                                 "flex items-center space-x-2 px-3.5 py-2 rounded-lg text-sm font-medium transition-all shadow-sm border",
                                 isScanning
-                                    ? "bg-slate-100 dark:bg-white/5 text-slate-400 border-slate-200 dark:border-white/10 cursor-wait"
-                                    : "bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white border-transparent hover:shadow-cyan-500/25"
+                                    ? "bg-elevated dark:bg-surface/5 text-ink-muted border-border cursor-wait"
+                                    : "bg-gradient-to-r from-ice to-info hover:from-ice-strong hover:to-info-strong text-on-accent border-transparent hover:shadow-ice/25"
                             )}
                         >
                             <ArrowPathIcon className={clsx("w-4 h-4", isScanning && "animate-spin")} />
@@ -474,11 +474,11 @@ export const ImageDetailsPage = () => {
                 {isScanning && (
                     <div className="py-12 flex flex-col items-center justify-center text-center">
                         <div className="relative">
-                            <div className="w-16 h-16 rounded-full border-4 border-cyan-500/20 border-t-cyan-500 animate-spin" />
-                            <ShieldCheckIcon className="w-8 h-8 text-cyan-500 absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2" />
+                            <div className="w-16 h-16 rounded-full border-4 border-ice/20 border-t-ice animate-spin" />
+                            <ShieldCheckIcon className="w-8 h-8 text-ice absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2" />
                         </div>
-                        <h4 className="text-base font-medium text-slate-800 dark:text-slate-200 mt-4">Analyzing Image Layers & CVE Signatures</h4>
-                        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-md">
+                        <h4 className="text-base font-medium text-ink mt-4">Analyzing Image Layers & CVE Signatures</h4>
+                        <p className="text-sm text-ink-muted mt-1 max-w-md">
                             Running Trivy scanner against container filesystem and matching installed binaries with the Aqua Security vulnerability database.
                         </p>
                     </div>
@@ -487,24 +487,24 @@ export const ImageDetailsPage = () => {
                 {/* Body State: Trivy Disabled in Settings */}
                 {!isScanning && !trivySecurityEnabled && (
                     <div className="py-10 flex flex-col items-center justify-center text-center px-4">
-                        <div className="p-4 rounded-2xl bg-slate-100 dark:bg-white/5 text-slate-400 mb-4 ring-1 ring-slate-200 dark:ring-white/10">
-                            <ShieldCheckIcon className="w-10 h-10 text-slate-400" />
+                        <div className="p-4 rounded-2xl bg-elevated dark:bg-surface/5 text-ink-muted mb-4 ring-1 ring-border dark:ring-white/10">
+                            <ShieldCheckIcon className="w-10 h-10 text-ink-muted" />
                         </div>
-                        <h4 className="text-base font-semibold text-slate-800 dark:text-slate-200">Trivy Security Scanning is Disabled</h4>
-                        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1.5 max-w-lg mb-6 leading-relaxed">
+                        <h4 className="text-base font-semibold text-ink">Trivy Security Scanning is Disabled</h4>
+                        <p className="text-sm text-ink-muted mt-1.5 max-w-lg mb-6 leading-relaxed">
                             Image vulnerability analysis is turned off by default to minimize host memory and network overhead. You can enable it in Settings or activate it now to inspect CVEs for this image.
                         </p>
                         <div className="flex items-center gap-3">
                             <button
                                 onClick={() => handleTriggerScan(false)}
-                                className="flex items-center space-x-2 px-4 py-2.5 rounded-xl text-sm font-medium bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white transition-all shadow-lg shadow-cyan-500/20"
+                                className="flex items-center space-x-2 px-4 py-2.5 rounded-xl text-sm font-medium bg-gradient-to-r from-ice to-info hover:from-ice-strong hover:to-info-strong text-on-accent transition-all shadow-lg shadow-ice/20"
                             >
                                 <ShieldCheckIcon className="w-4 h-4" />
                                 <span>Enable & Run Scan</span>
                             </button>
                             <button
                                 onClick={() => navigate('/settings')}
-                                className="px-4 py-2.5 rounded-xl text-sm font-medium bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-slate-700 dark:text-slate-300 transition-colors border border-slate-200 dark:border-white/10"
+                                className="px-4 py-2.5 rounded-xl text-sm font-medium bg-elevated dark:bg-surface/5 hover:bg-border dark:hover:bg-surface/10 text-ink transition-colors border border-border"
                             >
                                 Configure in Settings
                             </button>
@@ -515,16 +515,16 @@ export const ImageDetailsPage = () => {
                 {/* Body State: No Scan Report Yet (When enabled) */}
                 {!isScanning && trivySecurityEnabled && !scanReport && !loadingReport && (
                     <div className="py-10 flex flex-col items-center justify-center text-center">
-                        <div className="p-4 rounded-full bg-slate-100 dark:bg-white/5 text-slate-400 mb-4">
+                        <div className="p-4 rounded-full bg-elevated dark:bg-surface/5 text-ink-muted mb-4">
                             <ShieldExclamationIcon className="w-10 h-10" />
                         </div>
-                        <h4 className="text-base font-semibold text-slate-800 dark:text-slate-200">No Security Scan Found</h4>
-                        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-md mb-6">
+                        <h4 className="text-base font-semibold text-ink">No Security Scan Found</h4>
+                        <p className="text-sm text-ink-muted mt-1 max-w-md mb-6">
                             This image hasn't been scanned for security vulnerabilities yet. Trigger a Trivy scan to audit CVEs, package versions, and security advisories.
                         </p>
                         <button
                             onClick={() => handleTriggerScan(false)}
-                            className="flex items-center space-x-2 px-4 py-2 rounded-lg text-sm font-medium bg-cyan-600 hover:bg-cyan-500 text-white transition-all shadow-md hover:shadow-cyan-500/25"
+                            className="flex items-center space-x-2 px-4 py-2 rounded-lg text-sm font-medium bg-ice hover:bg-ice-strong text-on-accent transition-all shadow-md hover:shadow-ice/25"
                         >
                             <ShieldCheckIcon className="w-5 h-5" />
                             <span>Run Initial Security Scan</span>
@@ -542,12 +542,12 @@ export const ImageDetailsPage = () => {
                                 className={clsx(
                                     "p-4 rounded-xl border cursor-pointer transition-all flex flex-col justify-between",
                                     severityFilter === 'CRITICAL' 
-                                        ? "bg-rose-500/15 border-rose-500 shadow-md shadow-rose-500/10" 
-                                        : "bg-slate-100/50 dark:bg-black/20 border-slate-200 dark:border-white/5 hover:border-rose-500/50"
+                                        ? "bg-critical/15 border-critical shadow-md shadow-critical/10" 
+                                        : "bg-elevated/50 dark:bg-black/20 border-border dark:border-white/5 hover:border-critical/50"
                                 )}
                             >
-                                <span className="text-xs font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">Critical</span>
-                                <span className="text-2xl font-bold font-mono text-slate-900 dark:text-white mt-2">{scanReport.critical_count}</span>
+                                <span className="text-xs font-bold uppercase tracking-wider text-critical">Critical</span>
+                                <span className="text-2xl font-bold font-mono text-ink mt-2">{scanReport.critical_count}</span>
                             </div>
 
                             <div 
@@ -555,12 +555,12 @@ export const ImageDetailsPage = () => {
                                 className={clsx(
                                     "p-4 rounded-xl border cursor-pointer transition-all flex flex-col justify-between",
                                     severityFilter === 'HIGH' 
-                                        ? "bg-orange-500/15 border-orange-500 shadow-md shadow-orange-500/10" 
-                                        : "bg-slate-100/50 dark:bg-black/20 border-slate-200 dark:border-white/5 hover:border-orange-500/50"
+                                        ? "bg-warning/15 border-warning shadow-md shadow-warning/30" 
+                                        : "bg-elevated/50 dark:bg-black/20 border-border dark:border-white/5 hover:border-warning/50"
                                 )}
                             >
-                                <span className="text-xs font-bold uppercase tracking-wider text-orange-600 dark:text-orange-400">High</span>
-                                <span className="text-2xl font-bold font-mono text-slate-900 dark:text-white mt-2">{scanReport.high_count}</span>
+                                <span className="text-xs font-bold uppercase tracking-wider text-warning">High</span>
+                                <span className="text-2xl font-bold font-mono text-ink mt-2">{scanReport.high_count}</span>
                             </div>
 
                             <div 
@@ -568,12 +568,12 @@ export const ImageDetailsPage = () => {
                                 className={clsx(
                                     "p-4 rounded-xl border cursor-pointer transition-all flex flex-col justify-between",
                                     severityFilter === 'MEDIUM' 
-                                        ? "bg-amber-500/15 border-amber-500 shadow-md shadow-amber-500/10" 
-                                        : "bg-slate-100/50 dark:bg-black/20 border-slate-200 dark:border-white/5 hover:border-amber-500/50"
+                                        ? "bg-warning/15 border-warning shadow-md shadow-warning/10" 
+                                        : "bg-elevated/50 dark:bg-black/20 border-border dark:border-white/5 hover:border-warning/50"
                                 )}
                             >
-                                <span className="text-xs font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">Medium</span>
-                                <span className="text-2xl font-bold font-mono text-slate-900 dark:text-white mt-2">{scanReport.medium_count}</span>
+                                <span className="text-xs font-bold uppercase tracking-wider text-warning">Medium</span>
+                                <span className="text-2xl font-bold font-mono text-ink mt-2">{scanReport.medium_count}</span>
                             </div>
 
                             <div 
@@ -581,12 +581,12 @@ export const ImageDetailsPage = () => {
                                 className={clsx(
                                     "p-4 rounded-xl border cursor-pointer transition-all flex flex-col justify-between",
                                     severityFilter === 'LOW' 
-                                        ? "bg-sky-500/15 border-sky-500 shadow-md shadow-sky-500/10" 
-                                        : "bg-slate-100/50 dark:bg-black/20 border-slate-200 dark:border-white/5 hover:border-sky-500/50"
+                                        ? "bg-ice/15 border-ice shadow-md shadow-ice/10" 
+                                        : "bg-elevated/50 dark:bg-black/20 border-border dark:border-white/5 hover:border-ice/50"
                                 )}
                             >
-                                <span className="text-xs font-bold uppercase tracking-wider text-sky-600 dark:text-sky-400">Low</span>
-                                <span className="text-2xl font-bold font-mono text-slate-900 dark:text-white mt-2">{scanReport.low_count}</span>
+                                <span className="text-xs font-bold uppercase tracking-wider text-ice">Low</span>
+                                <span className="text-2xl font-bold font-mono text-ink mt-2">{scanReport.low_count}</span>
                             </div>
 
                             <div 
@@ -594,31 +594,31 @@ export const ImageDetailsPage = () => {
                                 className={clsx(
                                     "p-4 rounded-xl border cursor-pointer transition-all flex flex-col justify-between col-span-2 sm:col-span-1",
                                     severityFilter === 'ALL' 
-                                        ? "bg-indigo-500/15 border-indigo-500 shadow-md shadow-indigo-500/10" 
-                                        : "bg-slate-100/50 dark:bg-black/20 border-slate-200 dark:border-white/5 hover:border-indigo-500/50"
+                                        ? "bg-info/15 border-info shadow-md shadow-info/10" 
+                                        : "bg-elevated/50 dark:bg-black/20 border-border dark:border-white/5 hover:border-info/50"
                                 )}
                             >
-                                <span className="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">Total CVEs</span>
-                                <span className="text-2xl font-bold font-mono text-slate-900 dark:text-white mt-2">{scanReport.total_count}</span>
+                                <span className="text-xs font-bold uppercase tracking-wider text-info">Total CVEs</span>
+                                <span className="text-2xl font-bold font-mono text-ink mt-2">{scanReport.total_count}</span>
                             </div>
                         </div>
 
                         {/* Search and Filters */}
                         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
                             <div className="relative flex-1">
-                                <MagnifyingGlassIcon className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                                <MagnifyingGlassIcon className="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
                                 <input
                                     type="text"
                                     placeholder="Search CVE ID, package name, or vulnerability title..."
                                     value={searchQuery}
                                     onChange={(e) => setSearchQuery(e.target.value)}
-                                    className="w-full pl-10 pr-4 py-2 text-sm rounded-lg bg-slate-100 dark:bg-black/20 border border-slate-200 dark:border-white/10 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-cyan-500"
+                                    className="w-full pl-10 pr-4 py-2 text-sm rounded-lg bg-elevated dark:bg-black/20 border border-border text-ink focus:outline-none focus:ring-2 focus:ring-ice"
                                 />
                             </div>
 
                             <div className="flex items-center space-x-2">
-                                <FunnelIcon className="w-4 h-4 text-slate-400" />
-                                <span className="text-xs text-slate-500 dark:text-slate-400">Filter:</span>
+                                <FunnelIcon className="w-4 h-4 text-ink-muted" />
+                                <span className="text-xs text-ink-muted">Filter:</span>
                                 <div className="flex flex-wrap gap-1">
                                     {(['ALL', 'CRITICAL', 'HIGH', 'MEDIUM', 'LOW'] as const).map(sev => (
                                         <button
@@ -627,8 +627,8 @@ export const ImageDetailsPage = () => {
                                             className={clsx(
                                                 "px-2.5 py-1 text-xs font-medium rounded-md transition-all",
                                                 severityFilter === sev
-                                                    ? "bg-cyan-600 text-white shadow-sm"
-                                                    : "bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-white/10"
+                                                    ? "bg-ice text-on-accent shadow-sm"
+                                                    : "bg-elevated dark:bg-surface/5 text-ink-muted hover:bg-border dark:hover:bg-surface/10"
                                             )}
                                         >
                                             {sev}
@@ -640,10 +640,10 @@ export const ImageDetailsPage = () => {
 
                         {/* Zero Vulnerabilities Clean State */}
                         {scanReport.total_count === 0 && (
-                            <div className="py-8 flex flex-col items-center justify-center text-center rounded-xl bg-emerald-500/5 border border-emerald-500/20">
-                                <CheckCircleIcon className="w-12 h-12 text-emerald-500 mb-2" />
-                                <h4 className="text-base font-semibold text-slate-900 dark:text-white">Zero Vulnerabilities Detected</h4>
-                                <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-md">
+                            <div className="py-8 flex flex-col items-center justify-center text-center rounded-xl bg-healthy/5 border border-healthy/20">
+                                <CheckCircleIcon className="w-12 h-12 text-healthy mb-2" />
+                                <h4 className="text-base font-semibold text-ink">Zero Vulnerabilities Detected</h4>
+                                <p className="text-sm text-ink-muted mt-1 max-w-md">
                                     Trivy inspected this container image and found no known CVEs. Image is clean and hardened.
                                 </p>
                             </div>
@@ -651,7 +651,7 @@ export const ImageDetailsPage = () => {
 
                         {/* Vulnerability Items List */}
                         {scanReport.total_count > 0 && filteredVulnerabilities.length === 0 && (
-                            <div className="py-8 text-center text-sm text-slate-500 italic">
+                            <div className="py-8 text-center text-sm text-ink-muted italic">
                                 No vulnerabilities match your current filter and search query.
                             </div>
                         )}
@@ -667,7 +667,7 @@ export const ImageDetailsPage = () => {
                                     return (
                                         <div
                                             key={cveId + pkgName}
-                                            className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/50 dark:bg-black/20 overflow-hidden transition-all hover:border-slate-300 dark:hover:border-white/20"
+                                            className="rounded-xl border border-border bg-elevated/50 dark:bg-black/20 overflow-hidden transition-all hover:border-border-strong dark:hover:border-white/20"
                                         >
                                             <div
                                                 onClick={() => toggleCveExpansion(cveId)}
@@ -681,19 +681,19 @@ export const ImageDetailsPage = () => {
                                                         {vuln.severity}
                                                     </span>
 
-                                                    <span className="font-mono text-sm font-semibold text-slate-900 dark:text-white">
+                                                    <span className="font-mono text-sm font-semibold text-ink">
                                                         {cveId}
                                                     </span>
 
-                                                    <span className="text-sm text-slate-600 dark:text-slate-300 font-mono truncate">
-                                                        <span className="font-semibold text-slate-900 dark:text-white">{pkgName}</span>
-                                                        <span className="text-slate-400 ml-1.5 text-xs">v{vuln.installed_version}</span>
+                                                    <span className="text-sm text-ink-muted font-mono truncate">
+                                                        <span className="font-semibold text-ink">{pkgName}</span>
+                                                        <span className="text-ink-muted ml-1.5 text-xs">v{vuln.installed_version}</span>
                                                     </span>
                                                 </div>
 
                                                 <div className="flex items-center space-x-4 ml-auto md:ml-0">
                                                     {vuln.fixed_version && (
-                                                        <span className="text-xs text-emerald-600 dark:text-emerald-400 font-mono bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
+                                                        <span className="text-xs text-healthy font-mono bg-healthy/10 px-2 py-0.5 rounded border border-healthy/20">
                                                             Fix: {vuln.fixed_version}
                                                         </span>
                                                     )}
@@ -704,14 +704,14 @@ export const ImageDetailsPage = () => {
                                                             target="_blank"
                                                             rel="noopener noreferrer"
                                                             onClick={(e) => e.stopPropagation()}
-                                                            className="text-cyan-600 dark:text-cyan-400 hover:text-cyan-500 transition-colors p-1"
+                                                            className="text-ice hover:bg-ice-strong transition-colors p-1"
                                                             title="Open CVE Advisory"
                                                         >
                                                             <ArrowTopRightOnSquareIcon className="w-4 h-4" />
                                                         </a>
                                                     )}
 
-                                                    <button className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
+                                                    <button className="text-ink-muted hover:text-ink">
                                                         {isExpanded ? (
                                                             <ChevronUpIcon className="w-4 h-4" />
                                                         ) : (
@@ -723,14 +723,14 @@ export const ImageDetailsPage = () => {
 
                                             {/* Expandable Advisory & Description */}
                                             {isExpanded && (
-                                                <div className="px-4 pb-4 pt-2 border-t border-slate-200/50 dark:border-white/5 space-y-2 bg-white/40 dark:bg-white/[0.02]">
+                                                <div className="px-4 pb-4 pt-2 border-t border-border/50 dark:border-white/5 space-y-2 bg-surface/40 dark:bg-surface/[0.02]">
                                                     {vuln.title && (
-                                                        <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                                                        <p className="text-xs font-semibold text-ink">
                                                             {vuln.title}
                                                         </p>
                                                     )}
                                                     {vuln.description && (
-                                                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                                                        <p className="text-xs text-ink-muted leading-relaxed">
                                                             {vuln.description}
                                                         </p>
                                                     )}
@@ -740,7 +740,7 @@ export const ImageDetailsPage = () => {
                                                                 href={primaryUrl}
                                                                 target="_blank"
                                                                 rel="noopener noreferrer"
-                                                                className="inline-flex items-center text-xs text-cyan-600 dark:text-cyan-400 hover:underline font-mono"
+                                                                className="inline-flex items-center text-xs text-ice hover:underline font-mono"
                                                             >
                                                                 <span>{primaryUrl}</span>
                                                                 <ArrowTopRightOnSquareIcon className="w-3 h-3 ml-1" />
@@ -761,8 +761,8 @@ export const ImageDetailsPage = () => {
             {/* Info Grid */}
             <GlassCard className="p-6">
                  <div className="flex items-center space-x-2 mb-6">
-                    <InformationCircleIcon className="w-5 h-5 text-amber-600 dark:text-amber-500" />
-                    <h3 className="text-lg font-medium text-slate-900 dark:text-white">Image Details</h3>
+                    <InformationCircleIcon className="w-5 h-5 text-warning" />
+                    <h3 className="text-lg font-medium text-ink">Image Details</h3>
                  </div>
                  
                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -779,13 +779,13 @@ export const ImageDetailsPage = () => {
              {repoTags.length > 0 && (
                 <GlassCard className="p-6">
                     <div className="flex items-center space-x-2 mb-6">
-                        <TagIcon className="w-5 h-5 text-purple-600 dark:text-purple-500" />
-                        <h3 className="text-lg font-medium text-slate-900 dark:text-white">Tags</h3>
-                        <span className="text-xs bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-300 px-2 py-0.5 rounded-full">{repoTags.length}</span>
+                        <TagIcon className="w-5 h-5 text-copper" />
+                        <h3 className="text-lg font-medium text-ink">Tags</h3>
+                        <span className="text-xs bg-elevated dark:bg-surface/10 text-ink-muted px-2 py-0.5 rounded-full">{repoTags.length}</span>
                     </div>
                     <div className="flex flex-wrap gap-2">
                         {repoTags.map((t: string) => (
-                            <span key={t} className="px-3 py-1.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-white/10 font-mono text-sm">
+                            <span key={t} className="px-3 py-1.5 rounded-md bg-elevated text-ink border border-border font-mono text-sm">
                                 {t}
                             </span>
                         ))}
@@ -797,27 +797,27 @@ export const ImageDetailsPage = () => {
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <GlassCard className="p-6">
                      <div className="flex items-center space-x-2 mb-6">
-                        <CommandLineIcon className="w-5 h-5 text-blue-600 dark:text-blue-500" />
-                        <h3 className="text-lg font-medium text-slate-900 dark:text-white">Container Config</h3>
+                        <CommandLineIcon className="w-5 h-5 text-info" />
+                        <h3 className="text-lg font-medium text-ink">Container Config</h3>
                     </div>
                     <div className="space-y-4">
-                        <div className="flex justify-between p-3 rounded bg-slate-100 dark:bg-black/20 border border-slate-200 dark:border-white/5">
-                            <span className="text-slate-500 dark:text-slate-400 text-sm">Working Dir</span>
-                            <span className="text-slate-800 dark:text-slate-200 font-mono text-sm">{image.Config?.WorkingDir || '/'}</span>
+                        <div className="flex justify-between p-3 rounded bg-elevated dark:bg-black/20 border border-border dark:border-white/5">
+                            <span className="text-ink-muted text-sm">Working Dir</span>
+                            <span className="text-ink font-mono text-sm">{image.Config?.WorkingDir || '/'}</span>
                         </div>
-                        <div className="flex justify-between p-3 rounded bg-slate-100 dark:bg-black/20 border border-slate-200 dark:border-white/5">
-                            <span className="text-slate-500 dark:text-slate-400 text-sm">User</span>
-                            <span className="text-slate-800 dark:text-slate-200 font-mono text-sm">{image.Config?.User || 'root (default)'}</span>
+                        <div className="flex justify-between p-3 rounded bg-elevated dark:bg-black/20 border border-border dark:border-white/5">
+                            <span className="text-ink-muted text-sm">User</span>
+                            <span className="text-ink font-mono text-sm">{image.Config?.User || 'root (default)'}</span>
                         </div>
-                         <div className="flex justify-between p-3 rounded bg-slate-100 dark:bg-black/20 border border-slate-200 dark:border-white/5">
-                            <span className="text-slate-500 dark:text-slate-400 text-sm">Entrypoint</span>
-                            <span className="text-slate-800 dark:text-slate-200 font-mono text-sm truncate max-w-[200px]" title={String(image.Config?.Entrypoint)}>
+                         <div className="flex justify-between p-3 rounded bg-elevated dark:bg-black/20 border border-border dark:border-white/5">
+                            <span className="text-ink-muted text-sm">Entrypoint</span>
+                            <span className="text-ink font-mono text-sm truncate max-w-[200px]" title={String(image.Config?.Entrypoint)}>
                                 {image.Config?.Entrypoint ? JSON.stringify(image.Config.Entrypoint) : 'null'}
                             </span>
                         </div>
-                         <div className="flex justify-between p-3 rounded bg-slate-100 dark:bg-black/20 border border-slate-200 dark:border-white/5">
-                            <span className="text-slate-500 dark:text-slate-400 text-sm">Cmd</span>
-                            <span className="text-slate-800 dark:text-slate-200 font-mono text-sm truncate max-w-[200px]" title={String(image.Config?.Cmd)}>
+                         <div className="flex justify-between p-3 rounded bg-elevated dark:bg-black/20 border border-border dark:border-white/5">
+                            <span className="text-ink-muted text-sm">Cmd</span>
+                            <span className="text-ink font-mono text-sm truncate max-w-[200px]" title={String(image.Config?.Cmd)}>
                                 {image.Config?.Cmd ? JSON.stringify(image.Config.Cmd) : 'null'}
                             </span>
                         </div>
@@ -827,19 +827,19 @@ export const ImageDetailsPage = () => {
                  {/* Exposed Ports */}
                  <GlassCard className="p-6">
                      <div className="flex items-center space-x-2 mb-6">
-                        <ServerIcon className="w-5 h-5 text-emerald-600 dark:text-emerald-500" />
-                        <h3 className="text-lg font-medium text-slate-900 dark:text-white">Exposed Ports</h3>
+                        <ServerIcon className="w-5 h-5 text-healthy" />
+                        <h3 className="text-lg font-medium text-ink">Exposed Ports</h3>
                     </div>
                     {image.Config?.ExposedPorts ? (
                         <div className="flex flex-wrap gap-2">
                              {Object.keys(image.Config.ExposedPorts).map(port => (
-                                <Badge key={port} className="bg-emerald-100 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/20 px-3 py-1">
+                                <Badge key={port} className="bg-healthy/10 text-healthy border-healthy/30 dark:border-healthy/20 px-3 py-1">
                                     {port}
                                 </Badge>
                              ))}
                         </div>
                     ) : (
-                        <p className="text-slate-500 text-sm italic">No exposed ports defined.</p>
+                        <p className="text-ink-muted text-sm italic">No exposed ports defined.</p>
                     )}
                 </GlassCard>
             </div>
@@ -847,8 +847,8 @@ export const ImageDetailsPage = () => {
             {/* Environment Variables */}
             <GlassCard className="p-6">
                 <div className="flex items-center space-x-2 mb-6">
-                    <CubeIcon className="w-5 h-5 text-pink-600 dark:text-pink-500" />
-                    <h3 className="text-lg font-medium text-slate-900 dark:text-white">Environment Variables</h3>
+                    <CubeIcon className="w-5 h-5 text-copper" />
+                    <h3 className="text-lg font-medium text-ink">Environment Variables</h3>
                 </div>
                 {envVars.length > 0 ? (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
@@ -856,15 +856,15 @@ export const ImageDetailsPage = () => {
                             const [key, ...rest] = env.split('=');
                             const val = rest.join('=');
                             return (
-                                <div key={i} className="flex flex-col p-3 rounded bg-slate-100 dark:bg-black/20 border border-slate-200 dark:border-white/5 overflow-hidden">
-                                    <span className="text-xs text-slate-500 font-mono mb-1">{key}</span>
-                                    <span className="text-sm text-slate-700 dark:text-slate-300 font-mono truncate" title={val}>{val}</span>
+                                <div key={i} className="flex flex-col p-3 rounded bg-elevated dark:bg-black/20 border border-border dark:border-white/5 overflow-hidden">
+                                    <span className="text-xs text-ink-muted font-mono mb-1">{key}</span>
+                                    <span className="text-sm text-ink font-mono truncate" title={val}>{val}</span>
                                 </div>
                             );
                         })}
                     </div>
                 ) : (
-                    <p className="text-slate-500 text-sm italic">No environment variables defined.</p>
+                    <p className="text-ink-muted text-sm italic">No environment variables defined.</p>
                 )}
             </GlassCard>
 

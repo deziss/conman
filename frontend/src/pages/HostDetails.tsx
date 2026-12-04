@@ -14,16 +14,16 @@ import { Loading } from '../components/ui/Loading';
 // Reusing StatCard components from Dashboard (should be refactored to common later)
 const LinearProgress = ({ percent, color }: { percent: number, color: string }) => {
     const colorMap: Record<string, string> = {
-        'indigo': '#6366f1',
-        'purple': '#a855f7', 
-        'emerald': '#10b981',
-        'cyan': '#06b6d4',
-        'rose': '#f43f5e',
-        'amber': '#f59e0b'
+        'indigo': 'var(--status-info)',
+        'purple': 'var(--brand-accent)', 
+        'emerald': 'var(--status-healthy)',
+        'cyan': 'var(--accent-secondary)',
+        'rose': 'var(--status-critical)',
+        'amber': 'var(--status-warning)'
     };
-    const barColor = colorMap[color] || '#6366f1';
+    const barColor = colorMap[color] || 'var(--status-info)';
     return (
-        <div className="w-full bg-slate-200 dark:bg-slate-800 rounded-full h-2 overflow-hidden">
+        <div className="w-full bg-elevated rounded-full h-2 overflow-hidden">
             <div className="h-2 rounded-full transition-all duration-1000 ease-out" style={{ width: `${percent}%`, backgroundColor: barColor }} />
         </div>
     );
@@ -31,22 +31,22 @@ const LinearProgress = ({ percent, color }: { percent: number, color: string }) 
 
 const StatCard = ({ title, percent, used, total, icon: Icon, color }: any) => {
     const textColorMap: Record<string, string> = {
-        'indigo': '#818cf8', 'purple': '#c084fc', 'emerald': '#34d399', 'cyan': '#22d3ee', 'rose': '#fb7185', 'amber': '#fbbf24'
+        'indigo': 'var(--status-info)', 'purple': 'var(--brand-accent-strong)', 'emerald': 'var(--status-healthy)', 'cyan': 'var(--accent-secondary)', 'rose': 'var(--status-critical)', 'amber': 'var(--status-warning)'
     };
-    const textColor = textColorMap[color] || '#818cf8';
+    const textColor = textColorMap[color] || 'var(--status-info)';
     return (
-        <div className="p-4 bg-slate-100 dark:bg-black/20 rounded-lg border border-slate-200 dark:border-white/5">
+        <div className="p-4 bg-elevated dark:bg-black/20 rounded-lg border border-border dark:border-white/5">
             <div className="flex items-center justify-between mb-2">
                 <div className="flex items-center space-x-2">
                     <Icon className="w-5 h-5" style={{ color: textColor }} />
-                    <span className="text-sm font-medium text-slate-600 dark:text-slate-400">{title}</span>
+                    <span className="text-sm font-medium text-ink-muted">{title}</span>
                 </div>
-                <span className="text-lg font-bold text-slate-900 dark:text-white">{percent}%</span>
+                <span className="text-lg font-bold text-ink">{percent}%</span>
             </div>
             <LinearProgress percent={percent} color={color} />
             <div className="flex justify-between text-xs mt-2 font-mono">
                 <span style={{ color: textColor }}>{used}</span>
-                <span className="text-slate-500 dark:text-slate-600">{total}</span>
+                <span className="text-ink-muted">{total}</span>
             </div>
         </div>
     );
@@ -98,7 +98,7 @@ export const HostDetails = () => {
     return (
         <div className="space-y-6">
             <div className="flex items-center justify-between">
-                <button onClick={() => navigate('/')} className="flex items-center text-slate-500 hover:text-cyan-500 transition-colors">
+                <button onClick={() => navigate('/')} className="flex items-center text-ink-muted hover:bg-ice-strong transition-colors">
                     <ArrowLeftIcon className="w-4 h-4 mr-2" />
                     Back to Dashboard
                 </button>
@@ -106,17 +106,17 @@ export const HostDetails = () => {
 
             {/* Header */}
             <div>
-                 <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white mb-1">
+                 <h1 className="text-3xl font-bold tracking-tight text-ink mb-1">
                     {agent.name}
                 </h1>
-                <p className="text-slate-500 dark:text-slate-400 font-mono text-sm">
+                <p className="text-ink-muted font-mono text-sm">
                     {systemInfo.hostname} • {systemInfo.os} • {systemInfo.docker_version} • {agent.status}
                 </p>
             </div>
 
             {/* System Stats */}
             <GlassCard className="p-6">
-                <h3 className="text-lg font-medium text-slate-900 dark:text-white mb-4">System Resources</h3>
+                <h3 className="text-lg font-medium text-ink mb-4">System Resources</h3>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                      <StatCard 
                         title="CPU" 
@@ -147,10 +147,10 @@ export const HostDetails = () => {
 
             {/* Containers List with Metrics */}
             <div>
-                <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-4">Containers</h3>
+                <h3 className="text-xl font-bold text-ink mb-4">Containers</h3>
                 <GlassCard className="p-0 overflow-hidden">
-                    <table className="w-full text-left text-sm text-slate-600 dark:text-slate-400">
-                        <thead className="bg-slate-100 dark:bg-black/20 text-xs text-slate-500 uppercase font-medium">
+                    <table className="w-full text-left text-sm text-ink-muted">
+                        <thead className="bg-elevated dark:bg-black/20 text-xs text-ink-muted uppercase font-medium">
                             <tr>
                                 <th className="px-6 py-3">Name</th>
                                 <th className="px-6 py-3">Image</th>
@@ -160,42 +160,42 @@ export const HostDetails = () => {
                                 <th className="px-6 py-3 text-right">Net I/O</th>
                             </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-white/5">
+                        <tbody className="divide-y divide-border dark:divide-white/5">
                             {containers.map((c: any) => {
                                 const m = metrics[c.id] || {};
                                 return (
-                                    <tr key={c.id} className="hover:bg-slate-50 dark:hover:bg-white/5 transition-colors">
-                                        <td className="px-6 py-4 font-medium text-slate-900 dark:text-white flex items-center space-x-3">
-                                            <CubeIcon className="w-4 h-4 text-slate-500" />
+                                    <tr key={c.id} className="hover:bg-elevated dark:hover:bg-surface/5 transition-colors">
+                                        <td className="px-6 py-4 font-medium text-ink flex items-center space-x-3">
+                                            <CubeIcon className="w-4 h-4 text-ink-muted" />
                                             <span className="truncate max-w-[150px]" title={c.name}>{c.name || 'Unnamed'}</span>
                                         </td>
-                                        <td className="px-6 py-4 font-mono text-xs text-slate-500 truncate max-w-[150px]" title={c.image}>
+                                        <td className="px-6 py-4 font-mono text-xs text-ink-muted truncate max-w-[150px]" title={c.image}>
                                             {c.image?.split(':')[0] || '<none>'}
                                         </td>
                                         <td className="px-6 py-4 text-right">
                                              <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-bold border ${
                                                 c.state === 'running' 
-                                                ? 'bg-emerald-100 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/20' 
-                                                : 'bg-slate-100 dark:bg-slate-700/50 text-slate-600 dark:text-slate-400 border-slate-300 dark:border-slate-600'
+                                                ? 'bg-healthy/10 text-healthy border-healthy/30 dark:border-healthy/20' 
+                                                : 'bg-elevated text-ink-muted border-border'
                                             }`}>
                                                 {c.state}
                                             </span>
                                         </td>
                                         {/* METRICS COLUMNS */}
-                                        <td className="px-6 py-4 text-right font-mono text-xs text-indigo-500">
+                                        <td className="px-6 py-4 text-right font-mono text-xs text-info">
                                             {m.cpu_percent !== undefined ? `${m.cpu_percent.toFixed(2)}%` : '-'}
                                         </td>
-                                        <td className="px-6 py-4 text-right font-mono text-xs text-purple-500">
+                                        <td className="px-6 py-4 text-right font-mono text-xs text-copper">
                                             {m.memory_usage ? formatSize(m.memory_usage) : '-'}
                                         </td>
-                                        <td className="px-6 py-4 text-right font-mono text-xs text-slate-500">
+                                        <td className="px-6 py-4 text-right font-mono text-xs text-ink-muted">
                                             {m.network_rx ? `↓${formatSize(m.network_rx)}` : '-'}
                                         </td>
                                     </tr>
                                 );
                             })}
                             {(!containers || containers.length === 0) && (
-                                <tr><td colSpan={6} className="text-center py-6 text-slate-600">No containers found</td></tr>
+                                <tr><td colSpan={6} className="text-center py-6 text-ink-muted">No containers found</td></tr>
                             )}
                         </tbody>
                     </table>

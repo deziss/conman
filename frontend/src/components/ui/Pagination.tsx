@@ -39,13 +39,13 @@ export const Pagination = ({
 
   return (
     <div className="flex items-center justify-between px-1 py-3">
-      <div className="flex items-center gap-3 text-xs text-slate-500">
+      <div className="flex items-center gap-3 text-xs text-ink-muted">
         <span>{start}–{end} of {totalItems}</span>
         {onPageSizeChange && (
           <select
             value={pageSize}
             onChange={(e) => onPageSizeChange(Number(e.target.value))}
-            className="bg-transparent border border-slate-200 dark:border-white/10 rounded px-1.5 py-0.5 text-xs text-slate-600 dark:text-slate-400 focus:outline-none"
+            className="bg-transparent border border-border rounded px-1.5 py-0.5 text-xs text-ink-muted focus:outline-none"
           >
             {pageSizeOptions.map((s) => (
               <option key={s} value={s}>{s} / page</option>
@@ -57,13 +57,13 @@ export const Pagination = ({
         <button
           onClick={() => onPageChange(currentPage - 1)}
           disabled={currentPage <= 1}
-          className="p-1 rounded hover:bg-slate-100 dark:hover:bg-white/5 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+          className="p-1 rounded hover:bg-elevated dark:hover:bg-surface/5 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
         >
-          <ChevronLeftIcon className="w-4 h-4 text-slate-500" />
+          <ChevronLeftIcon className="w-4 h-4 text-ink-muted" />
         </button>
         {pages.map((p, i) =>
           p === '...' ? (
-            <span key={`dots-${i}`} className="px-1 text-xs text-slate-400">...</span>
+            <span key={`dots-${i}`} className="px-1 text-xs text-ink-muted">...</span>
           ) : (
             <button
               key={p}
@@ -71,8 +71,8 @@ export const Pagination = ({
               className={clsx(
                 "min-w-[28px] h-7 rounded text-xs font-medium transition-colors",
                 p === currentPage
-                  ? "bg-indigo-600 text-white"
-                  : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5"
+                  ? "bg-copper text-on-accent"
+                  : "text-ink-muted hover:bg-elevated dark:hover:bg-surface/5"
               )}
             >
               {p}
@@ -82,9 +82,9 @@ export const Pagination = ({
         <button
           onClick={() => onPageChange(currentPage + 1)}
           disabled={currentPage >= totalPages}
-          className="p-1 rounded hover:bg-slate-100 dark:hover:bg-white/5 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+          className="p-1 rounded hover:bg-elevated dark:hover:bg-surface/5 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
         >
-          <ChevronRightIcon className="w-4 h-4 text-slate-500" />
+          <ChevronRightIcon className="w-4 h-4 text-ink-muted" />
         </button>
       </div>
     </div>

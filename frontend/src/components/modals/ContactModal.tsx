@@ -50,7 +50,7 @@ export const ContactModal: React.FC<ContactModalProps> = ({ isOpen, onClose }) =
                     leaveFrom="opacity-100"
                     leaveTo="opacity-0"
                 >
-                    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm" />
+                    <div className="fixed inset-0 bg-scrim/60 backdrop-blur-sm" />
                 </Transition.Child>
 
                 <div className="fixed inset-0 overflow-y-auto">
@@ -64,24 +64,24 @@ export const ContactModal: React.FC<ContactModalProps> = ({ isOpen, onClose }) =
                             leaveFrom="opacity-100 scale-100"
                             leaveTo="opacity-0 scale-95"
                         >
-                            <Dialog.Panel className="w-full max-w-lg transform overflow-hidden rounded-2xl bg-white dark:bg-slate-900 p-6 border border-slate-200 dark:border-slate-800 shadow-2xl transition-all">
-                                <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-white/10">
+                            <Dialog.Panel className="w-full max-w-lg transform overflow-hidden rounded-2xl bg-surface p-6 border border-border shadow-2xl transition-all">
+                                <div className="flex items-center justify-between pb-4 border-b border-border">
                                     <div className="flex items-center gap-2.5">
-                                        <div className="p-2 rounded-xl bg-amber-500/10 text-amber-500">
+                                        <div className="p-2 rounded-xl bg-warning/10 text-warning">
                                             <ChatBubbleLeftRightIcon className="w-5 h-5" />
                                         </div>
                                         <div>
-                                            <Dialog.Title as="h3" className="text-base font-semibold text-slate-900 dark:text-white">
+                                            <Dialog.Title as="h3" className="text-base font-semibold text-ink">
                                                 Contact & Feedback
                                             </Dialog.Title>
-                                            <p className="text-xs text-slate-500 dark:text-slate-400">
+                                            <p className="text-xs text-ink-muted">
                                                 Send feedback or reach out to the Conman developer team
                                             </p>
                                         </div>
                                     </div>
                                     <button
                                         onClick={onClose}
-                                        className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg"
+                                        className="p-1.5 text-ink-muted hover:text-ink rounded-lg"
                                     >
                                         <XMarkIcon className="w-5 h-5" />
                                     </button>
@@ -90,13 +90,13 @@ export const ContactModal: React.FC<ContactModalProps> = ({ isOpen, onClose }) =
                                 <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                         <div>
-                                            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                            <label className="block text-xs font-semibold text-ink mb-1">
                                                 Category
                                             </label>
                                             <select
                                                 value={category}
                                                 onChange={(e) => setCategory(e.target.value)}
-                                                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-500/50"
+                                                className="w-full bg-elevated border border-border rounded-xl px-3 py-2 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-ice/50"
                                             >
                                                 <option value="feedback">General Feedback</option>
                                                 <option value="bug">Bug Report</option>
@@ -106,7 +106,7 @@ export const ContactModal: React.FC<ContactModalProps> = ({ isOpen, onClose }) =
                                         </div>
 
                                         <div>
-                                            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                            <label className="block text-xs font-semibold text-ink mb-1">
                                                 Your Email (Optional)
                                             </label>
                                             <input
@@ -114,13 +114,13 @@ export const ContactModal: React.FC<ContactModalProps> = ({ isOpen, onClose }) =
                                                 value={email}
                                                 onChange={(e) => setEmail(e.target.value)}
                                                 placeholder="you@example.com"
-                                                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-500/50"
+                                                className="w-full bg-elevated border border-border rounded-xl px-3 py-2 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-ice/50"
                                             />
                                         </div>
                                     </div>
 
                                     <div>
-                                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                        <label className="block text-xs font-semibold text-ink mb-1">
                                             Subject
                                         </label>
                                         <input
@@ -129,12 +129,12 @@ export const ContactModal: React.FC<ContactModalProps> = ({ isOpen, onClose }) =
                                             onChange={(e) => setSubject(e.target.value)}
                                             placeholder="Brief summary of your inquiry"
                                             required
-                                            className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-500/50"
+                                            className="w-full bg-elevated border border-border rounded-xl px-3 py-2 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-ice/50"
                                         />
                                     </div>
 
                                     <div>
-                                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                        <label className="block text-xs font-semibold text-ink mb-1">
                                             Message
                                         </label>
                                         <textarea
@@ -143,14 +143,14 @@ export const ContactModal: React.FC<ContactModalProps> = ({ isOpen, onClose }) =
                                             onChange={(e) => setMessage(e.target.value)}
                                             placeholder="Tell us more about what you encountered or what you would like to see..."
                                             required
-                                            className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-500/50 resize-none"
+                                            className="w-full bg-elevated border border-border rounded-xl px-3 py-2 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-ice/50 resize-none"
                                         />
                                     </div>
 
-                                    <div className="flex items-center justify-between pt-3 border-t border-slate-200 dark:border-white/10">
+                                    <div className="flex items-center justify-between pt-3 border-t border-border">
                                         <a
                                             href={`mailto:${APP_CONFIG.CONTACT_EMAIL}?subject=${encodeURIComponent(subject || 'Conman Inquiry')}`}
-                                            className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-amber-500 transition-colors"
+                                            className="inline-flex items-center gap-1.5 text-xs text-ink-muted hover:text-warning/85 transition-colors"
                                         >
                                             <EnvelopeIcon className="w-3.5 h-3.5" />
                                             <span>Email via Mail Client</span>
@@ -160,14 +160,14 @@ export const ContactModal: React.FC<ContactModalProps> = ({ isOpen, onClose }) =
                                             <button
                                                 type="button"
                                                 onClick={onClose}
-                                                className="px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
+                                                className="px-4 py-2 text-xs font-medium text-ink hover:bg-elevated dark:hover:bg-elevated rounded-xl transition-colors"
                                             >
                                                 Cancel
                                             </button>
                                             <button
                                                 type="submit"
                                                 disabled={sending}
-                                                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-amber-600 hover:bg-amber-500 rounded-xl shadow-md hover:shadow-amber-500/20 transition-all"
+                                                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-on-accent bg-warning hover:bg-warning/85 rounded-xl shadow-md hover:shadow-warning/20 transition-all"
                                             >
                                                 <PaperAirplaneIcon className="w-3.5 h-3.5" />
                                                 <span>{sending ? 'Sending...' : 'Send Message'}</span>

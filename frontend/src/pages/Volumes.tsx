@@ -312,8 +312,8 @@ export const Volumes = () => {
   const SortIcon = ({ field }: { field: SortField }) => {
       if (sortField !== field) return <div className="w-4 h-4 ml-1 opacity-0 group-hover:opacity-50" />;
       return sortDirection === 'asc' ? 
-        <ChevronUpIcon className="w-4 h-4 ml-1 text-amber-400" /> : 
-        <ChevronDownIcon className="w-4 h-4 ml-1 text-amber-400" />;
+        <ChevronUpIcon className="w-4 h-4 ml-1 text-warning" /> : 
+        <ChevronDownIcon className="w-4 h-4 ml-1 text-warning" />;
   };
 
   const formatSize = (bytes?: number) => {
@@ -328,12 +328,12 @@ export const Volumes = () => {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h2 className="text-3xl font-bold tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-amber-600 to-orange-600 dark:from-amber-400 dark:to-orange-400">
+        <h2 className="text-3xl font-bold tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-warning to-warning dark:from-warning">
           Volumes
         </h2>
         <div className="flex items-center gap-3">
              {currentHost && (
-                <span className="inline-flex items-center gap-2 text-xs px-3 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-500 border border-slate-200 dark:border-white/10">
+                <span className="inline-flex items-center gap-2 text-xs px-3 py-2 rounded-lg bg-elevated text-ink-muted border border-border">
                     <ServerStackIcon className="w-4 h-4" />
                     {currentHost.name}
                 </span>
@@ -341,7 +341,7 @@ export const Volumes = () => {
 
              <button
                 onClick={() => setCreateModalOpen(true)}
-                className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors shadow-lg shadow-indigo-500/20"
+                className="inline-flex items-center gap-2 bg-copper hover:bg-copper-strong text-copper-on text-sm font-medium px-4 py-2 rounded-lg transition-colors shadow-lg shadow-info/20"
             >
                 <PlusIcon className="w-4 h-4" />
                 Create Volume
@@ -349,14 +349,14 @@ export const Volumes = () => {
 
             <button
                 onClick={() => setConfirmPrune(true)}
-                className="inline-flex items-center gap-2 text-sm px-4 py-2 rounded-lg border border-rose-200 dark:border-rose-500/20 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors"
+                className="inline-flex items-center gap-2 text-sm px-4 py-2 rounded-lg border border-critical/30 dark:border-critical/20 text-critical hover:bg-critical/10 dark:hover:bg-critical/10 transition-colors"
             >
                 <TrashIcon className="w-4 h-4" />
                 Prune
             </button>
             <button
                 onClick={() => fetchVolumes(true)}
-                className="inline-flex items-center gap-2 text-sm px-4 py-2 rounded-lg border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 transition-colors"
+                className="inline-flex items-center gap-2 text-sm px-4 py-2 rounded-lg border border-border text-ink-muted hover:bg-elevated dark:hover:bg-surface/5 transition-colors"
             >
                 <ArrowPathIcon className="w-4 h-4" />
                 Refresh
@@ -367,73 +367,73 @@ export const Volumes = () => {
       {/* Volume Table */}
       <GlassCard className="overflow-hidden p-0">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm text-slate-500 dark:text-slate-400">
-                <thead className="bg-black/5 dark:bg-white/5 text-slate-700 dark:text-slate-200 uppercase font-medium">
+            <table className="w-full text-left text-sm text-ink-muted">
+                <thead className="bg-black/5 dark:bg-surface/5 text-ink uppercase font-medium">
                     <tr>
-                        <th className="px-6 py-4 cursor-pointer group hover:bg-black/5 dark:hover:bg-white/5 transition-colors" onClick={() => handleSort('name')}>
+                        <th className="px-6 py-4 cursor-pointer group hover:bg-black/5 dark:hover:bg-surface/5 transition-colors" onClick={() => handleSort('name')}>
                             <div className="flex items-center">Name <SortIcon field="name" /></div>
                         </th>
-                        <th className="px-6 py-4 cursor-pointer group hover:bg-black/5 dark:hover:bg-white/5 transition-colors" onClick={() => handleSort('driver')}>
+                        <th className="px-6 py-4 cursor-pointer group hover:bg-black/5 dark:hover:bg-surface/5 transition-colors" onClick={() => handleSort('driver')}>
                              <div className="flex items-center">Driver <SortIcon field="driver" /></div>
                         </th>
-                         <th className="px-6 py-4 cursor-pointer group hover:bg-black/5 dark:hover:bg-white/5 transition-colors" onClick={() => handleSort('mountpoint')}>
+                         <th className="px-6 py-4 cursor-pointer group hover:bg-black/5 dark:hover:bg-surface/5 transition-colors" onClick={() => handleSort('mountpoint')}>
                              <div className="flex items-center">Mountpoint <SortIcon field="mountpoint" /></div>
                         </th>
-                         <th className="px-6 py-4 cursor-pointer group hover:bg-black/5 dark:hover:bg-white/5 transition-colors" onClick={() => handleSort('size')}>
+                         <th className="px-6 py-4 cursor-pointer group hover:bg-black/5 dark:hover:bg-surface/5 transition-colors" onClick={() => handleSort('size')}>
                              <div className="flex items-center">Size <SortIcon field="size" /></div>
                         </th>
                          <th className="px-6 py-4 hidden md:table-cell">
                              <div className="flex items-center">Used By</div>
                         </th>
-                         <th className="px-6 py-4 hidden md:table-cell cursor-pointer group hover:bg-black/5 dark:hover:bg-white/5 transition-colors" onClick={() => handleSort('created_at')}>
+                         <th className="px-6 py-4 hidden md:table-cell cursor-pointer group hover:bg-black/5 dark:hover:bg-surface/5 transition-colors" onClick={() => handleSort('created_at')}>
                              <div className="flex items-center">Created <SortIcon field="created_at" /></div>
                         </th>
                         <th className="px-6 py-4 text-right">Actions</th>
                     </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-white/5">
+                <tbody className="divide-y divide-border dark:divide-white/5">
                     {loading ? (
-                        <tr><td colSpan={7} className="px-6 py-8 text-center text-slate-500 animate-pulse">Loading volumes...</td></tr>
+                        <tr><td colSpan={7} className="px-6 py-8 text-center text-ink-muted animate-pulse">Loading volumes...</td></tr>
                     ) : sortedVolumes.length === 0 ? (
-                        <tr><td colSpan={7} className="px-6 py-8 text-center text-slate-500">No volumes found.</td></tr>
+                        <tr><td colSpan={7} className="px-6 py-8 text-center text-ink-muted">No volumes found.</td></tr>
                     ) : (
                         paginatedVolumes.map((vol) => {
                             const isDeleting = !!deletingVolumeIds[vol.name];
                             return (
-                            <tr key={vol.name} className={clsx("hover:bg-black/5 dark:hover:bg-white/5 transition-colors group relative", isDeleting && "opacity-50 bg-rose-500/5")}>
-                                <td className="px-6 py-4 font-medium text-slate-900 dark:text-slate-200">
+                            <tr key={vol.name} className={clsx("hover:bg-black/5 dark:hover:bg-surface/5 transition-colors group relative", isDeleting && "opacity-50 bg-critical/5")}>
+                                <td className="px-6 py-4 font-medium text-ink">
                                     <div className="flex items-center space-x-3">
-                                        <ArchiveBoxIcon className="w-5 h-5 text-amber-600 dark:text-amber-500/50" />
+                                        <ArchiveBoxIcon className="w-5 h-5 text-warning/50" />
                                         <span title={vol.name} className="truncate max-w-[200px]">{vol.name}</span>
                                     </div>
                                 </td>
                                 <td className="px-6 py-4">
-                                     <span className="px-2 py-1 rounded-md bg-slate-200 text-slate-700 border border-slate-300 dark:bg-slate-800 dark:text-slate-200 dark:border-white/5 text-xs">
+                                     <span className="px-2 py-1 rounded-md bg-elevated text-ink border border-border dark:border-white/5 text-xs">
                                         {vol.driver}
                                     </span>
                                 </td>
-                                <td className="px-6 py-4 font-mono text-xs text-slate-600 dark:text-slate-500">
+                                <td className="px-6 py-4 font-mono text-xs text-ink-muted">
                                     <div className="flex items-center space-x-2">
-                                        <ServerIcon className="w-3 h-3 text-slate-500 dark:text-slate-600" />
+                                        <ServerIcon className="w-3 h-3 text-ink-muted" />
                                         <span className="truncate max-w-[250px]" title={vol.mountpoint}>{vol.mountpoint}</span>
                                     </div>
                                 </td>
-                                <td className="px-6 py-4 font-mono text-xs text-slate-600 dark:text-slate-500">
+                                <td className="px-6 py-4 font-mono text-xs text-ink-muted">
                                     {formatSize(vol.size)}
                                 </td>
-                                <td className="px-6 py-4 hidden md:table-cell text-xs text-slate-500">
+                                <td className="px-6 py-4 hidden md:table-cell text-xs text-ink-muted">
                                     <div className="flex flex-wrap gap-1 max-w-[200px]">
                                         {vol.usage && vol.usage.length > 0 ? vol.usage.slice(0, 3).map(u => (
-                                            <span key={u} className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">
+                                            <span key={u} className="px-1.5 py-0.5 rounded bg-info/10 text-info dark:bg-info/20">
                                                 {u}
                                             </span>
-                                        )) : <span className="text-slate-400 italic">Unused</span>}
+                                        )) : <span className="text-ink-muted italic">Unused</span>}
                                         {vol.usage && vol.usage.length > 3 && (
-                                            <span className="px-1.5 py-0.5 text-slate-400">+{vol.usage.length - 3}</span>
+                                            <span className="px-1.5 py-0.5 text-ink-muted">+{vol.usage.length - 3}</span>
                                         )}
                                     </div>
                                 </td>
-                                <td className="px-6 py-4 hidden md:table-cell text-xs text-slate-500">
+                                <td className="px-6 py-4 hidden md:table-cell text-xs text-ink-muted">
                                     {vol.created_at ? new Date(vol.created_at).toLocaleDateString() : 'N/A'}
                                 </td>
                                 <td className="px-6 py-4 text-right">
@@ -443,7 +443,7 @@ export const Volumes = () => {
                                                 e.stopPropagation(); 
                                                 handleInspect(vol.name); 
                                             }}
-                                            className="p-1.5 text-slate-500 hover:text-cyan-600 dark:hover:text-cyan-400 hover:bg-cyan-100 dark:hover:bg-cyan-500/10 rounded-lg transition-colors"
+                                            className="p-1.5 text-ink-muted hover:bg-ice-strong dark:hover:bg-ice-strong hover:bg-ice/10 dark:hover:bg-ice/10 rounded-lg transition-colors"
                                             title="Inspect"
                                         >
                                             <EyeIcon className="w-4 h-4" />
@@ -451,20 +451,20 @@ export const Volumes = () => {
                                         <button 
                                             onClick={(e) => { e.stopPropagation(); handleBrowse(vol.name); }}
                                             title="Browse Files" 
-                                            className="p-1.5 text-slate-500 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-100 dark:hover:bg-indigo-500/10 rounded-lg transition-colors"
+                                            className="p-1.5 text-ink-muted hover:text-info/85 dark:hover:text-info/85 hover:bg-info/10 dark:hover:bg-info/10 rounded-lg transition-colors"
                                         >
                                            <ServerStackIcon className="w-4 h-4" />
                                         </button>
                                         <button 
                                             onClick={(e) => { e.stopPropagation(); handleDownloadVolume(vol.name); }}
                                             title="Download Volume" 
-                                            className="p-1.5 text-slate-500 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-emerald-100 dark:hover:bg-emerald-500/10 rounded-lg transition-colors"
+                                            className="p-1.5 text-ink-muted hover:text-healthy/85 dark:hover:text-healthy/85 hover:bg-healthy/10 dark:hover:bg-healthy/10 rounded-lg transition-colors"
                                         >
                                            <ArrowPathIcon className="w-4 h-4" />
                                         </button>
                                         <button 
                                             onClick={(e) => { e.stopPropagation(); handleRemoveVolume(vol.name); }}
-                                            className="p-1.5 text-slate-500 hover:text-rose-600 dark:hover:text-rose-500 hover:bg-rose-100 dark:hover:bg-rose-500/10 rounded-lg transition-colors"
+                                            className="p-1.5 text-ink-muted hover:text-critical/85 dark:hover:text-critical/85 hover:bg-critical/10 dark:hover:bg-critical/10 rounded-lg transition-colors"
                                             title="Remove"
                                         >
                                             <TrashIcon className="w-4 h-4" />
@@ -498,45 +498,45 @@ export const Volumes = () => {
       {/* Create Modal */}
       <Transition.Root show={createModalOpen} as={Fragment}>
         <Dialog as="div" className="relative z-50" onClose={setCreateModalOpen}>
-            <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" />
+            <div className="fixed inset-0 bg-scrim/60 backdrop-blur-sm" />
             <div className="fixed inset-0 overflow-y-auto">
                 <div className="flex min-h-full items-center justify-center p-4">
-                    <Dialog.Panel className="w-full max-w-md transform overflow-hidden rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 p-6 text-left align-middle shadow-2xl transition-all">
-                        <Dialog.Title as="h3" className="text-lg font-semibold leading-6 text-slate-900 dark:text-white mb-4">
+                    <Dialog.Panel className="w-full max-w-md transform overflow-hidden rounded-2xl bg-surface border border-border p-6 text-left align-middle shadow-2xl transition-all">
+                        <Dialog.Title as="h3" className="text-lg font-semibold leading-6 text-ink mb-4">
                             Create Volume
                         </Dialog.Title>
                         <form onSubmit={handleCreateVolume} className="space-y-4">
                             <div>
-                                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Name</label>
+                                <label className="block text-sm font-medium text-ink mb-1">Name</label>
                                 <input
                                     type="text"
                                     required
                                     value={newVolumeName}
                                     onChange={(e) => setNewVolumeName(e.target.value)}
-                                    className="w-full bg-slate-50 dark:bg-slate-800/50 border border-slate-300 dark:border-white/10 rounded-lg px-4 py-2 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/50"
+                                    className="w-full bg-elevated/50 border border-border dark:border-white/10 rounded-lg px-4 py-2 text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-warning/50"
                                     placeholder="my-volume"
                                 />
                             </div>
                             <div>
-                                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Driver</label>
+                                <label className="block text-sm font-medium text-ink mb-1">Driver</label>
                                 <input
                                     type="text"
                                     readOnly
                                     value="local"
-                                    className="w-full bg-slate-100 dark:bg-slate-800/20 border border-slate-200 dark:border-white/5 rounded-lg px-4 py-2 text-slate-500 cursor-not-allowed"
+                                    className="w-full bg-elevated/20 border border-border dark:border-white/5 rounded-lg px-4 py-2 text-ink-muted cursor-not-allowed"
                                 />
                             </div>
                             <div className="mt-6 flex justify-end space-x-3">
                                 <button
                                     type="button"
                                     onClick={() => setCreateModalOpen(false)}
-                                    className="px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5 rounded-lg transition-colors"
+                                    className="px-4 py-2 text-sm font-medium text-ink-muted hover:text-ink hover:bg-elevated dark:hover:bg-surface/5 rounded-lg transition-colors"
                                 >
                                     Cancel
                                 </button>
                                 <button
                                     type="submit"
-                                    className="px-4 py-2 text-sm font-medium bg-amber-600 hover:bg-amber-700 text-white rounded-lg transition-colors shadow-lg shadow-amber-500/20"
+                                    className="px-4 py-2 text-sm font-medium bg-warning hover:bg-warning/85 text-on-accent rounded-lg transition-colors shadow-lg shadow-warning/20"
                                 >
                                     Create
                                 </button>
@@ -570,22 +570,22 @@ export const Volumes = () => {
       {/* Browse Modal */}
       <Transition.Root show={browseModalOpen} as={Fragment}>
         <Dialog as="div" className="relative z-50" onClose={setBrowseModalOpen}>
-            <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" />
+            <div className="fixed inset-0 bg-scrim/60 backdrop-blur-sm" />
             <div className="fixed inset-0 overflow-hidden flex justify-center items-center p-4">
-                 <Dialog.Panel className="w-full max-w-5xl h-[80vh] transform overflow-hidden rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 text-left align-middle shadow-2xl transition-all flex flex-col">
-                      <div className="flex justify-between items-center p-4 border-b border-slate-200 dark:border-white/5 bg-slate-50 dark:bg-slate-800/50">
-                          <Dialog.Title as="h3" className="text-lg font-semibold leading-6 text-slate-900 dark:text-white flex items-center space-x-2">
-                              <ServerStackIcon className="w-5 h-5 text-amber-500" />
+                 <Dialog.Panel className="w-full max-w-5xl h-[80vh] transform overflow-hidden rounded-2xl bg-surface border border-border text-left align-middle shadow-2xl transition-all flex flex-col">
+                      <div className="flex justify-between items-center p-4 border-b border-border dark:border-white/5 bg-elevated/50">
+                          <Dialog.Title as="h3" className="text-lg font-semibold leading-6 text-ink flex items-center space-x-2">
+                              <ServerStackIcon className="w-5 h-5 text-warning" />
                               <span>Browsing: {browseVolName}</span>
                           </Dialog.Title>
-                          <button onClick={() => setBrowseModalOpen(false)} className="text-slate-400 hover:text-slate-600 dark:hover:text-white p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-white/5 transition-colors">
+                          <button onClick={() => setBrowseModalOpen(false)} className="text-ink-muted p-1 rounded-lg hover:bg-elevated dark:hover:bg-surface/5 transition-colors">
                               <span className="sr-only">Close</span>
                               <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" strokeWidth="1.5" stroke="currentColor">
                                 <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
                               </svg>
                           </button>
                       </div>
-                      <div className="flex-1 overflow-hidden bg-white dark:bg-slate-900">
+                      <div className="flex-1 overflow-hidden bg-surface">
                           {browseContainerId && <FileBrowser containerId={browseContainerId} />}
                       </div>
                  </Dialog.Panel>

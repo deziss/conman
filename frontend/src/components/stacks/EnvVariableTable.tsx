@@ -121,22 +121,22 @@ export const EnvVariableTable: React.FC<EnvVariableTableProps> = ({
     }, [pairs, searchQuery]);
 
     return (
-        <div className="flex flex-col h-full bg-slate-900/60 rounded-xl border border-slate-700/60 overflow-hidden">
+        <div className="flex flex-col h-full bg-canvas/60 rounded-xl border border-border/60 overflow-hidden">
             {/* Header Toolbar */}
-            <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-slate-800/80 border-b border-slate-700/80">
+            <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-elevated/80 border-b border-border/80">
                 <div className="flex items-center gap-2">
-                    <span className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
+                    <span className="text-xs font-semibold text-ink-muted uppercase tracking-wider">
                         Environment Variables ({pairs.length})
                     </span>
-                    <div className="flex items-center bg-slate-950/60 p-0.5 rounded-lg border border-slate-700/70">
+                    <div className="flex items-center bg-canvas/60 p-0.5 rounded-lg border border-border/70">
                         <button
                             type="button"
                             onClick={() => setMode('table')}
                             className={clsx(
                                 "flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md transition-colors",
                                 mode === 'table' 
-                                    ? "bg-indigo-600 text-white shadow-sm" 
-                                    : "text-slate-400 hover:text-white"
+                                    ? "bg-copper text-on-accent shadow-sm" 
+                                    : "text-ink-muted hover:text-ink"
                             )}
                         >
                             <TableCellsIcon className="w-3.5 h-3.5" />
@@ -148,8 +148,8 @@ export const EnvVariableTable: React.FC<EnvVariableTableProps> = ({
                             className={clsx(
                                 "flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md transition-colors",
                                 mode === 'raw' 
-                                    ? "bg-indigo-600 text-white shadow-sm" 
-                                    : "text-slate-400 hover:text-white"
+                                    ? "bg-copper text-on-accent shadow-sm" 
+                                    : "text-ink-muted hover:text-ink"
                             )}
                         >
                             <CodeBracketIcon className="w-3.5 h-3.5" />
@@ -161,13 +161,13 @@ export const EnvVariableTable: React.FC<EnvVariableTableProps> = ({
                 <div className="flex items-center gap-2">
                     {mode === 'table' && (
                         <div className="relative">
-                            <MagnifyingGlassIcon className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400" />
+                            <MagnifyingGlassIcon className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-ink-muted" />
                             <input
                                 type="text"
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
                                 placeholder="Filter variables..."
-                                className="pl-8 pr-3 py-1 bg-slate-950/70 border border-slate-700/80 rounded-lg text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-indigo-500 w-44 sm:w-56"
+                                className="pl-8 pr-3 py-1 bg-canvas/70 border border-border/80 rounded-lg text-xs text-ink placeholder:text-ink-muted/60 focus:outline-none focus:border-ice w-44 sm:w-56"
                             />
                         </div>
                     )}
@@ -175,10 +175,10 @@ export const EnvVariableTable: React.FC<EnvVariableTableProps> = ({
                     <button
                         type="button"
                         onClick={handleCopyAll}
-                        className="flex items-center gap-1 px-2.5 py-1 bg-slate-700/60 hover:bg-slate-700 border border-slate-600/70 rounded-lg text-xs text-slate-200 transition-colors"
+                        className="flex items-center gap-1 px-2.5 py-1 bg-elevated/60 hover:bg-elevated border border-border/70 rounded-lg text-xs text-ink transition-colors"
                         title="Copy .env content"
                     >
-                        {copied ? <CheckIcon className="w-3.5 h-3.5 text-emerald-400" /> : <ClipboardDocumentIcon className="w-3.5 h-3.5" />}
+                        {copied ? <CheckIcon className="w-3.5 h-3.5 text-healthy" /> : <ClipboardDocumentIcon className="w-3.5 h-3.5" />}
                         <span className="hidden sm:inline">{copied ? 'Copied' : 'Copy'}</span>
                     </button>
 
@@ -186,7 +186,7 @@ export const EnvVariableTable: React.FC<EnvVariableTableProps> = ({
                         <button
                             type="button"
                             onClick={handleAddRow}
-                            className="flex items-center gap-1 px-2.5 py-1 bg-indigo-600 hover:bg-indigo-500 text-white font-medium rounded-lg text-xs transition-colors shadow-sm"
+                            className="flex items-center gap-1 px-2.5 py-1 bg-copper hover:bg-copper-strong text-copper-on font-medium rounded-lg text-xs transition-colors shadow-sm"
                         >
                             <PlusIcon className="w-3.5 h-3.5" />
                             <span>Add Variable</span>
@@ -199,17 +199,17 @@ export const EnvVariableTable: React.FC<EnvVariableTableProps> = ({
             <div className="flex-1 overflow-auto min-h-0">
                 {mode === 'table' ? (
                     <table className="w-full text-left border-collapse">
-                        <thead className="bg-slate-950/60 sticky top-0 z-10 border-b border-slate-800 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+                        <thead className="bg-canvas/60 sticky top-0 z-10 border-b border-border text-[11px] font-semibold text-ink-muted uppercase tracking-wider">
                             <tr>
                                 <th className="py-2 px-3 w-5/12">Key</th>
                                 <th className="py-2 px-3 w-6/12">Value</th>
                                 {!readOnly && <th className="py-2 px-3 w-1/12 text-right">Action</th>}
                             </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-800/80 text-xs">
+                        <tbody className="divide-y divide-border/80 text-xs">
                             {filteredPairs.length === 0 ? (
                                 <tr>
-                                    <td colSpan={readOnly ? 2 : 3} className="py-8 text-center text-slate-500 italic">
+                                    <td colSpan={readOnly ? 2 : 3} className="py-8 text-center text-ink-muted italic">
                                         {searchQuery ? 'No matching variables found' : 'No environment variables set. Click "Add Variable" to create one.'}
                                     </td>
                                 </tr>
@@ -219,7 +219,7 @@ export const EnvVariableTable: React.FC<EnvVariableTableProps> = ({
                                     const revealed = revealedKeys[pair.id] ?? false;
 
                                     return (
-                                        <tr key={pair.id} className="hover:bg-slate-800/40 transition-colors group">
+                                        <tr key={pair.id} className="hover:bg-elevated/40 transition-colors group">
                                             <td className="py-1.5 px-3 align-top">
                                                 <input
                                                     type="text"
@@ -227,7 +227,7 @@ export const EnvVariableTable: React.FC<EnvVariableTableProps> = ({
                                                     disabled={readOnly}
                                                     onChange={(e) => handlePairChange(pair.id, 'key', e.target.value)}
                                                     placeholder="VARIABLE_NAME"
-                                                    className="w-full font-mono text-xs font-semibold text-indigo-300 bg-transparent border-b border-transparent focus:border-indigo-500 focus:bg-slate-950/40 focus:outline-none px-1 py-0.5 rounded transition-colors"
+                                                    className="w-full font-mono text-xs font-semibold text-info bg-transparent border-b border-transparent focus:border-ice focus:bg-canvas/40 focus:outline-none px-1 py-0.5 rounded transition-colors"
                                                 />
                                             </td>
                                             <td className="py-1.5 px-3 align-top">
@@ -239,8 +239,8 @@ export const EnvVariableTable: React.FC<EnvVariableTableProps> = ({
                                                         onChange={(e) => handlePairChange(pair.id, 'value', e.target.value)}
                                                         placeholder="value"
                                                         className={clsx(
-                                                            "w-full font-mono text-xs bg-transparent border-b border-transparent focus:border-indigo-500 focus:bg-slate-950/40 focus:outline-none px-1 py-0.5 rounded transition-colors",
-                                                            sensitive ? "text-amber-200" : "text-slate-200",
+                                                            "w-full font-mono text-xs bg-transparent border-b border-transparent focus:border-ice focus:bg-canvas/40 focus:outline-none px-1 py-0.5 rounded transition-colors",
+                                                            sensitive ? "text-warning" : "text-ink",
                                                             sensitive ? "pr-7" : ""
                                                         )}
                                                     />
@@ -248,7 +248,7 @@ export const EnvVariableTable: React.FC<EnvVariableTableProps> = ({
                                                         <button
                                                             type="button"
                                                             onClick={() => toggleReveal(pair.id)}
-                                                            className="absolute right-1 text-slate-400 hover:text-slate-200 transition-colors p-0.5"
+                                                            className="absolute right-1 text-ink-muted hover:text-ink transition-colors p-0.5"
                                                             title={revealed ? "Hide secret" : "Reveal secret"}
                                                         >
                                                             {revealed ? <EyeSlashIcon className="w-3.5 h-3.5" /> : <EyeIcon className="w-3.5 h-3.5" />}
@@ -261,7 +261,7 @@ export const EnvVariableTable: React.FC<EnvVariableTableProps> = ({
                                                     <button
                                                         type="button"
                                                         onClick={() => handleDeleteRow(pair.id)}
-                                                        className="text-slate-500 hover:text-rose-400 p-1 rounded hover:bg-rose-500/10 transition-colors"
+                                                        className="text-ink-muted hover:text-critical/85 p-1 rounded hover:bg-critical/10 transition-colors"
                                                         title="Delete variable"
                                                     >
                                                         <TrashIcon className="w-3.5 h-3.5" />
@@ -281,7 +281,7 @@ export const EnvVariableTable: React.FC<EnvVariableTableProps> = ({
                         onChange={(e) => onChange(e.target.value)}
                         placeholder="KEY=value&#10;DATABASE_URL=postgres://..."
                         rows={16}
-                        className="w-full h-full p-4 font-mono text-xs bg-slate-950/80 text-emerald-300 placeholder-slate-600 focus:outline-none resize-none selection:bg-indigo-900"
+                        className="w-full h-full p-4 font-mono text-xs bg-canvas/80 text-healthy placeholder:text-ink-muted/60 focus:outline-none resize-none selection:bg-info"
                         spellCheck={false}
                     />
                 )}

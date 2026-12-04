@@ -21,12 +21,12 @@ export const Settings = () => {
             <div className="space-y-6 pb-20 max-w-5xl mx-auto">
                 {/* Header */}
                 <div className="flex items-center space-x-4 mb-8">
-                    <div className="p-3 bg-purple-100 dark:bg-purple-500/10 rounded-xl">
-                        <Cog6ToothIcon className="w-8 h-8 text-purple-600 dark:text-purple-400" />
+                    <div className="p-3 bg-copper/10 rounded-xl">
+                        <Cog6ToothIcon className="w-8 h-8 text-copper" />
                     </div>
                     <div>
-                        <h1 className="text-3xl font-bold text-slate-900 dark:text-white tracking-tight">Settings</h1>
-                        <p className="text-slate-500 dark:text-slate-400 mt-1">Configure Conman preferences and manage connections</p>
+                        <h1 className="text-3xl font-bold text-ink tracking-tight">Settings</h1>
+                        <p className="text-ink-muted mt-1">Configure Conman preferences and manage connections</p>
                     </div>
                 </div>
 
@@ -41,8 +41,8 @@ export const Settings = () => {
                                         className={({ selected }) =>
                                             `flex items-center space-x-3 w-full px-4 py-3 text-sm font-medium rounded-xl transition-all outline-none whitespace-nowrap
                                             ${selected 
-                                                ? 'bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 shadow-sm ring-1 ring-cyan-500/20' 
-                                                : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5 hover:text-slate-900 dark:hover:text-slate-200'
+                                                ? 'bg-ice/10 text-ice shadow-sm ring-1 ring-ice/20' 
+                                                : 'text-ink-muted hover:bg-elevated dark:hover:bg-surface/5 hover:text-ink'
                                             }`
                                         }
                                     >

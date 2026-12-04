@@ -53,9 +53,9 @@ export const DashboardLayout = ({ children }: { children: ReactNode }) => {
           } h-full overflow-y-auto p-4 sm:p-6 lg:p-8 relative scrollbar-thin scrollbar-thumb-slate-700 scrollbar-track-transparent transition-all duration-300 ease-in-out`}
         >
           {/* Glow effect at top right */}
-          <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-purple-500/10 rounded-full blur-[100px] -z-10 pointer-events-none" />
+          <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-copper/10 rounded-full blur-[100px] -z-10 pointer-events-none" />
           {license?.grace_period && (
-            <div className="flex items-center gap-3 p-3 mb-6 bg-amber-500/10 border border-amber-500/30 rounded-xl text-sm text-amber-700 dark:text-amber-300">
+            <div className="flex items-center gap-3 p-3 mb-6 bg-warning/10 border border-warning/30 rounded-xl text-sm text-warning">
               <ExclamationTriangleIcon className="w-5 h-5 shrink-0" />
               <span>
                 License validation offline. Grace period active until{' '}

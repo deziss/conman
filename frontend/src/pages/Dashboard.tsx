@@ -21,18 +21,18 @@ import { ConfirmModal } from '../components/ui/ConfirmModal';
 const LinearProgress = ({ percent, color }: { percent: number, color: string }) => {
     // Static color mapping using inline styles to prevent Tailwind purging
     const colorMap: Record<string, string> = {
-        'indigo': '#6366f1',
-        'purple': '#a855f7', 
-        'emerald': '#10b981',
-        'cyan': '#06b6d4',
-        'rose': '#f43f5e',
-        'amber': '#f59e0b'
+        'indigo': 'var(--status-info)',
+        'purple': 'var(--brand-accent)', 
+        'emerald': 'var(--status-healthy)',
+        'cyan': 'var(--accent-secondary)',
+        'rose': 'var(--status-critical)',
+        'amber': 'var(--status-warning)'
     };
 
-    const barColor = colorMap[color] || '#6366f1';
+    const barColor = colorMap[color] || 'var(--status-info)';
 
     return (
-        <div className="w-full bg-slate-200 dark:bg-slate-800 rounded-full h-2 overflow-hidden">
+        <div className="w-full bg-elevated rounded-full h-2 overflow-hidden">
             <div 
                 className="h-2 rounded-full transition-all duration-1000 ease-out"
                 style={{ 
@@ -47,31 +47,31 @@ const LinearProgress = ({ percent, color }: { percent: number, color: string }) 
 // -- Stat Card with Linear Bar (Compact) --
 const StatCard = ({ title, percent, used, total, icon: Icon, color }: any) => {
     const textColorMap: Record<string, string> = {
-        'indigo': '#818cf8',
-        'purple': '#c084fc',
-        'emerald': '#34d399',
-        'cyan': '#22d3ee',
-        'rose': '#fb7185',
-        'amber': '#fbbf24'
+        'indigo': 'var(--status-info)',
+        'purple': 'var(--brand-accent-strong)',
+        'emerald': 'var(--status-healthy)',
+        'cyan': 'var(--accent-secondary)',
+        'rose': 'var(--status-critical)',
+        'amber': 'var(--status-warning)'
     };
 
-    const textColor = textColorMap[color] || '#818cf8';
+    const textColor = textColorMap[color] || 'var(--status-info)';
 
     return (
-        <div className="p-2 bg-slate-100 dark:bg-black/20 rounded-lg border border-slate-200 dark:border-white/5">
+        <div className="p-2 bg-elevated dark:bg-black/20 rounded-lg border border-border dark:border-white/5">
             <div className="flex items-center justify-between mb-1">
                 <div className="flex items-center space-x-1.5">
                     <Icon className="w-3.5 h-3.5" style={{ color: textColor }} />
-                    <span className="text-xs font-medium text-slate-600 dark:text-slate-400">{title}</span>
+                    <span className="text-xs font-medium text-ink-muted">{title}</span>
                 </div>
-                <span className="text-xs font-bold text-slate-900 dark:text-white">{percent}%</span>
+                <span className="text-xs font-bold text-ink">{percent}%</span>
             </div>
             
             <LinearProgress percent={percent} color={color} />
             
             <div className="flex justify-between text-[10px] mt-1 font-mono">
                 <span style={{ color: textColor }}>{used}</span>
-                <span className="text-slate-500 dark:text-slate-600">{total}</span>
+                <span className="text-ink-muted">{total}</span>
             </div>
         </div>
     );
@@ -93,26 +93,26 @@ const EnvironmentCard = ({ env, stats, systemInfo, isActive, onClick }: any) => 
 
     return (
         <GlassCard 
-            className={`p-5 cursor-pointer transition-all hover:scale-[1.02] ${isActive ? 'ring-2 ring-cyan-500' : ''}`}
+            className={`p-5 cursor-pointer transition-all hover:scale-[1.02] ${isActive ? 'ring-2 ring-ice' : ''}`}
             onClick={onClick}
         >
             {/* Header */}
             <div className="flex items-start justify-between mb-4">
                 <div className="flex items-center space-x-3">
-                    <div className={`p-2 rounded-lg ${isActive ? 'bg-cyan-500/20 text-cyan-600 dark:text-cyan-400' : 'bg-slate-200 dark:bg-slate-700/50 text-slate-500 dark:text-slate-400'}`}>
+                    <div className={`p-2 rounded-lg ${isActive ? 'bg-ice/20 text-ice' : 'bg-elevated text-ink-muted'}`}>
                         <GlobeAltIcon className="w-5 h-5" />
                     </div>
                     <div>
-                        <h3 className="font-semibold text-slate-900 dark:text-white">{env.name}</h3>
-                        <p className="text-xs text-slate-500 font-mono">
+                        <h3 className="font-semibold text-ink">{env.name}</h3>
+                        <p className="text-xs text-ink-muted font-mono">
                             {env.host_info?.hostname || env.host || 'localhost'}
                         </p>
                     </div>
                 </div>
                 <span className={`px-2 py-1 rounded text-xs font-bold ${
                     isActive 
-                        ? 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/30' 
-                        : 'bg-slate-100 dark:bg-slate-700/50 text-slate-600 dark:text-slate-500 border border-slate-200 dark:border-slate-600'
+                        ? 'bg-healthy/10 dark:bg-healthy/20 text-healthy border border-healthy/30' 
+                        : 'bg-elevated text-ink-muted border border-border'
                 }`}>
                     {isActive ? 'Active' : 'Idle'}
                 </span>
@@ -147,16 +147,16 @@ const EnvironmentCard = ({ env, stats, systemInfo, isActive, onClick }: any) => 
             </div>
 
             {/* Quick Info */}
-            <div className="mt-4 pt-4 border-t border-slate-200 dark:border-white/5 flex items-center justify-between text-xs">
+            <div className="mt-4 pt-4 border-t border-border dark:border-white/5 flex items-center justify-between text-xs">
                 <div className="flex space-x-4">
-                    <span className="text-slate-500 dark:text-slate-400">
-                        <span className="text-emerald-600 dark:text-emerald-400 font-bold">{env.running_containers || (env.containers?.filter((c:any) => c.state === 'running').length) || 0}</span> running
+                    <span className="text-ink-muted">
+                        <span className="text-healthy font-bold">{env.running_containers || (env.containers?.filter((c:any) => c.state === 'running').length) || 0}</span> running
                     </span>
-                    <span className="text-slate-500 dark:text-slate-400">
-                        <span className="text-slate-700 dark:text-slate-300 font-bold">{env.total_containers || (env.containers?.length) || 0}</span> total
+                    <span className="text-ink-muted">
+                        <span className="text-ink font-bold">{env.total_containers || (env.containers?.length) || 0}</span> total
                     </span>
                 </div>
-                <span className="text-slate-500">{env.images?.length || env.image_count || 0} images</span>
+                <span className="text-ink-muted">{env.images?.length || env.image_count || 0} images</span>
             </div>
         </GlassCard>
     );
@@ -165,8 +165,8 @@ const EnvironmentCard = ({ env, stats, systemInfo, isActive, onClick }: any) => 
 const SectionHeader = ({ title, subTitle, actions }: any) => (
     <div className="flex items-center justify-between mb-6">
         <div>
-            <h2 className="text-xl font-bold text-slate-900 dark:text-white">{title}</h2>
-            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">{subTitle}</p>
+            <h2 className="text-xl font-bold text-ink">{title}</h2>
+            <p className="text-sm text-ink-muted mt-1">{subTitle}</p>
         </div>
         <div className="flex space-x-3">{actions}</div>
     </div>
@@ -261,16 +261,16 @@ export const Dashboard = () => {
             {/* Header */}
             <div className="flex items-center justify-between">
                 <div>
-                     <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white mb-1">
+                     <h1 className="text-3xl font-bold tracking-tight text-ink mb-1">
                         Dashboard
                     </h1>
-                     <p className="text-slate-500 dark:text-slate-400">
+                     <p className="text-ink-muted">
                         Managing {currentHost?.name || 'Host'}
                      </p>
                 </div>
                 <button
                     onClick={() => setConfirmPrune(true)}
-                    className="inline-flex items-center gap-2 text-sm px-4 py-2 rounded-lg border border-rose-200 dark:border-rose-500/20 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors"
+                    className="inline-flex items-center gap-2 text-sm px-4 py-2 rounded-lg border border-critical/30 dark:border-critical/20 text-critical hover:bg-critical/10 dark:hover:bg-critical/10 transition-colors"
                 >
                     <TrashIcon className="w-4 h-4" />
                     System Prune
@@ -283,7 +283,7 @@ export const Dashboard = () => {
                     title="Hosts"
                     subTitle="Connected agents with real-time resource monitoring"
                     actions={
-                        <button onClick={() => navigate('/hosts')} className="text-xs text-cyan-600 dark:text-cyan-400 hover:text-cyan-700 dark:hover:text-cyan-300 font-medium flex items-center">
+                        <button onClick={() => navigate('/hosts')} className="text-xs text-ice hover:bg-ice-strong dark:hover:bg-ice-strong font-medium flex items-center">
                             Manage <span className="ml-1">→</span>
                         </button>
                     }
@@ -310,15 +310,15 @@ export const Dashboard = () => {
                     
                     {/* Add Host Card */}
                     <GlassCard
-                        className="p-5 cursor-pointer transition-all hover:scale-[1.02] border-dashed border-2 border-slate-300 dark:border-white/10 hover:border-cyan-500/50 dark:hover:border-cyan-500/30 flex items-center justify-center min-h-[200px]"
+                        className="p-5 cursor-pointer transition-all hover:scale-[1.02] border-dashed border-2 border-border dark:border-white/10 hover:border-ice/50 dark:hover:border-ice/30 flex items-center justify-center min-h-[200px]"
                         onClick={() => setShowAddHost(true)}
                     >
                         <div className="text-center">
-                            <div className="w-12 h-12 rounded-full bg-slate-200 dark:bg-slate-800 flex items-center justify-center mx-auto mb-3">
-                                <span className="text-2xl text-slate-500 dark:text-slate-400">+</span>
+                            <div className="w-12 h-12 rounded-full bg-elevated flex items-center justify-center mx-auto mb-3">
+                                <span className="text-2xl text-ink-muted">+</span>
                             </div>
-                            <p className="text-sm font-medium text-slate-600 dark:text-slate-400">Add Host</p>
-                            <p className="text-xs text-slate-500 dark:text-slate-600 mt-1">Connect a Docker, Podman, or containerd host</p>
+                            <p className="text-sm font-medium text-ink-muted">Add Host</p>
+                            <p className="text-xs text-ink-muted mt-1">Connect a Docker, Podman, or containerd host</p>
                         </div>
                     </GlassCard>
                 </div>
@@ -333,14 +333,14 @@ export const Dashboard = () => {
                         title="Containers" 
                         subTitle="Recent containers"
                         actions={
-                             <button onClick={() => navigate('/containers')} className="text-xs text-cyan-600 dark:text-cyan-400 hover:text-cyan-700 dark:hover:text-cyan-300 font-medium flex items-center">
+                             <button onClick={() => navigate('/containers')} className="text-xs text-ice hover:bg-ice-strong dark:hover:bg-ice-strong font-medium flex items-center">
                                 View All <span className="ml-1">→</span>
                              </button>
                         }
                     />
                     <GlassCard className="p-0 overflow-hidden">
-                        <table className="w-full text-left text-sm text-slate-600 dark:text-slate-400">
-                            <thead className="bg-slate-100 dark:bg-black/20 text-xs text-slate-500 uppercase font-medium">
+                        <table className="w-full text-left text-sm text-ink-muted">
+                            <thead className="bg-elevated dark:bg-black/20 text-xs text-ink-muted uppercase font-medium">
                                 <tr>
                                     <th className="px-6 py-3">Name</th>
                                     <th className="px-6 py-3">Image</th>
@@ -348,21 +348,21 @@ export const Dashboard = () => {
                                     <th className="px-6 py-3 text-right">Status</th>
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-slate-100 dark:divide-white/5">
+                            <tbody className="divide-y divide-border dark:divide-white/5">
                                 {recentContainers.map(c => (
-                                    <tr key={c.id} className="hover:bg-slate-50 dark:hover:bg-white/5 transition-colors cursor-pointer" onClick={() => navigate(`/containers/${c.id}`)}>
-                                        <td className="px-6 py-4 font-medium text-slate-900 dark:text-white flex items-center space-x-3">
-                                            <CubeIcon className="w-4 h-4 text-slate-500" />
+                                    <tr key={c.id} className="hover:bg-elevated dark:hover:bg-surface/5 transition-colors cursor-pointer" onClick={() => navigate(`/containers/${c.id}`)}>
+                                        <td className="px-6 py-4 font-medium text-ink flex items-center space-x-3">
+                                            <CubeIcon className="w-4 h-4 text-ink-muted" />
                                             <span className="truncate max-w-[120px]" title={c.name}>{c.name?.replace('/', '') || 'Unnamed'}</span>
                                         </td>
-                                        <td className="px-6 py-4 font-mono text-xs text-slate-500 truncate max-w-[150px]" title={c.image}>
+                                        <td className="px-6 py-4 font-mono text-xs text-ink-muted truncate max-w-[150px]" title={c.image}>
                                             {c.image?.split(':')[0] || '<none>'}
                                         </td>
                                         <td className="px-6 py-4 text-right">
                                              <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-bold border ${
                                                 c.state === 'running' 
-                                                ? 'bg-emerald-100 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/20' 
-                                                : 'bg-slate-100 dark:bg-slate-700/50 text-slate-600 dark:text-slate-400 border-slate-300 dark:border-slate-600'
+                                                ? 'bg-healthy/10 text-healthy border-healthy/30 dark:border-healthy/20' 
+                                                : 'bg-elevated text-ink-muted border-border'
                                             }`}>
                                                 {c.state}
                                             </span>
@@ -373,7 +373,7 @@ export const Dashboard = () => {
                                     </tr>
                                 ))}
                                 {recentContainers.length === 0 && (
-                                    <tr><td colSpan={4} className="text-center py-6 text-slate-600">No containers found</td></tr>
+                                    <tr><td colSpan={4} className="text-center py-6 text-ink-muted">No containers found</td></tr>
                                 )}
                             </tbody>
                         </table>
@@ -386,14 +386,14 @@ export const Dashboard = () => {
                         title="Images" 
                         subTitle="Largest images"
                         actions={
-                             <button onClick={() => navigate('/images')} className="text-xs text-purple-600 dark:text-purple-400 hover:text-purple-700 dark:hover:text-purple-300 font-medium flex items-center">
+                             <button onClick={() => navigate('/images')} className="text-xs text-copper hover:bg-copper-strong dark:hover:bg-copper-strong font-medium flex items-center">
                                 View All <span className="ml-1">→</span>
                              </button>
                         }
                     />
                     <GlassCard className="p-0 overflow-hidden">
-                        <table className="w-full text-left text-sm text-slate-600 dark:text-slate-400">
-                             <thead className="bg-slate-100 dark:bg-black/20 text-xs text-slate-500 uppercase font-medium">
+                        <table className="w-full text-left text-sm text-ink-muted">
+                             <thead className="bg-elevated dark:bg-black/20 text-xs text-ink-muted uppercase font-medium">
                                 <tr>
                                     <th className="px-6 py-3">Repository</th>
                                     <th className="px-6 py-3">Tag</th>
@@ -401,32 +401,32 @@ export const Dashboard = () => {
                                     <th className="px-6 py-3 text-right">Size</th>
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-slate-100 dark:divide-white/5">
+                            <tbody className="divide-y divide-border dark:divide-white/5">
                                  {largestImages.map(img => (
-                                    <tr key={img.id} className="hover:bg-slate-50 dark:hover:bg-white/5 transition-colors cursor-pointer" onClick={() => navigate(`/images/${img.id}`)}>
-                                        <td className="px-6 py-4 font-medium text-slate-900 dark:text-white flex items-center space-x-3">
-                                            <PhotoIcon className="w-4 h-4 text-slate-500" />
+                                    <tr key={img.id} className="hover:bg-elevated dark:hover:bg-surface/5 transition-colors cursor-pointer" onClick={() => navigate(`/images/${img.id}`)}>
+                                        <td className="px-6 py-4 font-medium text-ink flex items-center space-x-3">
+                                            <PhotoIcon className="w-4 h-4 text-ink-muted" />
                                             <span className="truncate max-w-[140px]" title={img.repo}>{img.repo || (img.repo_tags && img.repo_tags[0]?.split(':')[0]) || (img.RepoTags && img.RepoTags[0]?.split(':')[0]) || '<none>'}</span>
                                         </td>
-                                         <td className="px-6 py-4 font-mono text-xs text-slate-500">
+                                         <td className="px-6 py-4 font-mono text-xs text-ink-muted">
                                             {img.tags && img.tags.length > 0 ? img.tags[0].split(':')[1] || 'latest' : (img.repo_tags && img.repo_tags[0]?.split(':')[1]) || (img.RepoTags && img.RepoTags[0]?.split(':')[1]) || 'latest'}
                                         </td>
                                         <td className="px-6 py-4 text-right">
                                              <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-bold border ${
                                                 img.status === 'used' 
-                                                ? 'bg-amber-100 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-200 dark:border-amber-500/20' 
-                                                : 'bg-slate-100 dark:bg-slate-700/50 text-slate-600 dark:text-slate-500 border-slate-300 dark:border-slate-600'
+                                                ? 'bg-warning/10 text-warning border-warning/30 dark:border-warning/20' 
+                                                : 'bg-elevated text-ink-muted border-border'
                                             }`}>
                                                 {img.status === 'used' ? 'Used' : 'Unused'}
                                             </span>
                                         </td>
-                                         <td className="px-6 py-4 text-right font-mono text-slate-700 dark:text-slate-300">
+                                         <td className="px-6 py-4 text-right font-mono text-ink">
                                             {formatSize(img.size)}
                                         </td>
                                     </tr>
                                 ))}
                                 {largestImages.length === 0 && (
-                                    <tr><td colSpan={4} className="text-center py-6 text-slate-600">No images found</td></tr>
+                                    <tr><td colSpan={4} className="text-center py-6 text-ink-muted">No images found</td></tr>
                                 )}
                             </tbody>
                         </table>

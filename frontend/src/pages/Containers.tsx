@@ -27,6 +27,7 @@ import { InspectModal } from '../components/InspectModal';
 import { useSidebar } from '../layouts/DashboardLayout';
 import { useHost } from '../contexts/HostContext';
 import { useTask } from '../contexts/TaskContext';
+import { useChartColors } from '../lib/theme';
 import { PageTransition } from '../components/ui/PageTransition';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { LoadingState } from '../components/ui/LoadingState';
@@ -110,6 +111,7 @@ export const Containers = () => {
   const { isCollapsed } = useSidebar();
   const { currentHost } = useHost();
   const { startTask } = useTask();
+  const chartColors = useChartColors();
 
   const handleViewModeChange = (mode: 'table' | 'grid') => {
     setViewMode(mode);
@@ -306,10 +308,10 @@ export const Containers = () => {
 
   const getStatusColor = (state: string) => {
       switch(state) {
-          case 'running': return 'bg-emerald-500 shadow-emerald-500/50';
-          case 'exited': return 'bg-rose-500 shadow-rose-500/50';
-          case 'paused': return 'bg-amber-500 shadow-amber-500/50';
-          default: return 'bg-slate-500 shadow-slate-500/50';
+          case 'running': return 'bg-healthy shadow-healthy/50';
+          case 'exited': return 'bg-critical shadow-critical/50';
+          case 'paused': return 'bg-warning shadow-warning/50';
+          default: return 'bg-elevated shadow-border/50';
       }
   };
 
@@ -386,34 +388,34 @@ export const Containers = () => {
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-           <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-3">
+           <h1 className="text-3xl font-bold tracking-tight text-ink flex items-center gap-3">
               <span>Containers</span>
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-cyan-50 dark:bg-cyan-500/10 text-cyan-700 dark:text-cyan-400 border border-cyan-200 dark:border-cyan-500/20">
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-ice/10 text-ice border border-ice/30 dark:border-ice/20">
                 {containers.length}
               </span>
            </h1>
-           <p className="text-sm text-slate-500 mt-1">Manage and inspect lifecycle of container workloads across hosts</p>
+           <p className="text-sm text-ink-muted mt-1">Manage and inspect lifecycle of container workloads across hosts</p>
         </div>
         
         {/* Actions & View Controls */}
         <div className="flex flex-wrap items-center gap-3">
              {/* Host Badge */}
              {currentHost && (
-                <div className="flex items-center space-x-2 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium">
-                    <ServerStackIcon className="w-4 h-4 text-cyan-500" />
+                <div className="flex items-center space-x-2 bg-elevated text-ink px-3 py-1.5 rounded-lg border border-border text-xs font-medium">
+                    <ServerStackIcon className="w-4 h-4 text-ice" />
                     <span>{currentHost.name}</span>
                 </div>
             )}
 
             {/* View Mode Toggle (Dockhand style) */}
-            <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-lg border border-slate-200 dark:border-slate-700">
+            <div className="flex items-center bg-elevated p-1 rounded-lg border border-border">
               <button
                 onClick={() => handleViewModeChange('table')}
                 className={clsx(
                   "p-1.5 rounded-md text-xs font-medium transition-all flex items-center gap-1.5",
                   viewMode === 'table'
-                    ? "bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm"
-                    : "text-slate-500 hover:text-slate-900 dark:hover:text-white"
+                    ? "bg-surface text-ink shadow-sm"
+                    : "text-ink-muted hover:text-ink"
                 )}
                 title="List / Table View"
               >
@@ -425,8 +427,8 @@ export const Containers = () => {
                 className={clsx(
                   "p-1.5 rounded-md text-xs font-medium transition-all flex items-center gap-1.5",
                   viewMode === 'grid'
-                    ? "bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm"
-                    : "text-slate-500 hover:text-slate-900 dark:hover:text-white"
+                    ? "bg-surface text-ink shadow-sm"
+                    : "text-ink-muted hover:text-ink"
                 )}
                 title="Cards / Grid View"
               >
@@ -438,7 +440,7 @@ export const Containers = () => {
             {/* Prune */}
             <button 
                 onClick={handlePrune}
-                className="flex items-center space-x-1.5 bg-rose-50 dark:bg-rose-500/10 hover:bg-rose-100 dark:hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-500/20 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors"
+                className="flex items-center space-x-1.5 bg-critical/10 hover:bg-critical/20 text-critical border border-critical/30 dark:border-critical/20 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors"
                 title="Prune stopped containers"
             >
                 <TrashIcon className="w-4 h-4" />
@@ -448,10 +450,10 @@ export const Containers = () => {
             {/* Refresh */}
             <button 
                 onClick={fetchContainers}
-                className="flex items-center space-x-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors"
+                className="flex items-center space-x-1.5 bg-elevated hover:bg-border text-ink border border-border px-3 py-1.5 rounded-lg text-xs font-medium transition-colors"
                 title="Refresh containers list"
             >
-                <ArrowPathIcon className={clsx("w-4 h-4", loading && "animate-spin text-cyan-500")} />
+                <ArrowPathIcon className={clsx("w-4 h-4", loading && "animate-spin text-ice")} />
                 <span>Refresh</span>
             </button>
         </div>
@@ -466,13 +468,13 @@ export const Containers = () => {
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search containers, image, IP, stack..."
-                  className="w-full bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-white/10 rounded-lg px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-500/50"
+                  className="w-full bg-surface/50 border border-border rounded-lg px-3 py-1.5 text-xs text-ink placeholder:text-ink-muted/60 focus:outline-none focus:ring-2 focus:ring-ice/50"
               />
           </div>
 
           <div className="flex items-center gap-3 w-full md:w-auto justify-between md:justify-end">
               {/* Status Filter */}
-              <div className="flex items-center space-x-1 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs">
+              <div className="flex items-center space-x-1 bg-elevated/80 p-1 rounded-lg border border-border text-xs">
                   {(['all', 'running', 'exited', 'paused'] as const).map((status) => (
                       <button
                           key={status}
@@ -480,8 +482,8 @@ export const Containers = () => {
                           className={clsx(
                               "px-2.5 py-1 rounded-md font-medium capitalize transition-all",
                               filterStatus === status 
-                                  ? "bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm" 
-                                  : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                                  ? "bg-surface text-ink shadow-sm" 
+                                  : "text-ink-muted hover:text-ink"
                           )}
                       >
                           {status}
@@ -493,7 +495,7 @@ export const Containers = () => {
               <select 
                   value={sortOrder}
                   onChange={(e) => setSortOrder(e.target.value as any)}
-                  className="bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-300 text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-cyan-500/50"
+                  className="bg-surface/50 border border-border text-ink text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-ice/50"
               >
                   <option value="state">Sort by State</option>
                   <option value="name">Sort by Name</option>
@@ -509,29 +511,29 @@ export const Containers = () => {
 
       {/* --- TABLE / LIST VIEW (Dockhand Style) --- */}
       {!loading && viewMode === 'table' && (
-        <GlassCard className="p-0 overflow-hidden shadow-xl border border-slate-200 dark:border-white/10">
+        <GlassCard className="p-0 overflow-hidden shadow-xl border border-border">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs text-slate-700 dark:text-slate-300">
-              <thead className="bg-slate-100/90 dark:bg-slate-900/90 text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-white/10 uppercase font-semibold tracking-wider text-[11px] sticky top-0 backdrop-blur-sm z-10">
+            <table className="w-full text-left text-xs text-ink">
+              <thead className="bg-elevated/90 text-ink border-b border-border uppercase font-semibold tracking-wider text-[11px] sticky top-0 backdrop-blur-sm z-10">
                 <tr>
-                  <th className="px-4 py-3 min-w-[200px] sticky left-0 z-20 bg-slate-100 dark:bg-slate-900 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.15)]">Name</th>
+                  <th className="px-4 py-3 min-w-[200px] sticky left-0 z-20 bg-elevated shadow-[2px_0_4px_-2px_rgba(0,0,0,0.15)]">Name</th>
                   <th className="px-4 py-3 min-w-[160px]">Image</th>
                   <th className="px-4 py-3">State</th>
-                  <th className="px-4 py-3 min-w-[110px] cursor-pointer select-none hover:text-cyan-600 dark:hover:text-cyan-400 transition-colors" onClick={() => toggleColumnSort('uptime')}>Uptime{sortIndicator('uptime')}</th>
-                  <th className="px-4 py-3 cursor-pointer select-none hover:text-cyan-600 dark:hover:text-cyan-400 transition-colors" onClick={() => toggleColumnSort('cpu')}>CPU{sortIndicator('cpu')}</th>
-                  <th className="px-4 py-3 cursor-pointer select-none hover:text-cyan-600 dark:hover:text-cyan-400 transition-colors" onClick={() => toggleColumnSort('memory')}>Memory{sortIndicator('memory')}</th>
-                  <th className="px-4 py-3 cursor-pointer select-none hover:text-cyan-600 dark:hover:text-cyan-400 transition-colors" onClick={() => toggleColumnSort('net_io')}>Net I/O{sortIndicator('net_io')}</th>
-                  <th className="px-4 py-3 cursor-pointer select-none hover:text-cyan-600 dark:hover:text-cyan-400 transition-colors" onClick={() => toggleColumnSort('disk_io')}>Disk I/O{sortIndicator('disk_io')}</th>
+                  <th className="px-4 py-3 min-w-[110px] cursor-pointer select-none hover:bg-ice-strong dark:hover:bg-ice-strong transition-colors" onClick={() => toggleColumnSort('uptime')}>Uptime{sortIndicator('uptime')}</th>
+                  <th className="px-4 py-3 cursor-pointer select-none hover:bg-ice-strong dark:hover:bg-ice-strong transition-colors" onClick={() => toggleColumnSort('cpu')}>CPU{sortIndicator('cpu')}</th>
+                  <th className="px-4 py-3 cursor-pointer select-none hover:bg-ice-strong dark:hover:bg-ice-strong transition-colors" onClick={() => toggleColumnSort('memory')}>Memory{sortIndicator('memory')}</th>
+                  <th className="px-4 py-3 cursor-pointer select-none hover:bg-ice-strong dark:hover:bg-ice-strong transition-colors" onClick={() => toggleColumnSort('net_io')}>Net I/O{sortIndicator('net_io')}</th>
+                  <th className="px-4 py-3 cursor-pointer select-none hover:bg-ice-strong dark:hover:bg-ice-strong transition-colors" onClick={() => toggleColumnSort('disk_io')}>Disk I/O{sortIndicator('disk_io')}</th>
                   <th className="px-4 py-3">IP Address</th>
                   <th className="px-4 py-3 min-w-[140px]">Ports</th>
                   <th className="px-4 py-3">Stack</th>
-                  <th className="px-4 py-3 text-right sticky right-0 z-20 bg-slate-100 dark:bg-slate-900 shadow-[-2px_0_4px_-2px_rgba(0,0,0,0.15)]">Actions</th>
+                  <th className="px-4 py-3 text-right sticky right-0 z-20 bg-elevated shadow-[-2px_0_4px_-2px_rgba(0,0,0,0.15)]">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-white/5 font-sans">
+              <tbody className="divide-y divide-border dark:divide-white/5 font-sans">
                 {filteredContainers.length === 0 ? (
                   <tr>
-                    <td colSpan={12} className="px-6 py-12 text-center text-slate-500">
+                    <td colSpan={12} className="px-6 py-12 text-center text-ink-muted">
                       No containers matching filters found.
                     </td>
                   </tr>
@@ -545,25 +547,25 @@ export const Containers = () => {
                       <tr 
                         key={container.id}
                         className={clsx(
-                          "transition-colors hover:bg-slate-50 dark:hover:bg-white/[0.03] group",
-                          isSystem && "bg-cyan-500/[0.02]"
+                          "transition-colors hover:bg-elevated dark:hover:bg-surface/[0.03] group",
+                          isSystem && "bg-ice/[0.02]"
                         )}
                       >
                         {/* Name */}
-                        <td className="px-4 py-3 align-middle sticky left-0 z-10 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-white/[0.03] shadow-[2px_0_4px_-2px_rgba(0,0,0,0.1)]">
+                        <td className="px-4 py-3 align-middle sticky left-0 z-10 bg-surface group-hover:bg-elevated dark:group-hover:bg-surface/[0.03] shadow-[2px_0_4px_-2px_rgba(0,0,0,0.1)]">
                           <div className="flex items-center space-x-2.5 min-w-0">
                             <span className={clsx("w-2.5 h-2.5 rounded-full shrink-0", getStatusColor(container.state))} />
                             <div className="min-w-0">
                               <Link 
                                 to={`/containers/${container.id}`}
-                                className="font-semibold text-slate-900 dark:text-slate-100 hover:text-cyan-600 dark:hover:text-cyan-400 transition-colors block truncate max-w-[190px]" 
+                                className="font-semibold text-ink hover:bg-ice-strong dark:hover:bg-ice-strong transition-colors block truncate max-w-[190px]" 
                                 title={container.name}
                               >
                                 {container.name}
                               </Link>
                               {isSystem && (
-                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[10px] font-semibold bg-cyan-50 dark:bg-cyan-500/10 text-cyan-700 dark:text-cyan-400 border border-cyan-200 dark:border-cyan-500/20 mt-0.5" title="Protected System Container">
-                                  <ShieldCheckIcon className="w-3 h-3 text-cyan-600 dark:text-cyan-400" />
+                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[10px] font-semibold bg-ice/10 text-ice border border-ice/30 dark:border-ice/20 mt-0.5" title="Protected System Container">
+                                  <ShieldCheckIcon className="w-3 h-3 text-ice" />
                                   System
                                 </span>
                               )}
@@ -574,7 +576,7 @@ export const Containers = () => {
                         {/* Image */}
                         <td className="px-4 py-3 align-middle font-mono text-xs">
                           <span 
-                            className="text-slate-700 dark:text-slate-300 truncate block max-w-[150px]" 
+                            className="text-ink truncate block max-w-[150px]" 
                             title={container.image}
                           >
                             {container.image}
@@ -586,10 +588,10 @@ export const Containers = () => {
                           <span className={clsx(
                             "inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border",
                             isRunning 
-                              ? "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/20"
+                              ? "bg-healthy/10 text-healthy border-healthy/30 dark:border-healthy/20"
                               : container.state === 'exited'
-                                ? "bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-500/20"
-                                : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700"
+                                ? "bg-critical/10 text-critical border-critical/30 dark:border-critical/20"
+                                : "bg-elevated text-ink-muted border-border"
                           )}>
                             <span>{isRunning ? '▷' : '▢'}</span>
                             <span className="capitalize">{container.state}</span>
@@ -597,38 +599,38 @@ export const Containers = () => {
                         </td>
 
                         {/* Uptime / Status */}
-                        <td className="px-4 py-3 align-middle whitespace-nowrap text-slate-500 text-[11px]">
+                        <td className="px-4 py-3 align-middle whitespace-nowrap text-ink-muted text-[11px]">
                           {container.status}
                         </td>
 
                         {/* CPU */}
-                        <td className="px-4 py-3 align-middle font-mono text-xs text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                        <td className="px-4 py-3 align-middle font-mono text-xs text-ink whitespace-nowrap">
                           {container.cpu_usage || '0.00%'}
                         </td>
 
                         {/* Memory */}
-                        <td className="px-4 py-3 align-middle font-mono text-xs text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                        <td className="px-4 py-3 align-middle font-mono text-xs text-ink whitespace-nowrap">
                           {container.memory_usage || '0 B'}
                         </td>
 
                         {/* Net I/O */}
-                        <td className="px-4 py-3 align-middle font-mono text-[11px] text-slate-600 dark:text-slate-400 whitespace-nowrap" title={`${formatNetBytes(container.network_rx)} received / ${formatNetBytes(container.network_tx)} sent`}>
+                        <td className="px-4 py-3 align-middle font-mono text-[11px] text-ink-muted whitespace-nowrap" title={`${formatNetBytes(container.network_rx)} received / ${formatNetBytes(container.network_tx)} sent`}>
                           ↓{formatNetBytes(container.network_rx)} ↑{formatNetBytes(container.network_tx)}
                         </td>
 
                         {/* Disk I/O */}
-                        <td className="px-4 py-3 align-middle font-mono text-[11px] text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                        <td className="px-4 py-3 align-middle font-mono text-[11px] text-ink-muted whitespace-nowrap">
                           {container.disk_io || '0 B / 0 B'}
                         </td>
 
                         {/* IP Address */}
                         <td className="px-4 py-3 align-middle font-mono text-xs whitespace-nowrap">
                           {container.ip_address ? (
-                            <span className="text-cyan-700 dark:text-cyan-400 bg-cyan-50 dark:bg-cyan-500/10 px-1.5 py-0.5 rounded border border-cyan-200 dark:border-cyan-500/20">
+                            <span className="text-ice bg-ice/10 px-1.5 py-0.5 rounded border border-ice/30 dark:border-ice/20">
                               {container.ip_address}
                             </span>
                           ) : (
-                            <span className="text-slate-400">-</span>
+                            <span className="text-ink-muted">-</span>
                           )}
                         </td>
 
@@ -645,16 +647,16 @@ export const Containers = () => {
                         {/* Stack */}
                         <td className="px-4 py-3 align-middle font-mono text-xs whitespace-nowrap">
                           {stackName ? (
-                            <span className="text-purple-700 dark:text-purple-400 bg-purple-50 dark:bg-purple-500/10 px-1.5 py-0.5 rounded border border-purple-200 dark:border-purple-500/20">
+                            <span className="text-copper bg-copper/10 px-1.5 py-0.5 rounded border border-copper/30 dark:border-copper/20">
                               {stackName}
                             </span>
                           ) : (
-                            <span className="text-slate-400">-</span>
+                            <span className="text-ink-muted">-</span>
                           )}
                         </td>
 
                         {/* Actions */}
-                        <td className="px-4 py-3 align-middle text-right whitespace-nowrap sticky right-0 z-10 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-white/[0.03] shadow-[-2px_0_4px_-2px_rgba(0,0,0,0.1)]">
+                        <td className="px-4 py-3 align-middle text-right whitespace-nowrap sticky right-0 z-10 bg-surface group-hover:bg-elevated dark:group-hover:bg-surface/[0.03] shadow-[-2px_0_4px_-2px_rgba(0,0,0,0.1)]">
                           <div className="flex items-center justify-end space-x-1 opacity-90 group-hover:opacity-100">
                             {/* Start/Stop */}
                             <button 
@@ -663,10 +665,10 @@ export const Containers = () => {
                               className={clsx(
                                 "p-1.5 rounded-lg transition-colors",
                                 isRunning && isSystem
-                                  ? "opacity-20 cursor-not-allowed text-slate-400"
+                                  ? "opacity-20 cursor-not-allowed text-ink-muted"
                                   : isRunning 
-                                    ? "hover:bg-amber-500/10 text-amber-500" 
-                                    : "hover:bg-emerald-500/10 text-emerald-500"
+                                    ? "hover:bg-warning/10 text-warning" 
+                                    : "hover:bg-healthy/10 text-healthy"
                               )}
                               title={isRunning && isSystem ? "Protected: Conman core system container cannot be stopped from itself" : isRunning ? 'Stop Container' : 'Start Container'}
                             >
@@ -676,7 +678,7 @@ export const Containers = () => {
                             {/* Restart */}
                             <button
                               onClick={() => handleActionClick(container.id, 'restart')}
-                              className="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-white/10 text-slate-400 hover:text-cyan-500 transition-colors"
+                              className="p-1.5 rounded-lg hover:bg-elevated dark:hover:bg-surface/10 text-ink-muted hover:bg-ice-strong transition-colors"
                               title="Restart Container"
                             >
                               <ArrowPathIcon className="w-4 h-4" />
@@ -685,7 +687,7 @@ export const Containers = () => {
                             {/* Terminal / Exec */}
                             <Link
                               to={`/containers/${container.id}`}
-                              className="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-white/10 text-slate-400 hover:text-indigo-500 transition-colors"
+                              className="p-1.5 rounded-lg hover:bg-elevated dark:hover:bg-surface/10 text-ink-muted hover:text-info/85 transition-colors"
                               title="Open Terminal / Shell"
                             >
                               <CommandLineIcon className="w-4 h-4" />
@@ -694,7 +696,7 @@ export const Containers = () => {
                             {/* Logs */}
                             <Link 
                               to={`/containers/${container.id}/logs`} 
-                              className="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-white/10 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors" 
+                              className="p-1.5 rounded-lg hover:bg-elevated dark:hover:bg-surface/10 text-ink-muted hover:text-ink transition-colors" 
                               title="View Logs"
                             >
                               <DocumentTextIcon className="w-4 h-4" />
@@ -703,7 +705,7 @@ export const Containers = () => {
                             {/* Inspect */}
                             <button 
                               onClick={(e) => handleInspect(container.id, e)}
-                              className="p-1.5 rounded-lg hover:bg-cyan-500/10 text-slate-400 hover:text-cyan-500 transition-colors"
+                              className="p-1.5 rounded-lg hover:bg-ice/10 text-ink-muted hover:bg-ice-strong transition-colors"
                               title="Inspect JSON"
                             >
                               <EyeIcon className="w-4 h-4" />
@@ -716,8 +718,8 @@ export const Containers = () => {
                               className={clsx(
                                 "p-1.5 rounded-lg transition-colors",
                                 isSystem
-                                  ? "opacity-20 cursor-not-allowed text-slate-400"
-                                  : "hover:bg-rose-500/10 text-slate-400 hover:text-rose-500"
+                                  ? "opacity-20 cursor-not-allowed text-ink-muted"
+                                  : "hover:bg-critical/10 text-ink-muted hover:text-critical/85"
                               )}
                               title={isSystem ? "Protected: Conman core system container cannot be removed from itself" : "Remove Container"}
                             >
@@ -753,29 +755,29 @@ export const Containers = () => {
                 layout
                 className="h-full flex flex-col"
               >
-              <GlassCard className="p-0 overflow-hidden hover:ring-1 hover:ring-cyan-500/30 transition-all duration-300 group h-full flex flex-col justify-between hover:z-20 focus-within:z-30">
+              <GlassCard className="p-0 overflow-hidden hover:ring-1 hover:ring-ice/30 transition-all duration-300 group h-full flex flex-col justify-between hover:z-20 focus-within:z-30">
                 <div>
                   {/* Standardized Header Slot */}
-                  <div className="p-4 border-b border-slate-200 dark:border-slate-700/50 flex justify-between items-start bg-slate-50/30 dark:bg-slate-800/30 min-h-[82px]">
+                  <div className="p-4 border-b border-border/50 flex justify-between items-start bg-elevated/30 min-h-[82px]">
                       <div className="flex items-start space-x-2.5 min-w-0 flex-1">
                           <div className={`w-3 h-3 mt-1.5 rounded-full ${getStatusColor(container.state)} transition-all duration-500 flex-shrink-0`}></div>
                           <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-1.5 flex-wrap">
                                   <Link to={'/containers/' + container.id} className="min-w-0">
-                                      <h3 className="font-semibold text-base text-slate-800 dark:text-slate-100 group-hover:text-cyan-600 dark:group-hover:text-cyan-400 transition-colors cursor-pointer truncate max-w-[160px] sm:max-w-[190px]" title={container.name}>
+                                      <h3 className="font-semibold text-base text-ink group-hover:bg-ice-strong dark:group-hover:bg-ice-strong transition-colors cursor-pointer truncate max-w-[160px] sm:max-w-[190px]" title={container.name}>
                                           {container.name}
                                       </h3>
                                   </Link>
                                   {isSystem && (
-                                      <span className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-cyan-50 dark:bg-cyan-500/10 text-cyan-700 dark:text-cyan-400 border border-cyan-200 dark:border-cyan-500/20 flex items-center gap-0.5 shrink-0" title="Protected: Conman System Container">
-                                          <ShieldCheckIcon className="w-3 h-3 text-cyan-600 dark:text-cyan-400" />
+                                      <span className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-ice/10 text-ice border border-ice/30 dark:border-ice/20 flex items-center gap-0.5 shrink-0" title="Protected: Conman System Container">
+                                          <ShieldCheckIcon className="w-3 h-3 text-ice" />
                                           System
                                       </span>
                                   )}
                               </div>
                               <div className="flex items-center gap-1.5 mt-1 flex-wrap">
-                                  <p className="text-[11px] font-mono text-slate-500 bg-slate-200/80 dark:bg-slate-700/60 px-1.5 py-0.5 rounded truncate max-w-[140px]" title={container.image}>{container.image}</p>
-                                  <p className="text-[11px] text-slate-400 truncate max-w-[120px]" title={container.status}>{container.status}</p>
+                                  <p className="text-[11px] font-mono text-ink-muted bg-elevated/80 px-1.5 py-0.5 rounded truncate max-w-[140px]" title={container.image}>{container.image}</p>
+                                  <p className="text-[11px] text-ink-muted truncate max-w-[120px]" title={container.status}>{container.status}</p>
                               </div>
                           </div>
                       </div>
@@ -788,10 +790,10 @@ export const Containers = () => {
                               className={clsx(
                                   "p-1.5 rounded-lg transition-colors",
                                   isRunning && isSystem
-                                      ? "opacity-20 cursor-not-allowed text-slate-400"
+                                      ? "opacity-20 cursor-not-allowed text-ink-muted"
                                       : isRunning
-                                          ? "hover:bg-amber-500/10 text-amber-500"
-                                          : "hover:bg-emerald-500/10 text-emerald-500"
+                                          ? "hover:bg-warning/10 text-warning"
+                                          : "hover:bg-healthy/10 text-healthy"
                               )}
                               title={isRunning && isSystem ? "Protected: Conman core system container cannot be stopped from itself" : isRunning ? 'Stop Container' : 'Start Container'}
                           >
@@ -801,7 +803,7 @@ export const Containers = () => {
                           {/* 3-Dot Dropdown Menu */}
                           <Menu as="div" className="relative inline-block text-left">
                             <Menu.Button 
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-white/10 transition-colors"
+                              className="p-1.5 rounded-lg text-ink-muted hover:text-ink dark:hover:text-ink hover:bg-elevated/60 dark:hover:bg-surface/10 transition-colors"
                               title="More Options"
                             >
                               <EllipsisVerticalIcon className="w-4 h-4" />
@@ -816,7 +818,7 @@ export const Containers = () => {
                               leaveFrom="transform opacity-100 scale-100"
                               leaveTo="transform opacity-0 scale-95"
                             >
-                              <Menu.Items className="absolute right-0 mt-2 w-44 origin-top-right rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl focus:outline-none z-50 p-1 divide-y divide-slate-100 dark:divide-slate-800">
+                              <Menu.Items className="absolute right-0 mt-2 w-44 origin-top-right rounded-xl bg-surface border border-border shadow-xl focus:outline-none z-50 p-1 divide-y divide-border">
                                 <div className="py-1">
                                   {/* Restart */}
                                   <Menu.Item>
@@ -825,10 +827,10 @@ export const Containers = () => {
                                         onClick={() => handleActionClick(container.id, 'restart')}
                                         className={clsx(
                                           "w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-lg transition-colors",
-                                          active ? "bg-cyan-50 dark:bg-cyan-500/10 text-cyan-600 dark:text-cyan-400" : "text-slate-700 dark:text-slate-300"
+                                          active ? "bg-ice/10 text-ice" : "text-ink"
                                         )}
                                       >
-                                        <ArrowPathIcon className="w-3.5 h-3.5 text-cyan-500" />
+                                        <ArrowPathIcon className="w-3.5 h-3.5 text-ice" />
                                         <span>Restart</span>
                                       </button>
                                     )}
@@ -841,10 +843,10 @@ export const Containers = () => {
                                         to={`/containers/${container.id}`}
                                         className={clsx(
                                           "w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-lg transition-colors",
-                                          active ? "bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400" : "text-slate-700 dark:text-slate-300"
+                                          active ? "bg-info/10 text-info" : "text-ink"
                                         )}
                                       >
-                                        <CommandLineIcon className="w-3.5 h-3.5 text-indigo-500" />
+                                        <CommandLineIcon className="w-3.5 h-3.5 text-info" />
                                         <span>Terminal / Exec</span>
                                       </Link>
                                     )}
@@ -857,10 +859,10 @@ export const Containers = () => {
                                         to={`/containers/${container.id}/logs`}
                                         className={clsx(
                                           "w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-lg transition-colors",
-                                          active ? "bg-purple-50 dark:bg-purple-500/10 text-purple-600 dark:text-purple-400" : "text-slate-700 dark:text-slate-300"
+                                          active ? "bg-copper/10 text-copper" : "text-ink"
                                         )}
                                       >
-                                        <DocumentTextIcon className="w-3.5 h-3.5 text-purple-500" />
+                                        <DocumentTextIcon className="w-3.5 h-3.5 text-copper" />
                                         <span>View Logs</span>
                                       </Link>
                                     )}
@@ -873,10 +875,10 @@ export const Containers = () => {
                                         onClick={(e) => handleInspect(container.id, e)}
                                         className={clsx(
                                           "w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-lg transition-colors",
-                                          active ? "bg-sky-50 dark:bg-sky-500/10 text-sky-600 dark:text-sky-400" : "text-slate-700 dark:text-slate-300"
+                                          active ? "bg-ice/10 text-ice" : "text-ink"
                                         )}
                                       >
-                                        <EyeIcon className="w-3.5 h-3.5 text-sky-500" />
+                                        <EyeIcon className="w-3.5 h-3.5 text-ice" />
                                         <span>Inspect Details</span>
                                       </button>
                                     )}
@@ -893,14 +895,14 @@ export const Containers = () => {
                                         className={clsx(
                                           "w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-lg transition-colors",
                                           isSystem 
-                                            ? "opacity-30 cursor-not-allowed text-slate-400" 
+                                            ? "opacity-30 cursor-not-allowed text-ink-muted" 
                                             : active 
-                                              ? "bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400" 
-                                              : "text-rose-600 dark:text-rose-400"
+                                              ? "bg-critical/10 text-critical" 
+                                              : "text-critical"
                                         )}
                                         title={isSystem ? "System container cannot be removed" : "Remove container"}
                                       >
-                                        <TrashIcon className="w-3.5 h-3.5 text-rose-500" />
+                                        <TrashIcon className="w-3.5 h-3.5 text-critical" />
                                         <span>Remove</span>
                                       </button>
                                     )}
@@ -913,16 +915,16 @@ export const Containers = () => {
                   </div>
 
                   {/* Standardized IP & Ports Slot (Consistent Height Across All Cards) */}
-                  <div className="px-4 py-2 bg-slate-50/70 dark:bg-slate-900/40 border-b border-slate-200 dark:border-slate-700/50 flex flex-wrap items-center justify-between gap-2 text-xs min-h-[38px]">
+                  <div className="px-4 py-2 bg-elevated/70 border-b border-border/50 flex flex-wrap items-center justify-between gap-2 text-xs min-h-[38px]">
                     {container.ip_address ? (
                       <div className="flex items-center gap-1 font-mono text-[11px]">
-                        <span className="text-slate-400">IP:</span>
-                        <span className="text-cyan-700 dark:text-cyan-400 font-semibold">{container.ip_address}</span>
+                        <span className="text-ink-muted">IP:</span>
+                        <span className="text-ice font-semibold">{container.ip_address}</span>
                       </div>
                     ) : (
-                      <div className="flex items-center gap-1 font-mono text-[11px] text-slate-400">
+                      <div className="flex items-center gap-1 font-mono text-[11px] text-ink-muted">
                         <span>IP:</span>
-                        <span className="text-slate-400 italic">None</span>
+                        <span className="text-ink-muted italic">None</span>
                       </div>
                     )}
 
@@ -938,38 +940,38 @@ export const Containers = () => {
                 {/* Standardized Metrics & Stats Footer */}
                 <div className="p-4 grid grid-cols-2 gap-4 flex-1 flex flex-col justify-between">
                     <div className="space-y-1">
-                        <p className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">CPU Usage</p>
+                        <p className="text-[11px] font-medium text-ink-muted uppercase tracking-wider">CPU Usage</p>
                         <div className="flex items-end space-x-2">
-                            <span className="text-lg font-bold text-slate-700 dark:text-slate-200">{container.cpu_usage || '0.00%'}</span>
+                            <span className="text-lg font-bold text-ink">{container.cpu_usage || '0.00%'}</span>
                             <div className="h-6 w-20 flex-shrink-0">
                               {statsHistory[container.id]?.cpu?.length > 0 && (
                                 <AreaChart width={80} height={24} data={statsHistory[container.id].cpu}>
-                                  <Area type="monotone" dataKey="value" stroke="#0ea5e9" fill="#0ea5e9" fillOpacity={0.1} strokeWidth={2} isAnimationActive={false} />
+                                  <Area type="monotone" dataKey="value" stroke={chartColors.cpu} fill={chartColors.cpu} fillOpacity={0.1} strokeWidth={2} isAnimationActive={false} />
                                 </AreaChart>
                               )}
                             </div>
                         </div>
                     </div>
                     <div className="space-y-1">
-                        <p className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Memory</p>
+                        <p className="text-[11px] font-medium text-ink-muted uppercase tracking-wider">Memory</p>
                         <div className="flex items-end space-x-2">
-                            <span className="text-lg font-bold text-slate-700 dark:text-slate-200">{container.memory_usage || '0 B'}</span>
+                            <span className="text-lg font-bold text-ink">{container.memory_usage || '0 B'}</span>
                             <div className="h-6 w-20 flex-shrink-0">
                               {statsHistory[container.id]?.mem?.length > 0 && (
                                 <AreaChart width={80} height={24} data={statsHistory[container.id].mem}>
-                                  <Area type="monotone" dataKey="value" stroke="#8b5cf6" fill="#8b5cf6" fillOpacity={0.1} strokeWidth={2} isAnimationActive={false} />
+                                  <Area type="monotone" dataKey="value" stroke={chartColors.memory} fill={chartColors.memory} fillOpacity={0.1} strokeWidth={2} isAnimationActive={false} />
                                 </AreaChart>
                               )}
                             </div>
                         </div>
                     </div>
-                    <div className="space-y-1 pt-2 border-t border-slate-100 dark:border-slate-800/60 mt-auto">
-                        <p className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Net I/O</p>
-                        <p className="text-xs font-mono text-slate-400">↓{formatNetBytes(container.network_rx)} ↑{formatNetBytes(container.network_tx)}</p>
+                    <div className="space-y-1 pt-2 border-t border-border/60 mt-auto">
+                        <p className="text-[11px] font-medium text-ink-muted uppercase tracking-wider">Net I/O</p>
+                        <p className="text-xs font-mono text-ink-muted">↓{formatNetBytes(container.network_rx)} ↑{formatNetBytes(container.network_tx)}</p>
                     </div>
-                    <div className="space-y-1 pt-2 border-t border-slate-100 dark:border-slate-800/60 mt-auto">
-                        <p className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Block I/O</p>
-                        <p className="text-xs font-mono text-slate-400">{container.disk_io || '0 B / 0 B'}</p>
+                    <div className="space-y-1 pt-2 border-t border-border/60 mt-auto">
+                        <p className="text-[11px] font-medium text-ink-muted uppercase tracking-wider">Block I/O</p>
+                        <p className="text-xs font-mono text-ink-muted">{container.disk_io || '0 B / 0 B'}</p>
                     </div>
                 </div>
               </GlassCard>
@@ -977,7 +979,7 @@ export const Containers = () => {
             );
           })}
           {filteredContainers.length === 0 && (
-              <div className="col-span-full py-12 text-center text-slate-500">
+              <div className="col-span-full py-12 text-center text-ink-muted">
                   <p>No containers found matching filters.</p>
               </div>
           )}

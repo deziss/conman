@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { Terminal as XTerm } from 'xterm';
+import { terminalTheme } from '../lib/theme';
 import { FitAddon } from 'xterm-addon-fit';
 import { SearchAddon } from 'xterm-addon-search';
 import { 
@@ -337,38 +338,16 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
   // Update theme dynamically
   useEffect(() => {
     if (!xtermRef.current) return;
-    const isDark = theme === 'dark';
-    xtermRef.current.options.theme = isDark ? {
-      background: '#0f172a',
-      foreground: '#e2e8f0',
-      cursor: '#22d3ee',
-      selectionBackground: 'rgba(34, 211, 238, 0.3)',
-    } : {
-      background: '#ffffff',
-      foreground: '#0f172a',
-      cursor: '#0284c7',
-      selectionBackground: 'rgba(14, 165, 233, 0.25)',
-    };
+    xtermRef.current.options.theme = terminalTheme();
   }, [theme]);
 
   // Initialize XTerm
   useEffect(() => {
     if (!terminalRef.current) return;
 
-    const isDark = theme === 'dark';
     const term = new XTerm({
-      theme: isDark ? {
-        background: '#0f172a',
-        foreground: '#e2e8f0',
-        cursor: '#22d3ee',
-        selectionBackground: 'rgba(34, 211, 238, 0.3)',
-      } : {
-        background: '#ffffff',
-        foreground: '#0f172a',
-        cursor: '#0284c7',
-        selectionBackground: 'rgba(14, 165, 233, 0.25)',
-      },
-      fontFamily: 'JetBrains Mono, Consolas, monospace',
+      theme: terminalTheme(),
+      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
       fontSize: 12,
       lineHeight: 1.4,
       cursorBlink: false,
@@ -465,9 +444,9 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
   };
 
   return (
-    <div className="flex flex-col h-full bg-white dark:bg-slate-950 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-800 shadow-xl">
+    <div className="flex flex-col h-full bg-surface rounded-lg overflow-hidden border border-border shadow-xl">
       {/* Top Toolbar: Grafana-style controls */}
-      <div className="flex flex-wrap items-center justify-between px-3 py-2 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 gap-2">
+      <div className="flex flex-wrap items-center justify-between px-3 py-2 bg-surface border-b border-border gap-2">
          
          {/* Left: Tail & Time Selectors */}
          <div className="flex items-center space-x-2">
@@ -475,7 +454,7 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
              <select 
                  value={tailCount}
                  onChange={(e) => setTailCount(e.target.value)}
-                 className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-xs text-slate-700 dark:text-slate-200 px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                 className="bg-elevated border border-border rounded text-xs text-ink px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-ice"
              >
                  {TAIL_OPTIONS.map(opt => (
                      <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -486,7 +465,7 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
              <select 
                  value={timeRange}
                  onChange={(e) => setTimeRange(e.target.value)}
-                 className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-xs text-slate-700 dark:text-slate-200 px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                 className="bg-elevated border border-border rounded text-xs text-ink px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-ice"
              >
                  {TIME_RANGES.map(opt => (
                      <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -501,11 +480,11 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
                  className={clsx(
                      "flex items-center space-x-1 px-2 py-1 rounded text-xs font-medium transition-all",
                      levelFilters.error 
-                         ? "bg-rose-50 dark:bg-rose-500/20 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-500/30" 
-                         : "bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700 opacity-60"
+                         ? "bg-critical/10 dark:bg-critical/20 text-critical border border-critical/30" 
+                         : "bg-elevated text-ink-muted border border-border opacity-60"
                  )}
              >
-                 <XCircleIcon className="w-3 h-3 text-rose-500" />
+                 <XCircleIcon className="w-3 h-3 text-critical" />
                  <span>ERR</span>
                  {levelCounts.error > 0 && <span className="ml-1 text-[10px] opacity-75">({levelCounts.error})</span>}
              </button>
@@ -514,11 +493,11 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
                  className={clsx(
                      "flex items-center space-x-1 px-2 py-1 rounded text-xs font-medium transition-all",
                      levelFilters.warn 
-                         ? "bg-amber-50 dark:bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-500/30" 
-                         : "bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700 opacity-60"
+                         ? "bg-warning/10 dark:bg-warning/20 text-warning border border-warning/30" 
+                         : "bg-elevated text-ink-muted border border-border opacity-60"
                  )}
              >
-                 <ExclamationTriangleIcon className="w-3 h-3 text-amber-500" />
+                 <ExclamationTriangleIcon className="w-3 h-3 text-warning" />
                  <span>WARN</span>
                  {levelCounts.warn > 0 && <span className="ml-1 text-[10px] opacity-75">({levelCounts.warn})</span>}
              </button>
@@ -527,11 +506,11 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
                  className={clsx(
                      "flex items-center space-x-1 px-2 py-1 rounded text-xs font-medium transition-all",
                      levelFilters.info 
-                         ? "bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/30" 
-                         : "bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700 opacity-60"
+                         ? "bg-healthy/10 dark:bg-healthy/20 text-healthy border border-healthy/30" 
+                         : "bg-elevated text-ink-muted border border-border opacity-60"
                  )}
              >
-                 <InformationCircleIcon className="w-3 h-3 text-emerald-500" />
+                 <InformationCircleIcon className="w-3 h-3 text-healthy" />
                  <span>INFO</span>
                  {levelCounts.info > 0 && <span className="ml-1 text-[10px] opacity-75">({levelCounts.info})</span>}
              </button>
@@ -540,11 +519,11 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
                  className={clsx(
                      "flex items-center space-x-1 px-2 py-1 rounded text-xs font-medium transition-all",
                      levelFilters.debug 
-                         ? "bg-blue-50 dark:bg-blue-500/20 text-blue-700 dark:text-blue-400 border border-blue-200 dark:border-blue-500/30" 
-                         : "bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700 opacity-60"
+                         ? "bg-info/10 dark:bg-info/20 text-info border border-info/30" 
+                         : "bg-elevated text-ink-muted border border-border opacity-60"
                  )}
              >
-                 <BugAntIcon className="w-3 h-3 text-blue-500" />
+                 <BugAntIcon className="w-3 h-3 text-info" />
                  <span>DEBUG</span>
                  {levelCounts.debug > 0 && <span className="ml-1 text-[10px] opacity-75">({levelCounts.debug})</span>}
              </button>
@@ -552,23 +531,23 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
 
          {/* Right: Line count & Live indicator */}
          <div className="flex items-center space-x-3">
-             <div className="text-xs text-slate-500 font-mono">
+             <div className="text-xs text-ink-muted font-mono">
                  {visibleLines.toLocaleString()} / {totalLines.toLocaleString()} lines
              </div>
              {/* WebSocket status dot */}
              <span title={wsStatus} className="flex items-center gap-1 text-xs font-mono">
                  <span className={`w-2 h-2 rounded-full ${
-                     wsStatus === 'connected' ? 'bg-emerald-500' :
-                     wsStatus === 'connecting' ? 'bg-amber-500 animate-pulse' :
-                     'bg-rose-500'
+                     wsStatus === 'connected' ? 'bg-healthy' :
+                     wsStatus === 'connecting' ? 'bg-warning animate-pulse' :
+                     'bg-critical'
                  }`} />
              </span>
              <button
                  onClick={togglePause}
                  className={`flex items-center px-3 py-1.5 text-xs rounded transition-colors font-medium border ${
                      !isPlaying
-                     ? 'bg-amber-50 dark:bg-amber-500/20 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-500/30'
-                     : 'bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/30'
+                     ? 'bg-warning/10 dark:bg-warning/20 text-warning border-warning/30'
+                     : 'bg-healthy/10 dark:bg-healthy/20 text-healthy border-healthy/30'
                  }`}
              >
                  {!isPlaying ? <PauseIcon className="w-3 h-3 mr-1.5" /> : <PlayIcon className="w-3 h-3 mr-1.5" />}
@@ -578,34 +557,34 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
       </div>
 
       {/* Search/Filter Toolbar */}
-      <div className="flex items-center justify-between px-3 py-2 bg-slate-100/50 dark:bg-slate-900/50 border-b border-slate-200 dark:border-slate-800/50 gap-3">
+      <div className="flex items-center justify-between px-3 py-2 bg-elevated/50 border-b border-border gap-3">
          <div className="flex items-center space-x-2 flex-1 max-w-2xl">
             {/* Filter (Grep) */}
             <div className="relative flex-1">
-                 <AdjustmentsHorizontalIcon className="w-4 h-4 text-emerald-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                 <AdjustmentsHorizontalIcon className="w-4 h-4 text-healthy absolute left-3 top-1/2 -translate-y-1/2" />
                  <input 
                     type="text" 
                     placeholder="Filter logs (grep)..." 
                     value={grepTerm}
                     onChange={(e) => { setGrepTerm(e.target.value); grepTermRef.current = e.target.value; reRenderLogs(); }}
-                    className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700/50 rounded text-xs text-slate-900 dark:text-emerald-100 pl-9 pr-2 py-1.5 focus:outline-none focus:border-emerald-500 transition-colors placeholder:text-slate-400 dark:placeholder:text-slate-500"
+                    className="w-full bg-elevated border border-border/50 rounded text-xs text-ink pl-9 pr-2 py-1.5 focus:outline-none focus:border-healthy transition-colors placeholder:text-ink-muted dark:placeholder:text-ink-muted"
                  />
             </div>
             
             {/* Search (Find) */}
             <div className="relative flex-1">
-                 <MagnifyingGlassIcon className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                 <MagnifyingGlassIcon className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2" />
                  <input 
                     type="text" 
                     placeholder="Find in view..." 
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
-                    className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700/50 rounded text-xs text-slate-900 dark:text-slate-200 pl-9 pr-2 py-1.5 focus:outline-none focus:border-cyan-500 transition-colors placeholder:text-slate-400 dark:placeholder:text-slate-500"
+                    className="w-full bg-elevated border border-border/50 rounded text-xs text-ink pl-9 pr-2 py-1.5 focus:outline-none focus:border-ice transition-colors placeholder:text-ink-muted dark:placeholder:text-ink-muted"
                  />
             </div>
             <div className="flex space-x-1">
-                <button onClick={handleSearchPrev} className="p-1 hover:bg-slate-200 dark:hover:bg-slate-700 rounded text-slate-500 dark:text-slate-400"><ChevronUpIcon className="w-4 h-4" /></button>
-                <button onClick={handleSearchNext} className="p-1 hover:bg-slate-200 dark:hover:bg-slate-700 rounded text-slate-500 dark:text-slate-400"><ChevronDownIcon className="w-4 h-4" /></button>
+                <button onClick={handleSearchPrev} className="p-1 hover:bg-elevated dark:hover:bg-elevated rounded text-ink-muted"><ChevronUpIcon className="w-4 h-4" /></button>
+                <button onClick={handleSearchNext} className="p-1 hover:bg-elevated dark:hover:bg-elevated rounded text-ink-muted"><ChevronDownIcon className="w-4 h-4" /></button>
             </div>
          </div>
 
@@ -613,17 +592,17 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
          <div className="flex items-center space-x-2">
             
             {/* View Toggle */}
-            <div className="flex bg-slate-200/70 dark:bg-slate-800 rounded p-0.5 border border-slate-200 dark:border-slate-700">
+            <div className="flex bg-elevated/70 rounded p-0.5 border border-border">
                 <button
                     onClick={() => { viewModeRef.current = 'raw'; setViewMode('raw'); }}
-                    className={`p-1 rounded text-xs font-medium transition-all ${viewMode === 'raw' ? 'bg-white dark:bg-slate-600 text-slate-900 dark:text-white shadow-sm' : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'}`}
+                    className={`p-1 rounded text-xs font-medium transition-all ${viewMode === 'raw' ? 'bg-surface text-ink shadow-sm' : 'text-ink-muted hover:text-ink'}`}
                     title="Terminal View"
                 >
                     <CommandLineIcon className="w-4 h-4" />
                 </button>
                 <button
                     onClick={() => { viewModeRef.current = 'table'; setViewMode('table'); reRenderLogs(); }}
-                    className={`p-1 rounded text-xs font-medium transition-all ${viewMode === 'table' ? 'bg-cyan-500 text-white shadow-sm' : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'}`}
+                    className={`p-1 rounded text-xs font-medium transition-all ${viewMode === 'table' ? 'bg-ice text-on-accent shadow-sm' : 'text-ink-muted hover:text-ink'}`}
                     title="Structured Table View"
                 >
                     <TableCellsIcon className="w-4 h-4" />
@@ -633,7 +612,7 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
             {/* Toggles */}
             <button
                 onClick={() => { const next = !showTimestamps; setShowTimestamps(next); showTimestampsRef.current = next; reRenderLogs(); }}
-                className={`p-1.5 rounded transition-colors border ${showTimestamps ? 'bg-cyan-50 dark:bg-cyan-500/10 text-cyan-700 dark:text-cyan-400 border-cyan-200 dark:border-cyan-500/20' : 'text-slate-400 border-transparent hover:text-slate-600 dark:hover:text-slate-300'}`}
+                className={`p-1.5 rounded transition-colors border ${showTimestamps ? 'bg-ice/10 text-ice border-ice/30 dark:border-ice/20' : 'text-ink-muted border-transparent hover:text-ink'}`}
                 title="Toggle Timestamps"
             >
                 <ClockIcon className="w-4 h-4" />
@@ -641,25 +620,25 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
 
              <button
                 onClick={() => { const next = !dedup; setDedup(next); dedupRef.current = next; reRenderLogs(); }}
-                className={`p-1.5 rounded transition-colors border ${dedup ? 'bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border-indigo-200 dark:border-indigo-500/20' : 'text-slate-400 border-transparent hover:text-slate-600 dark:hover:text-slate-300'}`}
+                className={`p-1.5 rounded transition-colors border ${dedup ? 'bg-info/10 text-info border-info/30 dark:border-info/20' : 'text-ink-muted border-transparent hover:text-ink'}`}
                 title="Toggle Deduplication (Unique)"
             >
                 <Bars3BottomLeftIcon className="w-4 h-4" />
             </button>
 
-            <div className="h-4 w-px bg-slate-200 dark:bg-slate-700" />
+            <div className="h-4 w-px bg-elevated" />
 
             {/* Scroll buttons */}
             <button 
                 onClick={scrollToTop} 
-                className="p-1.5 text-slate-400 hover:text-cyan-600 dark:hover:text-cyan-400 hover:bg-slate-100 dark:hover:bg-cyan-500/10 rounded transition-colors"
+                className="p-1.5 text-ink-muted hover:bg-ice-strong dark:hover:bg-ice-strong hover:bg-elevated dark:hover:bg-ice/10 rounded transition-colors"
                 title="Scroll to Top"
             >
                 <ChevronDoubleUpIcon className="w-4 h-4" />
             </button>
             <button 
                 onClick={scrollToBottom} 
-                className="p-1.5 text-slate-400 hover:text-cyan-600 dark:hover:text-cyan-400 hover:bg-slate-100 dark:hover:bg-cyan-500/10 rounded transition-colors"
+                className="p-1.5 text-ink-muted hover:bg-ice-strong dark:hover:bg-ice-strong hover:bg-elevated dark:hover:bg-ice/10 rounded transition-colors"
                 title="Scroll to Bottom"
             >
                 <ChevronDoubleDownIcon className="w-4 h-4" />
@@ -668,7 +647,7 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
             {/* Clear button */}
             <button 
                 onClick={handleClear} 
-                className="p-1.5 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-rose-500/10 rounded transition-colors"
+                className="p-1.5 text-ink-muted hover:text-critical/85 dark:hover:text-critical/85 hover:bg-elevated dark:hover:bg-critical/10 rounded transition-colors"
                 title="Clear View"
             >
                 <TrashIcon className="w-4 h-4" />
@@ -677,7 +656,7 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
             {/* Download button */}
             <button 
                 onClick={handleDownload} 
-                className="p-1.5 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-100 dark:hover:bg-indigo-500/10 rounded transition-colors"
+                className="p-1.5 text-ink-muted hover:text-info/85 dark:hover:text-info/85 hover:bg-elevated dark:hover:bg-info/10 rounded transition-colors"
                 title="Download Logs"
             >
                 <ArrowDownTrayIcon className="w-4 h-4" />
@@ -686,7 +665,7 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
       </div>
 
       {/* Main Log Area */}
-      <div className="flex-1 min-h-0 relative bg-white dark:bg-[#0f172a]">
+      <div className="flex-1 min-h-0 relative bg-canvas">
           {viewMode === 'raw' ? (
               <div 
                   ref={terminalRef} 

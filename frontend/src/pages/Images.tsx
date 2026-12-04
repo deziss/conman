@@ -396,7 +396,7 @@ export const Images = () => {
 
     if (status.checking) {
       return (
-        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] bg-blue-500/10 text-blue-400 border border-blue-500/20 animate-pulse">
+        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] bg-info/10 text-info border border-info/20 animate-pulse">
           <ArrowPathIcon className="w-2.5 h-2.5 mr-1 animate-spin" />
           Checking...
         </span>
@@ -405,7 +405,7 @@ export const Images = () => {
     
     if (status.error) {
       return (
-        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] bg-rose-500/10 text-rose-400 border border-rose-500/20" title={status.error}>
+        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] bg-critical/10 text-critical border border-critical/20" title={status.error}>
           <ExclamationCircleIcon className="w-2.5 h-2.5 mr-1" />
           Error
         </span>
@@ -414,7 +414,7 @@ export const Images = () => {
     
     if (status.available === true) {
       return (
-        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 animate-pulse" title="A newer version is available">
+        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] bg-healthy/20 text-healthy border border-healthy/30 animate-pulse" title="A newer version is available">
           <ArrowUpCircleIcon className="w-2.5 h-2.5 mr-1" />
           {status.availableTag ? status.availableTag : 'Update Available'}
         </span>
@@ -423,7 +423,7 @@ export const Images = () => {
     
     if (status.available === false) {
       return (
-        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] bg-slate-500/20 text-slate-400 border border-slate-500/30">
+        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] bg-elevated/20 text-ink-muted border border-border/30">
           <CheckCircleIcon className="w-2.5 h-2.5 mr-1" />
           Up to date
         </span>
@@ -486,32 +486,32 @@ export const Images = () => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-3">
+          <h2 className="text-3xl font-bold tracking-tight text-ink flex items-center gap-3">
             <span>Images</span>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-500/20">
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-info/10 text-info border border-info/30 dark:border-info/20">
               {images.length}
             </span>
           </h2>
-          <p className="text-sm text-slate-500 mt-1">Docker image inventory and update management</p>
+          <p className="text-sm text-ink-muted mt-1">Docker image inventory and update management</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
           {currentHost && (
-            <span className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-medium">
-              <ServerStackIcon className="w-4 h-4 text-indigo-500" />
+            <span className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-elevated text-ink border border-border font-medium">
+              <ServerStackIcon className="w-4 h-4 text-info" />
               {currentHost.name}
             </span>
           )}
 
           {/* View Mode Toggle */}
-          <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-lg border border-slate-200 dark:border-slate-700">
+          <div className="flex items-center bg-elevated p-1 rounded-lg border border-border">
             <button
               onClick={() => handleViewModeChange('table')}
               className={clsx(
                 "p-1.5 rounded-md text-xs font-medium transition-all flex items-center gap-1.5",
                 viewMode === 'table'
-                  ? "bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm"
-                  : "text-slate-500 hover:text-slate-900 dark:hover:text-white"
+                  ? "bg-surface text-ink shadow-sm"
+                  : "text-ink-muted hover:text-ink"
               )}
               title="List / Table View"
             >
@@ -523,8 +523,8 @@ export const Images = () => {
               className={clsx(
                 "p-1.5 rounded-md text-xs font-medium transition-all flex items-center gap-1.5",
                 viewMode === 'grid'
-                  ? "bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm"
-                  : "text-slate-500 hover:text-slate-900 dark:hover:text-white"
+                  ? "bg-surface text-ink shadow-sm"
+                  : "text-ink-muted hover:text-ink"
               )}
               title="Cards / Grid View"
             >
@@ -536,17 +536,17 @@ export const Images = () => {
           <button
             onClick={checkAllUpdates}
             disabled={checkingAll}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition-colors disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-elevated hover:bg-border text-ink border border-border transition-colors disabled:opacity-50"
             title="Check all images for newer tags"
           >
-            <ArrowPathIcon className={clsx("w-3.5 h-3.5", checkingAll && "animate-spin text-indigo-500")} />
+            <ArrowPathIcon className={clsx("w-3.5 h-3.5", checkingAll && "animate-spin text-info")} />
             <span>Check Updates</span>
           </button>
 
           <button
             onClick={() => setConfirmPrune(true)}
             disabled={isPruning}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-rose-50 dark:bg-rose-500/10 hover:bg-rose-100 dark:hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-500/20 transition-colors disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-critical/10 hover:bg-critical/20 text-critical border border-critical/30 dark:border-critical/20 transition-colors disabled:opacity-50"
           >
             <TrashIcon className="w-3.5 h-3.5" />
             <span>Prune Unused</span>
@@ -556,8 +556,8 @@ export const Images = () => {
 
        {/* Pull Image Card */}
        <GlassCard className="p-4">
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-white mb-2 flex items-center gap-2">
-                <ArrowDownTrayIcon className="w-4 h-4 text-indigo-500" />
+            <h3 className="text-sm font-semibold text-ink mb-2 flex items-center gap-2">
+                <ArrowDownTrayIcon className="w-4 h-4 text-info" />
                 <span>Pull New Image</span>
             </h3>
             <form onSubmit={handlePullImage} className="flex gap-2">
@@ -566,12 +566,12 @@ export const Images = () => {
                     value={pullImageName}
                     onChange={(e) => setPullImageName(e.target.value)}
                     placeholder="e.g. nginx:alpine, redis:latest, postgres:16"
-                    className="flex-1 min-w-0 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-white/10 text-slate-900 dark:text-slate-100 placeholder-slate-400 rounded-lg px-3 py-1.5 text-xs focus:ring-2 focus:ring-indigo-500/50 outline-none transition-all"
+                    className="flex-1 min-w-0 bg-surface/50 border border-border text-ink placeholder:text-ink-muted/60 rounded-lg px-3 py-1.5 text-xs focus:ring-2 focus:ring-ice/50 outline-none transition-all"
                 />
                 <button
                     type="submit"
                     disabled={pulling || !pullImageName}
-                    className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white px-4 py-1.5 rounded-lg text-xs font-medium transition-all shadow-md shadow-indigo-500/20 whitespace-nowrap flex items-center gap-1.5"
+                    className="bg-copper hover:bg-copper-strong disabled:opacity-50 disabled:cursor-not-allowed text-on-accent px-4 py-1.5 rounded-lg text-xs font-medium transition-all shadow-md shadow-info/20 whitespace-nowrap flex items-center gap-1.5"
                 >
                     <ArrowDownTrayIcon className="w-3.5 h-3.5" />
                     <span>{pulling ? 'Pulling...' : 'Pull Image'}</span>
@@ -581,7 +581,7 @@ export const Images = () => {
 
         {/* Toolbar */}
       <GlassCard className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+        <span className="text-xs font-semibold text-ink">
           Showing {filteredImages.length} of {images.length} images
         </span>
         
@@ -589,7 +589,7 @@ export const Images = () => {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as any)}
-            className="bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-300 text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+            className="bg-surface/50 border border-border text-ink text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-ice/50"
           >
             <option value="all">All Statuses ({images.length})</option>
             <option value="used">Used ({images.filter(i => i.status === 'used').length})</option>
@@ -598,7 +598,7 @@ export const Images = () => {
           <select
             value={sortOrder}
             onChange={(e) => setSortOrder(e.target.value as any)}
-            className="bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-300 text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-500/50"
+            className="bg-surface/50 border border-border text-ink text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-ice/50"
           >
             <option value="created">Sort by Created</option>
             <option value="name">Sort by Name</option>
@@ -615,24 +615,24 @@ export const Images = () => {
 
       {/* --- TABLE / LIST VIEW --- */}
       {!loading && viewMode === 'table' && (
-        <GlassCard className="p-0 overflow-hidden shadow-xl border border-slate-200 dark:border-white/10">
+        <GlassCard className="p-0 overflow-hidden shadow-xl border border-border">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs text-slate-700 dark:text-slate-300">
-              <thead className="bg-slate-100/90 dark:bg-slate-900/90 text-slate-700 dark:text-slate-300 border-b border-slate-200 dark:border-white/10 uppercase font-semibold tracking-wider text-[11px] sticky top-0 backdrop-blur-sm z-10">
+            <table className="w-full text-left text-xs text-ink">
+              <thead className="bg-elevated/90 text-ink border-b border-border uppercase font-semibold tracking-wider text-[11px] sticky top-0 backdrop-blur-sm z-10">
                 <tr>
-                  <th className="px-4 py-3 min-w-[220px] sticky left-0 z-20 bg-slate-100 dark:bg-slate-900 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.15)]">Repository & Tag</th>
+                  <th className="px-4 py-3 min-w-[220px] sticky left-0 z-20 bg-elevated shadow-[2px_0_4px_-2px_rgba(0,0,0,0.15)]">Repository & Tag</th>
                   <th className="px-4 py-3 min-w-[130px]">Image ID</th>
-                  <th className="px-4 py-3 cursor-pointer select-none hover:text-cyan-600 dark:hover:text-cyan-400 transition-colors" onClick={() => toggleColumnSort('size')}>Size{sortIndicator('size')}</th>
-                  <th className="px-4 py-3 cursor-pointer select-none hover:text-cyan-600 dark:hover:text-cyan-400 transition-colors" onClick={() => toggleColumnSort('status')}>Status{sortIndicator('status')}</th>
-                  <th className="px-4 py-3 cursor-pointer select-none hover:text-cyan-600 dark:hover:text-cyan-400 transition-colors" onClick={() => toggleColumnSort('created')}>Created{sortIndicator('created')}</th>
-                  <th className="px-4 py-3 min-w-[140px] cursor-pointer select-none hover:text-cyan-600 dark:hover:text-cyan-400 transition-colors" onClick={() => toggleColumnSort('update_status')}>Update Status{sortIndicator('update_status')}</th>
-                  <th className="px-4 py-3 text-right sticky right-0 z-20 bg-slate-100 dark:bg-slate-900 shadow-[-2px_0_4px_-2px_rgba(0,0,0,0.15)]">Actions</th>
+                  <th className="px-4 py-3 cursor-pointer select-none hover:bg-ice-strong dark:hover:bg-ice-strong transition-colors" onClick={() => toggleColumnSort('size')}>Size{sortIndicator('size')}</th>
+                  <th className="px-4 py-3 cursor-pointer select-none hover:bg-ice-strong dark:hover:bg-ice-strong transition-colors" onClick={() => toggleColumnSort('status')}>Status{sortIndicator('status')}</th>
+                  <th className="px-4 py-3 cursor-pointer select-none hover:bg-ice-strong dark:hover:bg-ice-strong transition-colors" onClick={() => toggleColumnSort('created')}>Created{sortIndicator('created')}</th>
+                  <th className="px-4 py-3 min-w-[140px] cursor-pointer select-none hover:bg-ice-strong dark:hover:bg-ice-strong transition-colors" onClick={() => toggleColumnSort('update_status')}>Update Status{sortIndicator('update_status')}</th>
+                  <th className="px-4 py-3 text-right sticky right-0 z-20 bg-elevated shadow-[-2px_0_4px_-2px_rgba(0,0,0,0.15)]">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-white/5 font-sans">
+              <tbody className="divide-y divide-border dark:divide-white/5 font-sans">
                 {paginatedImages.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-6 py-12 text-center text-slate-500">
+                    <td colSpan={7} className="px-6 py-12 text-center text-ink-muted">
                       No images matching filters found.
                     </td>
                   </tr>
@@ -647,27 +647,27 @@ export const Images = () => {
                       <tr
                         key={img.id}
                         className={clsx(
-                          "transition-colors hover:bg-slate-50 dark:hover:bg-white/[0.03] group",
-                          isDeleting && "opacity-50 bg-rose-500/5",
-                          isSystem && "bg-cyan-500/[0.02]"
+                          "transition-colors hover:bg-elevated dark:hover:bg-surface/[0.03] group",
+                          isDeleting && "opacity-50 bg-critical/5",
+                          isSystem && "bg-ice/[0.02]"
                         )}
                       >
                         {/* Repository & Tag */}
-                        <td className="px-4 py-3 align-middle sticky left-0 z-10 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-white/[0.03] shadow-[2px_0_4px_-2px_rgba(0,0,0,0.1)]">
+                        <td className="px-4 py-3 align-middle sticky left-0 z-10 bg-surface group-hover:bg-elevated dark:group-hover:bg-surface/[0.03] shadow-[2px_0_4px_-2px_rgba(0,0,0,0.1)]">
                           <div className="flex items-center gap-2 flex-wrap min-w-0">
                             <Link
                               to={`/images/${encodeURIComponent(img.id)}`}
-                              className="font-semibold text-slate-900 dark:text-slate-100 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors truncate max-w-[200px]"
+                              className="font-semibold text-ink hover:text-info/85 dark:hover:text-info/85 transition-colors truncate max-w-[200px]"
                               title={img.repo_tags?.[0]}
                             >
                               {repo}
                             </Link>
-                            <span className="text-[10px] font-mono text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700">
+                            <span className="text-[10px] font-mono text-ink-muted bg-elevated px-1.5 py-0.5 rounded border border-border">
                               {tag}
                             </span>
                             {isSystem && (
-                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[10px] font-semibold bg-cyan-50 dark:bg-cyan-500/10 text-cyan-700 dark:text-cyan-400 border border-cyan-200 dark:border-cyan-500/20" title="Protected System Image">
-                                <ShieldCheckIcon className="w-3 h-3 text-cyan-600 dark:text-cyan-400" />
+                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded text-[10px] font-semibold bg-ice/10 text-ice border border-ice/30 dark:border-ice/20" title="Protected System Image">
+                                <ShieldCheckIcon className="w-3 h-3 text-ice" />
                                 System
                               </span>
                             )}
@@ -675,12 +675,12 @@ export const Images = () => {
                         </td>
 
                         {/* Image ID */}
-                        <td className="px-4 py-3 align-middle font-mono text-xs text-slate-500 whitespace-nowrap">
+                        <td className="px-4 py-3 align-middle font-mono text-xs text-ink-muted whitespace-nowrap">
                           {img.id.substring(7, 19)}
                         </td>
 
                         {/* Size */}
-                        <td className="px-4 py-3 align-middle font-mono text-xs text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                        <td className="px-4 py-3 align-middle font-mono text-xs text-ink whitespace-nowrap">
                           {formatSize(img.size)}
                         </td>
 
@@ -689,16 +689,16 @@ export const Images = () => {
                           <span className={clsx(
                             "inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border",
                             img.status === 'used'
-                              ? "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/20"
-                              : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700"
+                              ? "bg-healthy/10 text-healthy border-healthy/30 dark:border-healthy/20"
+                              : "bg-elevated text-ink-muted border-border"
                           )}>
-                            <span className={clsx("w-1.5 h-1.5 rounded-full", img.status === 'used' ? "bg-emerald-500" : "bg-slate-400")} />
+                            <span className={clsx("w-1.5 h-1.5 rounded-full", img.status === 'used' ? "bg-healthy" : "bg-elevated")} />
                             <span>{img.status === 'used' ? 'In Use' : 'Unused'}</span>
                           </span>
                         </td>
 
                         {/* Created */}
-                        <td className="px-4 py-3 align-middle whitespace-nowrap text-slate-500 text-[11px]">
+                        <td className="px-4 py-3 align-middle whitespace-nowrap text-ink-muted text-[11px]">
                           {formatTime(img.created)}
                         </td>
 
@@ -707,7 +707,7 @@ export const Images = () => {
                           {getUpdateStatusBadge(img.id) || (
                             <button
                               onClick={() => checkImageUpdate(img.id)}
-                              className="text-[10px] text-indigo-600 dark:text-indigo-400 hover:underline"
+                              className="text-[10px] text-info hover:underline"
                             >
                               Check
                             </button>
@@ -715,13 +715,13 @@ export const Images = () => {
                         </td>
 
                         {/* Actions */}
-                        <td className="px-4 py-3 align-middle text-right whitespace-nowrap sticky right-0 z-10 bg-white dark:bg-slate-900 group-hover:bg-slate-50 dark:group-hover:bg-white/[0.03] shadow-[-2px_0_4px_-2px_rgba(0,0,0,0.1)]">
+                        <td className="px-4 py-3 align-middle text-right whitespace-nowrap sticky right-0 z-10 bg-surface group-hover:bg-elevated dark:group-hover:bg-surface/[0.03] shadow-[-2px_0_4px_-2px_rgba(0,0,0,0.1)]">
                           <div className="flex items-center justify-end space-x-1 opacity-90 group-hover:opacity-100">
                             {/* Check Update */}
                             <button
                               onClick={() => checkImageUpdate(img.id)}
                               disabled={isDeleting || updateStatuses[img.id]?.checking}
-                              className={clsx("p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-white/10 text-slate-400 hover:text-indigo-500 transition-colors", (isDeleting || updateStatuses[img.id]?.checking) && "opacity-40 cursor-not-allowed")}
+                              className={clsx("p-1.5 rounded-lg hover:bg-elevated dark:hover:bg-surface/10 text-ink-muted hover:text-info/85 transition-colors", (isDeleting || updateStatuses[img.id]?.checking) && "opacity-40 cursor-not-allowed")}
                               title="Check for Updates"
                             >
                               <MagnifyingGlassIcon className={clsx("w-3.5 h-3.5", updateStatuses[img.id]?.checking && "animate-pulse")} />
@@ -731,7 +731,7 @@ export const Images = () => {
                             <button
                               onClick={() => handleUpdateImage(img)}
                               disabled={isDeleting}
-                              className={clsx("p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-white/10 text-slate-400 hover:text-emerald-500 transition-colors", isDeleting && "opacity-40 cursor-not-allowed")}
+                              className={clsx("p-1.5 rounded-lg hover:bg-elevated dark:hover:bg-surface/10 text-ink-muted hover:text-healthy/85 transition-colors", isDeleting && "opacity-40 cursor-not-allowed")}
                               title="Pull Latest Version"
                             >
                               <ArrowUpCircleIcon className="w-3.5 h-3.5" />
@@ -740,7 +740,7 @@ export const Images = () => {
                             {/* Security Scan & Details */}
                             <Link
                               to={`/images/${encodeURIComponent(img.id)}`}
-                              className="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-white/10 text-slate-400 hover:text-cyan-500 transition-colors inline-flex items-center"
+                              className="p-1.5 rounded-lg hover:bg-elevated dark:hover:bg-surface/10 text-ink-muted hover:bg-ice-strong transition-colors inline-flex items-center"
                               title="Security Scan & Details"
                             >
                               <ShieldCheckIcon className="w-3.5 h-3.5" />
@@ -750,7 +750,7 @@ export const Images = () => {
                             <button
                               onClick={() => handleInspect(img.id)}
                               disabled={isDeleting}
-                              className={clsx("p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-white/10 text-slate-400 hover:text-cyan-500 transition-colors", isDeleting && "opacity-40 cursor-not-allowed")}
+                              className={clsx("p-1.5 rounded-lg hover:bg-elevated dark:hover:bg-surface/10 text-ink-muted hover:bg-ice-strong transition-colors", isDeleting && "opacity-40 cursor-not-allowed")}
                               title="Inspect JSON"
                             >
                               <EyeIcon className="w-3.5 h-3.5" />
@@ -763,10 +763,10 @@ export const Images = () => {
                               className={clsx(
                                 "p-1.5 rounded-lg transition-colors",
                                 isSystem
-                                  ? "opacity-20 cursor-not-allowed text-slate-400"
+                                  ? "opacity-20 cursor-not-allowed text-ink-muted"
                                   : isDeleting
-                                    ? "opacity-40 cursor-not-allowed text-slate-400"
-                                    : "hover:bg-rose-500/10 text-slate-400 hover:text-rose-500"
+                                    ? "opacity-40 cursor-not-allowed text-ink-muted"
+                                    : "hover:bg-critical/10 text-ink-muted hover:text-critical/85"
                               )}
                               title={isSystem ? "Protected: Conman core system image cannot be removed from itself" : "Remove Image"}
                             >
@@ -800,21 +800,21 @@ export const Images = () => {
                     <GlassCard 
                         key={img.id} 
                         className={clsx(
-                            "p-4 relative transition-all duration-300 group border border-slate-200 dark:border-white/10 h-full flex flex-col justify-between hover:z-20 focus-within:z-30",
-                            isDeleting ? "ring-2 ring-rose-500/50 pointer-events-none" : "hover:ring-1 hover:ring-indigo-500/30",
-                            isSystem && "bg-cyan-500/[0.02]"
+                            "p-4 relative transition-all duration-300 group border border-border h-full flex flex-col justify-between hover:z-20 focus-within:z-30",
+                            isDeleting ? "ring-2 ring-critical/50 pointer-events-none" : "hover:ring-1 hover:ring-info/30",
+                            isSystem && "bg-ice/[0.02]"
                         )}
                     >
                          {/* Deleting animation overlay */}
                          {isDeleting && (
-                             <div className="absolute inset-0 bg-slate-900/85 backdrop-blur-[2px] z-30 flex flex-col items-center justify-center gap-2 p-3 text-center animate-fadeIn rounded-2xl">
+                             <div className="absolute inset-0 bg-canvas/85 backdrop-blur-[2px] z-30 flex flex-col items-center justify-center gap-2 p-3 text-center animate-fadeIn rounded-2xl">
                                  <div className="relative flex items-center justify-center">
-                                     <div className="w-9 h-9 border-2 border-rose-500/30 border-t-rose-500 rounded-full animate-spin" />
-                                     <TrashIcon className="w-4 h-4 text-rose-400 absolute animate-pulse" />
+                                     <div className="w-9 h-9 border-2 border-critical/30 border-t-critical rounded-full animate-spin" />
+                                     <TrashIcon className="w-4 h-4 text-critical absolute animate-pulse" />
                                  </div>
                                  <div>
-                                     <span className="text-xs font-semibold text-rose-400 block tracking-wide">Removing Image</span>
-                                     <span className="text-[10px] text-slate-400 font-mono block mt-0.5 animate-pulse">Untagging layers...</span>
+                                     <span className="text-xs font-semibold text-critical block tracking-wide">Removing Image</span>
+                                     <span className="text-[10px] text-ink-muted font-mono block mt-0.5 animate-pulse">Untagging layers...</span>
                                  </div>
                              </div>
                          )}
@@ -822,8 +822,8 @@ export const Images = () => {
                          {/* "In use" dot — top-left corner */}
                          {img.status === 'used' && !isDeleting && (
                              <span className="absolute top-2 left-2 flex h-2.5 w-2.5" title="Used by container">
-                                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                                 <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+                                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-healthy opacity-75"></span>
+                                 <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-healthy"></span>
                              </span>
                          )}
 
@@ -831,20 +831,20 @@ export const Images = () => {
                          <div className="flex justify-between items-start gap-2 mb-2">
                             <div className="min-w-0">
                                 <div className="flex items-center gap-1.5 flex-wrap">
-                                    <h4 className="font-semibold text-sm text-slate-900 dark:text-slate-200 truncate" title={img.repo_tags && img.repo_tags[0]}>
-                                        <Link to={`/images/${encodeURIComponent(img.id)}`} className="hover:text-cyan-500 transition-colors">
+                                    <h4 className="font-semibold text-sm text-ink truncate" title={img.repo_tags && img.repo_tags[0]}>
+                                        <Link to={`/images/${encodeURIComponent(img.id)}`} className="hover:bg-ice-strong transition-colors">
                                             {img.repo_tags && img.repo_tags.length > 0 ? img.repo_tags[0].split(':')[0] : '<none>'}
                                         </Link>
                                     </h4>
                                     {isSystem && (
-                                        <span className="text-[10px] font-semibold text-cyan-700 dark:text-cyan-400 bg-cyan-50 dark:bg-cyan-500/10 px-1.5 py-px rounded border border-cyan-200 dark:border-cyan-500/20 flex items-center gap-0.5 shrink-0" title="Protected: Conman System Image">
-                                            <ShieldCheckIcon className="w-3 h-3 text-cyan-600 dark:text-cyan-400" />
+                                        <span className="text-[10px] font-semibold text-ice bg-ice/10 px-1.5 py-px rounded border border-ice/30 dark:border-ice/20 flex items-center gap-0.5 shrink-0" title="Protected: Conman System Image">
+                                            <ShieldCheckIcon className="w-3 h-3 text-ice" />
                                             System
                                         </span>
                                     )}
                                 </div>
                                 <div className="flex flex-wrap items-center gap-1 mt-1">
-                                    <span className="text-[10px] font-mono text-slate-500 dark:text-slate-500 bg-slate-100 dark:bg-slate-900/50 px-1 py-px rounded border border-slate-200 dark:border-slate-800">
+                                    <span className="text-[10px] font-mono text-ink-muted bg-elevated px-1 py-px rounded border border-border">
                                         {img.repo_tags && img.repo_tags.length > 0 ? img.repo_tags[0].split(':')[1] || 'latest' : '<none>'}
                                     </span>
                                     {getUpdateStatusBadge(img.id)}
@@ -854,7 +854,7 @@ export const Images = () => {
                                 <button 
                                     onClick={(e) => { e.stopPropagation(); handleUpdateImage(img); }} 
                                     disabled={isDeleting}
-                                    className={clsx("p-1 text-slate-400 hover:text-emerald-500 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 rounded transition-colors", isDeleting && "opacity-40 cursor-not-allowed")} 
+                                    className={clsx("p-1 text-ink-muted hover:text-healthy/85 hover:bg-healthy/10 dark:hover:bg-healthy/10 rounded transition-colors", isDeleting && "opacity-40 cursor-not-allowed")} 
                                     title="Pull Latest Version"
                                 ><ArrowUpCircleIcon className="w-4 h-4" /></button>
 
@@ -864,10 +864,10 @@ export const Images = () => {
                                     className={clsx(
                                         "p-1 rounded transition-colors",
                                         isSystem 
-                                            ? "opacity-20 cursor-not-allowed text-slate-400"
+                                            ? "opacity-20 cursor-not-allowed text-ink-muted"
                                             : isDeleting
-                                                ? "opacity-40 cursor-not-allowed text-slate-400"
-                                                : "text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10"
+                                                ? "opacity-40 cursor-not-allowed text-ink-muted"
+                                                : "text-ink-muted hover:text-critical/85 hover:bg-critical/10 dark:hover:bg-critical/10"
                                     )}
                                     title={isSystem ? "Protected: Conman core system image cannot be removed" : img.status === 'used' ? "In use: Active container using this image" : "Remove Image"}
                                 >
@@ -876,7 +876,7 @@ export const Images = () => {
 
                                 <Menu as="div" className="relative inline-block text-left">
                                   <Menu.Button 
-                                    className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-white/10 transition-colors"
+                                    className="p-1 rounded text-ink-muted hover:text-ink dark:hover:text-ink hover:bg-elevated/60 dark:hover:bg-surface/10 transition-colors"
                                     title="More Options"
                                   >
                                     <EllipsisVerticalIcon className="w-4 h-4" />
@@ -891,7 +891,7 @@ export const Images = () => {
                                     leaveFrom="transform opacity-100 scale-100"
                                     leaveTo="transform opacity-0 scale-95"
                                   >
-                                    <Menu.Items className="absolute right-0 mt-2 w-48 origin-top-right rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl focus:outline-none z-50 p-1 divide-y divide-slate-100 dark:divide-slate-800">
+                                    <Menu.Items className="absolute right-0 mt-2 w-48 origin-top-right rounded-xl bg-surface border border-border shadow-2xl focus:outline-none z-50 p-1 divide-y divide-border">
                                       <div className="py-1">
                                         <Menu.Item>
                                           {({ active }) => (
@@ -900,10 +900,10 @@ export const Images = () => {
                                               disabled={isDeleting || updateStatuses[img.id]?.checking}
                                               className={clsx(
                                                 "w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-lg transition-colors",
-                                                active ? "bg-indigo-50 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400" : "text-slate-700 dark:text-slate-300"
+                                                active ? "bg-info/10 text-info" : "text-ink"
                                               )}
                                             >
-                                              <MagnifyingGlassIcon className={clsx("w-3.5 h-3.5 text-indigo-500", updateStatuses[img.id]?.checking && "animate-pulse")} />
+                                              <MagnifyingGlassIcon className={clsx("w-3.5 h-3.5 text-info", updateStatuses[img.id]?.checking && "animate-pulse")} />
                                               <span>Check for Updates</span>
                                             </button>
                                           )}
@@ -915,10 +915,10 @@ export const Images = () => {
                                               to={`/images/${encodeURIComponent(img.id)}`}
                                               className={clsx(
                                                 "w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-lg transition-colors",
-                                                active ? "bg-cyan-50 dark:bg-cyan-500/10 text-cyan-600 dark:text-cyan-400" : "text-slate-700 dark:text-slate-300"
+                                                active ? "bg-ice/10 text-ice" : "text-ink"
                                               )}
                                             >
-                                              <ShieldCheckIcon className="w-3.5 h-3.5 text-cyan-500" />
+                                              <ShieldCheckIcon className="w-3.5 h-3.5 text-ice" />
                                               <span>Security & Details</span>
                                             </Link>
                                           )}
@@ -931,10 +931,10 @@ export const Images = () => {
                                               disabled={isDeleting}
                                               className={clsx(
                                                 "w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-lg transition-colors",
-                                                active ? "bg-cyan-50 dark:bg-cyan-500/10 text-cyan-600 dark:text-cyan-400" : "text-slate-700 dark:text-slate-300"
+                                                active ? "bg-ice/10 text-ice" : "text-ink"
                                               )}
                                             >
-                                              <EyeIcon className="w-3.5 h-3.5 text-cyan-500" />
+                                              <EyeIcon className="w-3.5 h-3.5 text-ice" />
                                               <span>Inspect JSON</span>
                                             </button>
                                           )}
@@ -950,12 +950,12 @@ export const Images = () => {
                                               className={clsx(
                                                 "w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-lg transition-colors",
                                                 isSystem
-                                                  ? "opacity-30 cursor-not-allowed text-slate-400" 
+                                                  ? "opacity-30 cursor-not-allowed text-ink-muted" 
                                                   : isDeleting
-                                                    ? "opacity-40 cursor-not-allowed text-slate-400"
+                                                    ? "opacity-40 cursor-not-allowed text-ink-muted"
                                                     : active 
-                                                      ? "bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400" 
-                                                      : "text-rose-600 dark:text-rose-400"
+                                                      ? "bg-critical/10 text-critical" 
+                                                      : "text-critical"
                                               )}
                                               title={
                                                 isSystem 
@@ -965,7 +965,7 @@ export const Images = () => {
                                                     : "Remove Image"
                                               }
                                             >
-                                              <TrashIcon className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                                              <TrashIcon className="w-3.5 h-3.5 text-critical shrink-0" />
                                               <span>Remove Image</span>
                                             </button>
                                           )}
@@ -977,17 +977,17 @@ export const Images = () => {
                             </div>
                          </div>
                             
-                            <div className="grid grid-cols-2 gap-2 text-xs text-slate-500 font-mono border-t border-slate-200 dark:border-slate-700/50 pt-3 mt-auto">
+                            <div className="grid grid-cols-2 gap-2 text-xs text-ink-muted font-mono border-t border-border/50 pt-3 mt-auto">
                                 <div>
-                                    <span className="block text-[10px] uppercase text-slate-400 dark:text-slate-600">ID</span>
+                                    <span className="block text-[10px] uppercase text-ink-muted">ID</span>
                                     <span className="truncate block">{img.id.substring(7, 15)}</span>
                                 </div>
                                 <div>
-                                    <span className="block text-[10px] uppercase text-slate-400 dark:text-slate-600">Size</span>
+                                    <span className="block text-[10px] uppercase text-ink-muted">Size</span>
                                     <span>{formatSize(img.size)}</span>
                                 </div>
                                  <div className="col-span-2">
-                                    <span className="block text-[10px] uppercase text-slate-400 dark:text-slate-600">Created</span>
+                                    <span className="block text-[10px] uppercase text-ink-muted">Created</span>
                                     <span>{formatTime(img.created)}</span>
                                 </div>
                             </div>

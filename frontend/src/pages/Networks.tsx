@@ -277,19 +277,19 @@ export const Networks = () => {
   const SortIcon = ({ field }: { field: SortField }) => {
       if (sortField !== field) return <div className="w-4 h-4 ml-1 opacity-0 group-hover:opacity-50" />;
       return sortDirection === 'asc' ? 
-        <ChevronUpIcon className="w-4 h-4 ml-1 text-purple-400" /> : 
-        <ChevronDownIcon className="w-4 h-4 ml-1 text-purple-400" />;
+        <ChevronUpIcon className="w-4 h-4 ml-1 text-copper" /> : 
+        <ChevronDownIcon className="w-4 h-4 ml-1 text-copper" />;
   };
 
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h2 className="text-3xl font-bold tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-purple-600 to-pink-600 dark:from-purple-400 dark:to-pink-400">
+        <h2 className="text-3xl font-bold tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-copper to-copper dark:from-copper">
           Networks
         </h2>
         <div className="flex items-center gap-3">
              {currentHost && (
-                 <span className="inline-flex items-center gap-2 text-xs px-3 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-500 border border-slate-200 dark:border-white/10">
+                 <span className="inline-flex items-center gap-2 text-xs px-3 py-2 rounded-lg bg-elevated text-ink-muted border border-border">
                      <ServerStackIcon className="w-4 h-4" />
                      {currentHost.name}
                  </span>
@@ -297,7 +297,7 @@ export const Networks = () => {
 
              <button
                 onClick={() => setCreateModalOpen(true)}
-                className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium px-4 py-2 rounded-lg transition-colors shadow-lg shadow-indigo-500/20"
+                className="inline-flex items-center gap-2 bg-copper hover:bg-copper-strong text-copper-on text-sm font-medium px-4 py-2 rounded-lg transition-colors shadow-lg shadow-info/20"
             >
                 <PlusIcon className="w-4 h-4" />
                 Create Network
@@ -305,14 +305,14 @@ export const Networks = () => {
 
             <button
                 onClick={() => setConfirmPrune(true)}
-                className="inline-flex items-center gap-2 text-sm px-4 py-2 rounded-lg border border-rose-200 dark:border-rose-500/20 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors"
+                className="inline-flex items-center gap-2 text-sm px-4 py-2 rounded-lg border border-critical/30 dark:border-critical/20 text-critical hover:bg-critical/10 dark:hover:bg-critical/10 transition-colors"
             >
                 <TrashIcon className="w-4 h-4" />
                 Prune
             </button>
             <button
                 onClick={fetchNetworks}
-                className="inline-flex items-center gap-2 text-sm px-4 py-2 rounded-lg border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5 transition-colors"
+                className="inline-flex items-center gap-2 text-sm px-4 py-2 rounded-lg border border-border text-ink-muted hover:bg-elevated dark:hover:bg-surface/5 transition-colors"
             >
                 <ArrowPathIcon className="w-4 h-4" />
                 Refresh
@@ -323,66 +323,66 @@ export const Networks = () => {
       {/* Network Table */}
       <GlassCard className="overflow-hidden p-0">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm text-slate-500 dark:text-slate-400">
-                <thead className="bg-black/5 dark:bg-white/5 text-slate-700 dark:text-slate-200 uppercase font-medium">
+            <table className="w-full text-left text-sm text-ink-muted">
+                <thead className="bg-black/5 dark:bg-surface/5 text-ink uppercase font-medium">
                     <tr>
-                        <th className="px-6 py-4 cursor-pointer group hover:bg-black/5 dark:hover:bg-white/5 transition-colors" onClick={() => handleSort('name')}>
+                        <th className="px-6 py-4 cursor-pointer group hover:bg-black/5 dark:hover:bg-surface/5 transition-colors" onClick={() => handleSort('name')}>
                             <div className="flex items-center">Name <SortIcon field="name" /></div>
                         </th>
-                        <th className="px-6 py-4 cursor-pointer group hover:bg-black/5 dark:hover:bg-white/5 transition-colors" onClick={() => handleSort('id')}>
+                        <th className="px-6 py-4 cursor-pointer group hover:bg-black/5 dark:hover:bg-surface/5 transition-colors" onClick={() => handleSort('id')}>
                              <div className="flex items-center">ID <SortIcon field="id" /></div>
                         </th>
-                        <th className="px-6 py-4 cursor-pointer group hover:bg-black/5 dark:hover:bg-white/5 transition-colors" onClick={() => handleSort('driver')}>
+                        <th className="px-6 py-4 cursor-pointer group hover:bg-black/5 dark:hover:bg-surface/5 transition-colors" onClick={() => handleSort('driver')}>
                              <div className="flex items-center">Driver <SortIcon field="driver" /></div>
                         </th>
-                         <th className="px-6 py-4 cursor-pointer group hover:bg-black/5 dark:hover:bg-white/5 transition-colors" onClick={() => handleSort('scope')}>
+                         <th className="px-6 py-4 cursor-pointer group hover:bg-black/5 dark:hover:bg-surface/5 transition-colors" onClick={() => handleSort('scope')}>
                              <div className="flex items-center">Scope <SortIcon field="scope" /></div>
                         </th>
-                         <th className="px-6 py-4 hidden md:table-cell cursor-pointer group hover:bg-black/5 dark:hover:bg-white/5 transition-colors" onClick={() => handleSort('created')}>
+                         <th className="px-6 py-4 hidden md:table-cell cursor-pointer group hover:bg-black/5 dark:hover:bg-surface/5 transition-colors" onClick={() => handleSort('created')}>
                              <div className="flex items-center">Created <SortIcon field="created" /></div>
                         </th>
                         <th className="px-6 py-4 text-right">Actions</th>
                     </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-white/5">
+                <tbody className="divide-y divide-border dark:divide-white/5">
                     {loading ? (
-                        <tr><td colSpan={6} className="px-6 py-8 text-center text-slate-500 animate-pulse">Loading networks...</td></tr>
+                        <tr><td colSpan={6} className="px-6 py-8 text-center text-ink-muted animate-pulse">Loading networks...</td></tr>
                     ) : networks.length === 0 ? (
-                        <tr><td colSpan={6} className="px-6 py-8 text-center text-slate-500">No networks found.</td></tr>
+                        <tr><td colSpan={6} className="px-6 py-8 text-center text-ink-muted">No networks found.</td></tr>
                     ) : (
                         paginatedNetworks.map((net) => {
                             const isPredefined = isPredefinedNetwork(net.name, net.driver);
                             return (
-                            <tr key={net.id} className={clsx("hover:bg-black/5 dark:hover:bg-white/5 transition-colors group", isPredefined && "bg-cyan-500/[0.01]")}>
-                                <td className="px-6 py-4 font-medium text-slate-900 dark:text-slate-200">
+                            <tr key={net.id} className={clsx("hover:bg-black/5 dark:hover:bg-surface/5 transition-colors group", isPredefined && "bg-ice/[0.01]")}>
+                                <td className="px-6 py-4 font-medium text-ink">
                                     <div className="flex items-center space-x-3 flex-wrap">
-                                        <SignalIcon className="w-5 h-5 text-purple-600 dark:text-purple-500/50 flex-shrink-0" />
+                                        <SignalIcon className="w-5 h-5 text-copper/50 flex-shrink-0" />
                                         <span title={net.name} className="truncate max-w-[200px]">{net.name}</span>
                                         {isPredefined && (
-                                            <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-semibold bg-cyan-50 dark:bg-cyan-500/10 text-cyan-700 dark:text-cyan-400 border border-cyan-200 dark:border-cyan-500/20" title="Protected: Predefined Docker Network">
+                                            <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-semibold bg-ice/10 text-ice border border-ice/30 dark:border-ice/20" title="Protected: Predefined Docker Network">
                                                 System
                                             </span>
                                         )}
                                     </div>
                                 </td>
-                                <td className="px-6 py-4 font-mono text-xs text-slate-500">
+                                <td className="px-6 py-4 font-mono text-xs text-ink-muted">
                                     {net.id?.substring(0, 12) || '-'}
                                 </td>
                                 <td className="px-6 py-4">
-                                    <span className="px-2 py-1 rounded-md bg-slate-200 text-slate-700 border border-slate-300 dark:bg-slate-800 dark:text-slate-200 dark:border-white/5 text-xs">
+                                    <span className="px-2 py-1 rounded-md bg-elevated text-ink border border-border dark:border-white/5 text-xs">
                                         {net.driver}
                                     </span>
                                 </td>
                                 <td className="px-6 py-4">
                                      <span className={`px-2 py-1 rounded-md text-xs border ${
                                          net.scope === 'local' 
-                                            ? 'bg-slate-200 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-400 dark:border-white/5' 
-                                            : 'bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-500/10 dark:text-blue-400 dark:border-blue-500/20'
+                                            ? 'bg-elevated text-ink border-border dark:text-ink-muted dark:border-white/5' 
+                                            : 'bg-info/10 text-info border-info/30 dark:bg-info/10 dark:text-info dark:border-info/20'
                                      }`}>
                                         {net.scope}
                                     </span>
                                 </td>
-                                <td className="px-6 py-4 hidden md:table-cell text-xs text-slate-500">
+                                <td className="px-6 py-4 hidden md:table-cell text-xs text-ink-muted">
                                     <span title={net.created || ''}>
                                         {net.created ? new Date(net.created).toLocaleString() : '-'}
                                     </span>
@@ -391,28 +391,28 @@ export const Networks = () => {
                                     <div className="flex items-center justify-end space-x-2">
                                         <button 
                                             onClick={(e) => { e.stopPropagation(); handleCopyId(net.id); }}
-                                            className="p-1.5 text-slate-500 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-100 dark:hover:bg-indigo-500/10 rounded-lg transition-colors"
+                                            className="p-1.5 text-ink-muted hover:text-info/85 dark:hover:text-info/85 hover:bg-info/10 dark:hover:bg-info/10 rounded-lg transition-colors"
                                             title="Copy ID"
                                         >
                                             <ClipboardDocumentIcon className="w-4 h-4" />
                                         </button>
                                         <button 
                                             onClick={(e) => { e.stopPropagation(); handleInspect(net.id); }}
-                                            className="p-1.5 text-slate-500 hover:text-cyan-600 dark:hover:text-cyan-400 hover:bg-cyan-100 dark:hover:bg-cyan-500/10 rounded-lg transition-colors"
+                                            className="p-1.5 text-ink-muted hover:bg-ice-strong dark:hover:bg-ice-strong hover:bg-ice/10 dark:hover:bg-ice/10 rounded-lg transition-colors"
                                             title="Inspect"
                                         >
                                             <EyeIcon className="w-4 h-4" />
                                         </button>
                                         <button 
                                             onClick={(e) => { e.stopPropagation(); handleOpenConnect(net.id); }}
-                                            className="p-1.5 text-slate-500 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-emerald-100 dark:hover:bg-emerald-500/10 rounded-lg transition-colors"
+                                            className="p-1.5 text-ink-muted hover:text-healthy/85 dark:hover:text-healthy/85 hover:bg-healthy/10 dark:hover:bg-healthy/10 rounded-lg transition-colors"
                                             title="Connect Container"
                                         >
                                             <LinkIcon className="w-4 h-4" />
                                         </button>
                                         <button 
                                             onClick={(e) => { e.stopPropagation(); handleDuplicate(net.id); }}
-                                            className="p-1.5 text-slate-500 hover:text-amber-600 dark:hover:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-500/10 rounded-lg transition-colors"
+                                            className="p-1.5 text-ink-muted hover:text-warning/85 dark:hover:text-warning/85 hover:bg-warning/10 dark:hover:bg-warning/10 rounded-lg transition-colors"
                                             title="Duplicate"
                                         >
                                             <Square2StackIcon className="w-4 h-4" />
@@ -424,8 +424,8 @@ export const Networks = () => {
                                             className={clsx(
                                                 "p-1.5 rounded-lg transition-colors",
                                                 isPredefined 
-                                                    ? "text-slate-300 dark:text-slate-600 cursor-not-allowed opacity-40" 
-                                                    : "text-slate-500 hover:text-rose-600 dark:hover:text-rose-500 hover:bg-rose-100 dark:hover:bg-rose-500/10"
+                                                    ? "text-ink-muted cursor-not-allowed opacity-40" 
+                                                    : "text-ink-muted hover:text-critical/85 dark:hover:text-critical/85 hover:bg-critical/10 dark:hover:bg-critical/10"
                                             )}
                                             title={isPredefined ? "Predefined Docker network cannot be removed" : "Remove"}
                                         >
@@ -461,31 +461,31 @@ export const Networks = () => {
       {/* Create Modal */}
       <Transition.Root show={createModalOpen} as={Fragment}>
         <Dialog as="div" className="relative z-50" onClose={setCreateModalOpen}>
-            <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" />
+            <div className="fixed inset-0 bg-scrim/60 backdrop-blur-sm" />
             <div className="fixed inset-0 overflow-y-auto">
                 <div className="flex min-h-full items-center justify-center p-4">
-                    <Dialog.Panel className="w-full max-w-md transform overflow-hidden rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 p-6 text-left align-middle shadow-2xl transition-all">
-                        <Dialog.Title as="h3" className="text-lg font-semibold leading-6 text-slate-900 dark:text-white mb-4">
+                    <Dialog.Panel className="w-full max-w-md transform overflow-hidden rounded-2xl bg-surface border border-border p-6 text-left align-middle shadow-2xl transition-all">
+                        <Dialog.Title as="h3" className="text-lg font-semibold leading-6 text-ink mb-4">
                             Create Network
                         </Dialog.Title>
                         <form onSubmit={handleCreateNetwork} className="space-y-4">
                             <div>
-                                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Name</label>
+                                <label className="block text-sm font-medium text-ink mb-1">Name</label>
                                 <input
                                     type="text"
                                     required
                                     value={newNetworkName}
                                     onChange={(e) => setNewNetworkName(e.target.value)}
-                                    className="w-full bg-slate-50 dark:bg-slate-800/50 border border-slate-300 dark:border-white/10 rounded-lg px-4 py-2 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-purple-500/50"
+                                    className="w-full bg-elevated/50 border border-border dark:border-white/10 rounded-lg px-4 py-2 text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-copper/50"
                                     placeholder="my-network"
                                 />
                             </div>
                             <div>
-                                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Driver</label>
+                                <label className="block text-sm font-medium text-ink mb-1">Driver</label>
                                 <select
                                     value={newNetworkDriver}
                                     onChange={(e) => setNewNetworkDriver(e.target.value)}
-                                    className="w-full bg-slate-50 dark:bg-slate-800/50 border border-slate-300 dark:border-white/10 rounded-lg px-4 py-2 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-purple-500/50"
+                                    className="w-full bg-elevated/50 border border-border dark:border-white/10 rounded-lg px-4 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-copper/50"
                                 >
                                     <option value="bridge">Bridge</option>
                                     <option value="host">Host</option>
@@ -498,13 +498,13 @@ export const Networks = () => {
                                 <button
                                     type="button"
                                     onClick={() => setCreateModalOpen(false)}
-                                    className="px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5 rounded-lg transition-colors"
+                                    className="px-4 py-2 text-sm font-medium text-ink-muted hover:text-ink hover:bg-elevated dark:hover:bg-surface/5 rounded-lg transition-colors"
                                 >
                                     Cancel
                                 </button>
                                 <button
                                     type="submit"
-                                    className="px-4 py-2 text-sm font-medium bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-colors shadow-lg shadow-purple-500/20"
+                                    className="px-4 py-2 text-sm font-medium bg-copper hover:bg-copper-strong text-on-accent rounded-lg transition-colors shadow-lg shadow-copper/20"
                                 >
                                     Create
                                 </button>
@@ -538,20 +538,20 @@ export const Networks = () => {
       {/* Connect Modal */}
       <Transition.Root show={connectModalOpen} as={Fragment}>
         <Dialog as="div" className="relative z-50" onClose={setConnectModalOpen}>
-            <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" />
+            <div className="fixed inset-0 bg-scrim/60 backdrop-blur-sm" />
             <div className="fixed inset-0 overflow-y-auto">
                 <div className="flex min-h-full items-center justify-center p-4">
-                    <Dialog.Panel className="w-full max-w-md transform overflow-hidden rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 p-6 text-left align-middle shadow-2xl transition-all">
-                        <Dialog.Title as="h3" className="text-lg font-semibold leading-6 text-slate-900 dark:text-white mb-4">
+                    <Dialog.Panel className="w-full max-w-md transform overflow-hidden rounded-2xl bg-surface border border-border p-6 text-left align-middle shadow-2xl transition-all">
+                        <Dialog.Title as="h3" className="text-lg font-semibold leading-6 text-ink mb-4">
                             Connect Container
                         </Dialog.Title>
                         <form onSubmit={handleConnect} className="space-y-4">
                             <div>
-                                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Select Container</label>
+                                <label className="block text-sm font-medium text-ink mb-1">Select Container</label>
                                 <select
                                     value={connectContainerId}
                                     onChange={(e) => setConnectContainerId(e.target.value)}
-                                    className="w-full bg-slate-50 dark:bg-slate-800/50 border border-slate-300 dark:border-white/10 rounded-lg px-4 py-2 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-purple-500/50"
+                                    className="w-full bg-elevated/50 border border-border dark:border-white/10 rounded-lg px-4 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-copper/50"
                                 >
                                     {containers.map((c: any) => (
                                         <option key={c.id} value={c.id}>
@@ -564,13 +564,13 @@ export const Networks = () => {
                                 <button
                                     type="button"
                                     onClick={() => setConnectModalOpen(false)}
-                                    className="px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/5 rounded-lg transition-colors"
+                                    className="px-4 py-2 text-sm font-medium text-ink-muted hover:text-ink hover:bg-elevated dark:hover:bg-surface/5 rounded-lg transition-colors"
                                 >
                                     Cancel
                                 </button>
                                 <button
                                     type="submit"
-                                    className="px-4 py-2 text-sm font-medium bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-colors shadow-lg shadow-purple-500/20"
+                                    className="px-4 py-2 text-sm font-medium bg-copper hover:bg-copper-strong text-on-accent rounded-lg transition-colors shadow-lg shadow-copper/20"
                                 >
                                     Connect
                                 </button>

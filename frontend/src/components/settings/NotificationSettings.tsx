@@ -245,21 +245,21 @@ export const NotificationSettings: React.FC = () => {
         <div className="space-y-6">
             {/* ALERT RULES CARD */}
             <GlassCard className="p-6">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6 pb-4 border-b border-slate-200 dark:border-white/10">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6 pb-4 border-b border-border">
                     <div className="flex items-center gap-3">
-                        <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-500 shrink-0">
+                        <div className="p-2.5 rounded-xl bg-warning/10 text-warning shrink-0">
                             <BellAlertIcon className="w-6 h-6" />
                         </div>
                         <div>
-                            <h3 className="text-lg font-semibold text-slate-900 dark:text-white">System Alert Rules</h3>
-                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                            <h3 className="text-lg font-semibold text-ink">System Alert Rules</h3>
+                            <p className="text-xs text-ink-muted mt-0.5">
                                 Automatically evaluate host agent and container health to trigger incident notifications
                             </p>
                         </div>
                     </div>
                     <button
                         onClick={() => setIsRuleModalOpen(true)}
-                        className="inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-semibold text-white bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 rounded-xl transition-all shadow-md shadow-cyan-500/20 shrink-0"
+                        className="inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-semibold text-on-accent bg-gradient-to-r from-ice to-info hover:from-ice-strong hover:to-info-strong rounded-xl transition-all shadow-md shadow-ice/20 shrink-0"
                     >
                         <PlusIcon className="w-4 h-4" />
                         <span>Create Alert Rule</span>
@@ -267,19 +267,19 @@ export const NotificationSettings: React.FC = () => {
                 </div>
 
                 {loading ? (
-                    <div className="py-10 text-center text-xs text-slate-400 animate-pulse">
+                    <div className="py-10 text-center text-xs text-ink-muted animate-pulse">
                         Loading alert configuration...
                     </div>
                 ) : rules.length === 0 ? (
-                    <div className="py-10 text-center px-4 rounded-xl bg-slate-50 dark:bg-white/[0.02] border border-dashed border-slate-200 dark:border-white/10">
-                        <BellAlertIcon className="w-9 h-9 text-slate-400 mx-auto mb-2 opacity-60" />
-                        <p className="text-sm font-medium text-slate-700 dark:text-slate-300">No alert rules configured yet</p>
-                        <p className="text-xs text-slate-400 mt-1 max-w-sm mx-auto mb-4">
+                    <div className="py-10 text-center px-4 rounded-xl bg-elevated dark:bg-surface/[0.02] border border-dashed border-border">
+                        <BellAlertIcon className="w-9 h-9 text-ink-muted mx-auto mb-2 opacity-60" />
+                        <p className="text-sm font-medium text-ink">No alert rules configured yet</p>
+                        <p className="text-xs text-ink-muted mt-1 max-w-sm mx-auto mb-4">
                             Create an alert rule to get notified when an agent goes offline or a container encounters an unexpected stop.
                         </p>
                         <button
                             onClick={() => setIsRuleModalOpen(true)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-cyan-600 dark:text-cyan-400 bg-cyan-50 dark:bg-cyan-500/10 hover:bg-cyan-100 rounded-lg border border-cyan-200 dark:border-cyan-500/20 transition-colors"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-ice bg-ice/10 rounded-lg border border-ice/30 dark:border-ice/20 transition-colors"
                         >
                             <PlusIcon className="w-3.5 h-3.5" />
                             Add First Rule
@@ -292,20 +292,20 @@ export const NotificationSettings: React.FC = () => {
                             return (
                                 <div 
                                     key={rule.ID} 
-                                    className="flex items-center justify-between p-4 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-200 dark:border-white/5 hover:border-slate-300 dark:hover:border-white/10 transition-colors"
+                                    className="flex items-center justify-between p-4 bg-elevated/40 rounded-xl border border-border dark:border-white/5 hover:border-border-strong dark:hover:border-white/10 transition-colors"
                                 >
                                     <div className="flex items-start gap-3 min-w-0">
-                                        <div className={`w-2.5 h-2.5 mt-1.5 rounded-full shrink-0 ${rule.Enabled ? 'bg-emerald-500 shadow-sm shadow-emerald-500/50' : 'bg-slate-400'}`} />
+                                        <div className={`w-2.5 h-2.5 mt-1.5 rounded-full shrink-0 ${rule.Enabled ? 'bg-healthy shadow-sm shadow-healthy/50' : 'bg-elevated'}`} />
                                         <div className="min-w-0">
                                             <div className="flex items-center gap-2 flex-wrap">
-                                                <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                                                <p className="text-sm font-semibold text-ink truncate">
                                                     {rule.Name}
                                                 </p>
-                                                <span className="px-2 py-0.5 text-[10px] font-mono uppercase font-medium bg-slate-200/80 dark:bg-slate-700/60 text-slate-600 dark:text-slate-300 rounded border border-slate-300/60 dark:border-slate-600/40">
+                                                <span className="px-2 py-0.5 text-[10px] font-mono uppercase font-medium bg-elevated/80 text-ink-muted rounded border border-border/60">
                                                     {rule.Type.replace('_', ' ')}
                                                 </span>
                                             </div>
-                                            <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 mt-1">
+                                            <div className="flex items-center gap-2 text-xs text-ink-muted mt-1">
                                                 <ClockIcon className="w-3.5 h-3.5" />
                                                 <span>
                                                     {rule.Type === 'agent_offline' 
@@ -321,15 +321,15 @@ export const NotificationSettings: React.FC = () => {
                                             checked={rule.Enabled}
                                             onChange={() => toggleRule(rule)}
                                             className={`${
-                                                rule.Enabled ? 'bg-cyan-600' : 'bg-slate-300 dark:bg-slate-700'
+                                                rule.Enabled ? 'bg-ice' : 'bg-elevated'
                                             } relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none`}
                                             title={rule.Enabled ? 'Click to disable' : 'Click to enable'}
                                         >
-                                            <span className={`${rule.Enabled ? 'translate-x-6' : 'translate-x-1'} inline-block h-4 w-4 transform rounded-full bg-white transition-transform shadow-sm`} />
+                                            <span className={`${rule.Enabled ? 'translate-x-6' : 'translate-x-1'} inline-block h-4 w-4 transform rounded-full bg-surface transition-transform shadow-sm`} />
                                         </Switch>
                                         <button
                                             onClick={() => setConfirmDelete({ isOpen: true, id: rule.ID, type: 'rule', title: rule.Name })}
-                                            className="p-1.5 text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10 rounded-lg transition-colors"
+                                            className="p-1.5 text-ink-muted hover:text-critical/85 hover:bg-critical/10 dark:hover:bg-critical/10 rounded-lg transition-colors"
                                             title="Delete Rule"
                                         >
                                             <TrashIcon className="w-4 h-4" />
@@ -344,14 +344,14 @@ export const NotificationSettings: React.FC = () => {
 
             {/* NOTIFICATION CHANNELS CARD */}
             <GlassCard className="p-6">
-                <div className="flex items-center justify-between mb-4 pb-4 border-b border-slate-200 dark:border-white/10">
+                <div className="flex items-center justify-between mb-4 pb-4 border-b border-border">
                     <div className="flex items-center gap-3">
-                        <div className="p-2.5 rounded-xl bg-indigo-500/10 text-indigo-500 shrink-0">
+                        <div className="p-2.5 rounded-xl bg-info/10 text-info shrink-0">
                             <GlobeAltIcon className="w-6 h-6" />
                         </div>
                         <div>
-                            <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Notification Channels</h3>
-                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                            <h3 className="text-lg font-semibold text-ink">Notification Channels</h3>
+                            <p className="text-xs text-ink-muted mt-0.5">
                                 Receive incident alerts on Slack, Discord, Microsoft Teams, or custom webhook endpoints
                             </p>
                         </div>
@@ -377,17 +377,17 @@ export const NotificationSettings: React.FC = () => {
                             return (
                                 <div 
                                     key={ch.ID} 
-                                    className="flex flex-col sm:flex-row sm:items-center justify-between p-4 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-200 dark:border-white/5 gap-3"
+                                    className="flex flex-col sm:flex-row sm:items-center justify-between p-4 bg-elevated/40 rounded-xl border border-border dark:border-white/5 gap-3"
                                 >
                                     <div className="min-w-0 flex-1">
                                         <div className="flex items-center gap-2">
-                                            <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">{ch.Name}</p>
-                                            <span className="px-2 py-0.5 text-[10px] font-mono uppercase bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 rounded border border-indigo-200 dark:border-indigo-500/20">
+                                            <p className="text-sm font-semibold text-ink">{ch.Name}</p>
+                                            <span className="px-2 py-0.5 text-[10px] font-mono uppercase bg-info/10 text-info rounded border border-info/30 dark:border-info/20">
                                                 {ch.Type}
                                             </span>
                                         </div>
                                         <p
-                                            className={`text-xs text-slate-500 dark:text-slate-400 font-mono truncate max-w-xl mt-1 ${summaryIsMasked ? 'italic' : ''}`}
+                                            className={`text-xs text-ink-muted font-mono truncate max-w-xl mt-1 ${summaryIsMasked ? 'italic' : ''}`}
                                             title={summaryIsMasked ? MASKED_CONFIG_HINT : displaySummary}
                                         >
                                             {displaySummary}
@@ -397,7 +397,7 @@ export const NotificationSettings: React.FC = () => {
                                         <button
                                             onClick={() => handleTestChannel(ch.ID)}
                                             disabled={isTesting}
-                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-500/10 hover:bg-indigo-100 dark:hover:bg-indigo-500/20 rounded-lg border border-indigo-200 dark:border-indigo-500/20 transition-colors"
+                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-info bg-info/10 hover:bg-info/25 dark:hover:bg-info/20 rounded-lg border border-info/30 dark:border-info/20 transition-colors"
                                             title="Send a test message to this channel"
                                         >
                                             <PaperAirplaneIcon className={`w-3.5 h-3.5 ${isTesting ? 'animate-bounce' : ''}`} />
@@ -405,7 +405,7 @@ export const NotificationSettings: React.FC = () => {
                                         </button>
                                         <button
                                             onClick={() => setConfirmDelete({ isOpen: true, id: ch.ID, type: 'channel', title: ch.Name })}
-                                            className="p-1.5 text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10 rounded-lg transition-colors"
+                                            className="p-1.5 text-ink-muted hover:text-critical/85 hover:bg-critical/10 dark:hover:bg-critical/10 rounded-lg transition-colors"
                                             title="Remove Channel"
                                         >
                                             <TrashIcon className="w-4 h-4" />
@@ -420,7 +420,7 @@ export const NotificationSettings: React.FC = () => {
                 {/* Add Channel Form */}
                 <form onSubmit={addWebhook} className="space-y-3 pt-2">
                     <div className="flex items-center justify-between">
-                        <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        <h4 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
                             Add Notification Channel
                         </h4>
                         <div className="flex gap-2">
@@ -429,8 +429,8 @@ export const NotificationSettings: React.FC = () => {
                                 onClick={() => setChannelType('webhook')}
                                 className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors ${
                                     channelType === 'webhook'
-                                        ? 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30'
-                                        : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                                        ? 'bg-info/10 text-info border border-info/30'
+                                        : 'text-ink-muted hover:text-ink'
                                 }`}
                             >
                                 Webhook (Slack / Discord)
@@ -441,8 +441,8 @@ export const NotificationSettings: React.FC = () => {
                                 title={com0Entitled ? undefined : 'Requires the com0_alerts entitlement'}
                                 className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors ${
                                     channelType === 'com0'
-                                        ? 'bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/30'
-                                        : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                                        ? 'bg-copper/10 text-copper border border-copper/30'
+                                        : 'text-ink-muted hover:text-ink'
                                 }`}
                             >
                                 Com0 (WhatsApp / SMS / Push){com0Entitled ? '' : ' - upgrade'}
@@ -451,7 +451,7 @@ export const NotificationSettings: React.FC = () => {
                     </div>
 
                     {!com0Entitled && (
-                        <p className="text-xs text-amber-600 dark:text-amber-400">
+                        <p className="text-xs text-warning">
                             Com0 delivery channels require a plan with the Com0 alerts entitlement. Webhook channels work on every plan.
                         </p>
                     )}
@@ -463,38 +463,38 @@ export const NotificationSettings: React.FC = () => {
                                 value={newWebhookName}
                                 onChange={(e) => setNewWebhookName(e.target.value)}
                                 placeholder="Channel Name (e.g. #devops-alerts)"
-                                className="sm:w-64 bg-slate-50 dark:bg-slate-900/50 border border-slate-300 dark:border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-500/50"
+                                className="sm:w-64 bg-surface/50 border border-border dark:border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-ice/50"
                             />
                             <input
                                 type="url"
                                 value={newWebhookUrl}
                                 onChange={(e) => setNewWebhookUrl(e.target.value)}
                                 placeholder="Webhook URL (https://hooks.slack.com/services/...)"
-                                className="flex-1 bg-slate-50 dark:bg-slate-900/50 border border-slate-300 dark:border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-500/50"
+                                className="flex-1 bg-surface/50 border border-border dark:border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-ice/50"
                             />
                             <button
                                 type="submit"
                                 disabled={addingChannel}
-                                className="px-5 py-2.5 text-xs font-semibold text-white bg-cyan-600 hover:bg-cyan-500 rounded-xl transition-all shadow-md hover:shadow-cyan-500/20 shrink-0 flex items-center justify-center gap-1.5"
+                                className="px-5 py-2.5 text-xs font-semibold text-on-accent bg-ice hover:bg-ice-strong rounded-xl transition-all shadow-md hover:shadow-ice/20 shrink-0 flex items-center justify-center gap-1.5"
                             >
                                 <PlusIcon className="w-4 h-4" />
                                 <span>{addingChannel ? 'Adding...' : 'Add Webhook'}</span>
                             </button>
                         </div>
                     ) : (
-                        <div className="p-3.5 rounded-xl bg-purple-500/[0.03] border border-purple-500/20 space-y-3">
+                        <div className="p-3.5 rounded-xl bg-copper/[0.03] border border-copper/20 space-y-3">
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                                 <input
                                     type="text"
                                     value={newWebhookName}
                                     onChange={(e) => setNewWebhookName(e.target.value)}
                                     placeholder="Channel Name (e.g. WhatsApp Ops)"
-                                    className="bg-slate-50 dark:bg-slate-900/50 border border-slate-300 dark:border-white/10 rounded-xl px-3.5 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-purple-500/50"
+                                    className="bg-surface/50 border border-border dark:border-white/10 rounded-xl px-3.5 py-2 text-xs text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-copper/50"
                                 />
                                 <select
                                     value={com0SubChannel}
                                     onChange={(e) => setCom0SubChannel(e.target.value)}
-                                    className="bg-slate-50 dark:bg-slate-900/50 border border-slate-300 dark:border-white/10 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-purple-500/50"
+                                    className="bg-surface/50 border border-border dark:border-white/10 rounded-xl px-3 py-2 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-copper/50"
                                 >
                                     {COM0_CHANNELS.map((ch) => (
                                         <option key={ch.value} value={ch.value}>
@@ -507,7 +507,7 @@ export const NotificationSettings: React.FC = () => {
                                     value={com0Recipient}
                                     onChange={(e) => setCom0Recipient(e.target.value)}
                                     placeholder="Recipient (+15555550123 / email)"
-                                    className="bg-slate-50 dark:bg-slate-900/50 border border-slate-300 dark:border-white/10 rounded-xl px-3.5 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-purple-500/50"
+                                    className="bg-surface/50 border border-border dark:border-white/10 rounded-xl px-3.5 py-2 text-xs text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-copper/50"
                                 />
                             </div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -516,7 +516,7 @@ export const NotificationSettings: React.FC = () => {
                                     value={com0Endpoint}
                                     onChange={(e) => setCom0Endpoint(e.target.value)}
                                     placeholder="Com0 Endpoint (http://localhost:3000)"
-                                    className="bg-slate-50 dark:bg-slate-900/50 border border-slate-300 dark:border-white/10 rounded-xl px-3.5 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-purple-500/50"
+                                    className="bg-surface/50 border border-border dark:border-white/10 rounded-xl px-3.5 py-2 text-xs text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-copper/50"
                                 />
                                 <div className="flex gap-2">
                                     <input
@@ -524,12 +524,12 @@ export const NotificationSettings: React.FC = () => {
                                         value={com0ApiKey}
                                         onChange={(e) => setCom0ApiKey(e.target.value)}
                                         placeholder="Com0 API Key (Optional for local)"
-                                        className="flex-1 bg-slate-50 dark:bg-slate-900/50 border border-slate-300 dark:border-white/10 rounded-xl px-3.5 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-purple-500/50"
+                                        className="flex-1 bg-surface/50 border border-border dark:border-white/10 rounded-xl px-3.5 py-2 text-xs text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-copper/50"
                                     />
                                     <button
                                         type="submit"
                                         disabled={addingChannel}
-                                        className="px-4 py-2 text-xs font-semibold text-white bg-purple-600 hover:bg-purple-500 rounded-xl transition-all shadow-md hover:shadow-purple-500/20 shrink-0 flex items-center justify-center gap-1.5"
+                                        className="px-4 py-2 text-xs font-semibold text-copper-on bg-copper hover:bg-copper-strong rounded-xl transition-all shadow-md hover:shadow-copper/20 shrink-0 flex items-center justify-center gap-1.5"
                                     >
                                         <PlusIcon className="w-4 h-4" />
                                         <span>{addingChannel ? 'Adding...' : 'Add Com0'}</span>
@@ -553,7 +553,7 @@ export const NotificationSettings: React.FC = () => {
                         leaveFrom="opacity-100"
                         leaveTo="opacity-0"
                     >
-                        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm" />
+                        <div className="fixed inset-0 bg-scrim/60 backdrop-blur-sm" />
                     </Transition.Child>
 
                     <div className="fixed inset-0 overflow-y-auto">
@@ -567,19 +567,19 @@ export const NotificationSettings: React.FC = () => {
                                 leaveFrom="opacity-100 scale-100"
                                 leaveTo="opacity-0 scale-95"
                             >
-                                <Dialog.Panel className="w-full max-w-md transform overflow-hidden rounded-2xl bg-white dark:bg-slate-900 p-6 border border-slate-200 dark:border-slate-800 shadow-2xl transition-all">
-                                    <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
+                                <Dialog.Panel className="w-full max-w-md transform overflow-hidden rounded-2xl bg-surface p-6 border border-border shadow-2xl transition-all">
+                                    <div className="flex items-center justify-between pb-4 border-b border-border">
                                         <div className="flex items-center gap-2.5">
-                                            <div className="p-2 rounded-xl bg-amber-500/10 text-amber-500">
+                                            <div className="p-2 rounded-xl bg-warning/10 text-warning">
                                                 <BellAlertIcon className="w-5 h-5" />
                                             </div>
-                                            <Dialog.Title as="h3" className="text-base font-semibold text-slate-900 dark:text-white">
+                                            <Dialog.Title as="h3" className="text-base font-semibold text-ink">
                                                 Create Alert Rule
                                             </Dialog.Title>
                                         </div>
                                         <button
                                             onClick={() => setIsRuleModalOpen(false)}
-                                            className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg"
+                                            className="p-1 text-ink-muted hover:text-ink rounded-lg"
                                         >
                                             <XMarkIcon className="w-5 h-5" />
                                         </button>
@@ -587,7 +587,7 @@ export const NotificationSettings: React.FC = () => {
 
                                     <form onSubmit={handleCreateRule} className="mt-4 space-y-4">
                                         <div>
-                                            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                                            <label className="block text-xs font-semibold text-ink mb-1.5">
                                                 Rule Name
                                             </label>
                                             <input
@@ -596,18 +596,18 @@ export const NotificationSettings: React.FC = () => {
                                                 onChange={(e) => setRuleName(e.target.value)}
                                                 placeholder="e.g. Production Agent Offline"
                                                 required
-                                                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-500/50"
+                                                className="w-full bg-elevated border border-border rounded-xl px-3.5 py-2 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-ice/50"
                                             />
                                         </div>
 
                                         <div>
-                                            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                                            <label className="block text-xs font-semibold text-ink mb-1.5">
                                                 Alert Condition / Type
                                             </label>
                                             <select
                                                 value={ruleType}
                                                 onChange={(e) => setRuleType(e.target.value)}
-                                                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-500/50"
+                                                className="w-full bg-elevated border border-border rounded-xl px-3.5 py-2 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-ice/50"
                                             >
                                                 <option value="agent_offline">Host Agent Offline (Missed Heartbeats)</option>
                                                 <option value="container_stopped">Container Stopped / Exited</option>
@@ -617,7 +617,7 @@ export const NotificationSettings: React.FC = () => {
 
                                         {ruleType === 'agent_offline' && (
                                             <div>
-                                                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                                                <label className="block text-xs font-semibold text-ink mb-1.5">
                                                     Heartbeat Timeout (Minutes)
                                                 </label>
                                                 <input
@@ -626,26 +626,26 @@ export const NotificationSettings: React.FC = () => {
                                                     max="120"
                                                     value={timeoutMinutes}
                                                     onChange={(e) => setTimeoutMinutes(Number(e.target.value))}
-                                                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-cyan-500/50"
+                                                    className="w-full bg-elevated border border-border rounded-xl px-3.5 py-2 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-ice/50"
                                                 />
-                                                <p className="text-[11px] text-slate-400 mt-1">
+                                                <p className="text-[11px] text-ink-muted mt-1">
                                                     Alert will fire if an agent fails to send a heartbeat within this time window.
                                                 </p>
                                             </div>
                                         )}
 
-                                        <div className="flex justify-end gap-2.5 pt-4 border-t border-slate-100 dark:border-slate-800 mt-6">
+                                        <div className="flex justify-end gap-2.5 pt-4 border-t border-border mt-6">
                                             <button
                                                 type="button"
                                                 onClick={() => setIsRuleModalOpen(false)}
-                                                className="px-4 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
+                                                className="px-4 py-2 text-xs font-medium text-ink-muted hover:bg-elevated dark:hover:bg-elevated rounded-xl transition-colors"
                                             >
                                                 Cancel
                                             </button>
                                             <button
                                                 type="submit"
                                                 disabled={creatingRule}
-                                                className="px-5 py-2 text-xs font-semibold text-white bg-cyan-600 hover:bg-cyan-500 rounded-xl shadow-md hover:shadow-cyan-500/20 transition-all"
+                                                className="px-5 py-2 text-xs font-semibold text-on-accent bg-ice hover:bg-ice-strong rounded-xl shadow-md hover:shadow-ice/20 transition-all"
                                             >
                                                 {creatingRule ? 'Creating...' : 'Save Rule'}
                                             </button>
