@@ -4,6 +4,8 @@
 
 **One dashboard for every container host you run — Docker, Podman, and containerd.**
 
+No Kubernetes. No account required to run it. Nothing leaves your network unless you configure it to.
+
 [![CI](https://github.com/deziss/conman/actions/workflows/ci.yml/badge.svg)](https://github.com/deziss/conman/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/deziss/conman?sort=semver)](https://github.com/deziss/conman/releases)
 [![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
@@ -35,6 +37,40 @@ A lightweight agent runs on each host and pushes its inventory and metrics to a 
 - Need an audit trail and per-role permissions over who can touch production containers
 
 **It is probably not what you want if** you run a single laptop's worth of containers (`docker ps` is fine) or you need a full Kubernetes control plane (Conman monitors containerd nodes, it doesn't schedule pods).
+
+## How it compares
+
+Checked against each project's own repository in December 2026. This is not a
+scoreboard — the last row matters more than the columns, and two of these tools
+are probably the right answer for you.
+
+| | **Conman** | Portainer CE | Komodo |
+|---|---|---|---|
+| Licence | AGPL-3.0 | Zlib | GPL-3.0 |
+| Container engines | Docker, Podman, and raw `containerd` (monitor-only) | Docker, Swarm, Podman, Kubernetes, ACI | Docker; Podman via a `podman`→`docker` alias |
+| Kubernetes | No — monitors containers, does not schedule pods | Yes | No (it deploys to hosts) |
+| Built for | Fleets of plain hosts, including networks with no internet | One product line, many environment types | Building and deploying your own software to many servers |
+| Runs fully offline | Yes — no outbound calls until you configure one, and Trivy can scan from a seeded DB (`CONMAN_TRIVY_OFFLINE`). Enumerated in [docs/SECURITY.md](docs/SECURITY.md) | Registry/template traffic; verify against their docs | Registry/image-check traffic; verify against their docs |
+| RBAC / SSO | Local accounts + scoped API keys; roles beyond admin need a paid plan | RBAC, SSO, GitOps, audit and edge management are Business Edition | Built in, no paid tier |
+| Stack import from zip / folder / git, preview before writing | Yes, and export back to zip or a git push | Templates and GitOps instead | Git-based deployment is the core model |
+| Maturity / scale | Small and moving fast | Largest installed base in this space | Large and active community |
+
+**Choose Portainer if** you need Kubernetes, Swarm, or ACI in the same UI, or
+you want the most battle-tested option and will pay for SSO and RBAC rather than
+run with one admin role.
+
+**Choose Komodo if** your problem is *deploying* your own services — build from
+git, roll out to N servers, webhook-triggered — rather than inspecting and
+operating containers that already run.
+
+**Choose Conman if** you run Docker and Podman on a set of hosts with no
+Kubernetes and no internet route, and want one dashboard plus a vulnerability
+scan that works when nothing else can phone home.
+
+**Be skeptical of all three** on the specifics that matter to you, and check
+[docs/SECURITY.md](docs/SECURITY.md) for exactly what Conman does *not* have: no
+mTLS between agent and server, no SSO, no image signing, and no management
+operations on raw `containerd` yet.
 
 ## What you get
 

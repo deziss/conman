@@ -162,7 +162,7 @@ Every hardcoded remote host in the Go code, enumerated:
 |---|---|---|
 | `com0.deziss.com` | **Only if `COM0_API_KEY` is set.** `com0.NewClient` refuses an empty API key, so with no key there is no client and no dial. `COM0_API_URL` defaults to this host. | `COM0_API_URL` + no `COM0_API_KEY` = never dialled |
 | `licencia.deziss.com` | Licence validation, **only if `LICENCIA_URL` is set** (`buildClient` returns nil when it is empty). The hardcoded URL is a fallback for the *plans catalogue* request, and that request additionally requires `LICENCIA_API_KEY`; without it the bundled catalogue is served and no call is made (`backend/internal/api/license.go`, `fetchLivePlans`). | `LICENCIA_URL=` and no `LICENCIA_API_KEY` = offline mode |
-| `registry-1.docker.io`, `ghcr.io`, `quay.io`, `auth.docker.io` | Image update checks ("is there a newer tag?") — `backend/internal/service/registry.go`. This is a registry query for *your* images, not a ConMan beacon. | Licence feature `update_check` (Community-off); or no egress |
+| `registry-1.docker.io`, `ghcr.io`, `quay.io`, `auth.docker.io` | Image update checks ("is there a newer tag?") — `backend/internal/service/registry.go`. Strictly on demand: the only caller is a request handler, so nothing queries a registry unless someone clicks *check update* or calls the endpoint. There is no background beacon and no periodic fleet-wide scan of this kind — the only long-running ticker in `main.go` deletes old metric rows from your own database. | Licence feature `update_check` (Community-off); or no egress |
 | The image registry of whatever you scan/pull | Normal runtime pull behaviour | n/a |
 | Trivy database CDN | Only on a **non-offline** scan (see below) | `CONMAN_TRIVY_OFFLINE=true` |
 
@@ -186,6 +186,15 @@ docker run --rm --network none \
 With `LICENCIA_URL` unset, licensing runs from a previously verified signed lease
 ("offline lease") rather than reaching out. An air-gapped installation is a
 supported configuration, not a degraded one.
+
+Observed on `v1.5.0` running the command above (`--network none`, no licence, no
+agent token, no Docker socket): the container starts, seeds its SQLite database,
+serves `GET /api/v1/health` with `200`, and logs **zero** `dial tcp` / `no such
+host` / `i/o timeout` lines across its whole lifetime. Licence state resolves
+locally to `no cached license found, starting in Community mode` — it does not
+retry a remote validation. The only log noise is the expected
+`no container runtime socket found on this host`, because that container was
+deliberately given no socket to manage.
 
 ---
 
