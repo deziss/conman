@@ -385,8 +385,8 @@ Stated plainly, with the honest phrasing to use publicly:
 | Podman in CLI mode (`RUNTIME_USE_CLI=true`) | **Severely degraded, not a fallback equal to the socket**: `ListContainers`, `InspectContainer`, `ListImages`, `ListNetworks`, `ListVolumes` are unimplemented and error out, so the dashboard comes up empty. Logs, exec, file browse, per-container stats, disk usage and events return `ErrNotSupported`. Start/stop/restart/kill/remove/pull work | "Use the Podman API socket; CLI mode only reaches a host that cannot expose a socket, and shows no inventory" |
 | Image update checks | Implemented for Docker only. Podman (both modes) and raw containerd return `HasUpdate: false` unconditionally | "Registry update checks on Docker hosts; the others honestly report no data rather than guessing" |
 | Trivy DB in air-gapped mode | Requires out-of-band seeding | "Offline scanning supported with a mirrored DB bundle" (`CONMAN_TRIVY_OFFLINE`) |
-| Multi-arch `.deb`/`.rpm` packages | `packaging/nfpm-*.yaml` pin `arch: amd64` and `build-packages.sh` builds no `GOARCH` variant. CI packages them per release, but only for amd64 | "ARM installs use the container image; the .deb/.rpm is amd64-only" |
-| Container image signing | No Cosign/Sigstore signature; provenance + SBOM attestations are attached, signatures are not | "Verify the digest and its provenance attestation; there is no signature to verify yet" |
+| Multi-arch `.deb`/`.rpm` packages | `packaging/nfpm-*.yaml` pin `arch: amd64` and `build-packages.sh` builds no `GOARCH` variant. CI attaches them to each release from the next tag onward, but only for amd64 | "ARM installs use the container image; the .deb/.rpm is amd64-only" |
+| Container image signing | No Cosign/Sigstore signature. Provenance is attached to every published image; the SBOM lands with the next tag. Neither is a signature | "Verify the digest and its provenance attestation; there is no signature to verify yet" |
 | Independent security audit | None has been performed. The hardening recorded in `CHANGELOG.md` is self-review plus tests, not third-party assurance | "No external audit yet. Tests and a written threat model exist; an audit does not" |
 
 The `containerd` row matters most for positioning: raw `containerd` is currently a
@@ -450,10 +450,17 @@ Until it changes, do not describe the agent as permissively licensed.
   for two platform entries. On an ARM host with an amd64-only tag, the container
   still runs if binfmt/QEMU is registered (Docker Desktop and `tonistiigi/binfmt`
   do this), just slowly.
-- **Provenance and SBOM are attached** to each published manifest as
-  build-push-action attestations (`provenance: true`, `sbom: true`), so
-  `docker buildx imagetools inspect <image>` shows the originating commit and
-  the package inventory. That is build provenance, not code signing.
+- **SLSA provenance is attached to every published image, including those
+  already released.** buildx attaches it by default; `docker buildx imagetools
+  inspect ghcr.io/deziss/conman-server:latest --raw` lists an `unknown/unknown`
+  platform entry whose layer carries
+  `in-toto.io/predicate-type: https://slsa.dev/provenance/v1`, naming the commit
+  and build invocation that produced the digest.
+- **The SBOM arrives with the next release.** `sbom: true` was added to
+  `release.yml` after `v1.5.0` was tagged, so published images currently carry
+  provenance *without* a package inventory. From the next tag onward both
+  attestations are present, generated in-build by buildx's syft scanner.
+  Attestations are build provenance, not code signing.
 - **Still not produced:** Cosign/Sigstore signatures, so there is no key-backed
   signature to verify a digest against and no `cosign verify` policy to enforce
   in admission control. Digest pinning plus the provenance attestation is what
