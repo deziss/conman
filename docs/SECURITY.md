@@ -361,7 +361,8 @@ Stated plainly, with the honest phrasing to use publicly:
 | Podman in CLI mode (`RUNTIME_USE_CLI=true`) | **Severely degraded, not a fallback equal to the socket**: `ListContainers`, `InspectContainer`, `ListImages`, `ListNetworks`, `ListVolumes` are unimplemented and error out, so the dashboard comes up empty. Logs, exec, file browse, per-container stats, disk usage and events return `ErrNotSupported`. Start/stop/restart/kill/remove/pull work | "Use the Podman API socket; CLI mode only reaches a host that cannot expose a socket, and shows no inventory" |
 | Image update checks | Implemented for Docker only. Podman (both modes) and raw containerd return `HasUpdate: false` unconditionally | "Registry update checks on Docker hosts; the others honestly report no data rather than guessing" |
 | Trivy DB in air-gapped mode | Requires out-of-band seeding | "Offline scanning supported with a mirrored DB bundle" (`CONMAN_TRIVY_OFFLINE`) |
-| Container image signing / SBOM / provenance | Not produced in CI today | "Verify digests from the release page; signing is planned" |
+| Multi-arch `.deb`/`.rpm` packages | `packaging/nfpm-*.yaml` pin `arch: amd64` and `build-packages.sh` builds no `GOARCH` variant, and packaging is not run by CI | "ARM installs use the container image; the .deb/.rpm is amd64-only" |
+| Container image signing | No Cosign/Sigstore signature; provenance + SBOM attestations are attached, signatures are not | "Verify the digest and its provenance attestation; there is no signature to verify yet" |
 
 The `containerd` row matters most for positioning: raw `containerd` is currently a
 **monitoring** story, not a management story. Marketing it as full parity would be
@@ -397,11 +398,24 @@ Until it changes, do not describe the agent as permissively licensed.
   `.github/workflows/release.yml`.
 - **Pin by digest.** Every image reference ConMan itself runs is digest-pinned for
   exactly this reason (the Trivy image is enforced, not merely recommended).
-- **Not currently produced:** Cosign signatures, SLSA provenance attestations,
-  SBOMs, and multi-architecture (`linux/arm64`) builds — the release workflow
-  publishes the builder's native architecture only. If you need ARM64 or verified
-  provenance, say so before adopting; both are straightforward CI additions and are
-  tracked as gaps, not as existing features.
+- **`.deb`/`.rpm` packages are `amd64` only.** `packaging/nfpm-server.yaml` and
+  `packaging/nfpm-agent.yaml` both pin `arch: amd64`, and
+  `packaging/build-packages.sh` builds a single `GOARCH`. On ARM hosts use the
+  container image, which *is* multi-arch (next bullet).
+- **Multi-architecture images.** Both images are published for `linux/amd64` and
+  `linux/arm64`, so an ARM host (Pi, Grapple, Apple Silicon VM, most small
+  self-hosted boxes) pulls a native image rather than running under emulation.
+  The arm64 server binary is a statically linked CGO/SQLite build; the image was
+  confirmed to boot, serve `/api/v1/health` and report its version under
+  emulation before this was enabled.
+- **Provenance and SBOM are attached** to each published manifest as
+  build-push-action attestations (`provenance: true`, `sbom: true`), so
+  `docker buildx imagetools inspect <image>` shows the originating commit and
+  the package inventory. That is build provenance, not code signing.
+- **Still not produced:** Cosign/Sigstore signatures, so there is no key-backed
+  signature to verify a digest against and no `cosign verify` policy to enforce
+  in admission control. Digest pinning plus the provenance attestation is what
+  exists today; treat "signed" as not yet true.
 
 ---
 

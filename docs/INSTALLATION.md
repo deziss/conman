@@ -6,7 +6,12 @@
 |-----------|---------|-------------|
 | **Server** | 1 CPU, 512 MB RAM | 2 CPU, 2 GB RAM |
 | **Agent** | 0.1 CPU, 64 MB RAM | 0.5 CPU, 128 MB RAM |
-| **OS** | Linux amd64 (kernel 4.18+) | Ubuntu 22.04+, RHEL 9+, Debian 12+ |
+| **OS** | Linux amd64 or arm64 (kernel 4.18+) | Ubuntu 22.04+, RHEL 9+, Debian 12+ |
+
+The `.deb`/`.rpm` packages below are built for **amd64 only**. On arm64 hosts
+(Raspberry Pi, Apple Silicon VMs, Grapple, most ARM VPSes) install the container
+image instead — `ghcr.io/deziss/conman-server` and `ghcr.io/deziss/conman-agent`
+are published for `linux/amd64` and `linux/arm64`.
 | **Go** (build only) | 1.24+ | 1.24+ |
 | **Node** (build only) | 22 (LTS) | 22 (LTS) |
 

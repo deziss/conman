@@ -50,6 +50,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # QEMU is what makes the linux/arm64 leg possible on an amd64 runner.
+      # Both images are pure-Go or statically-linked CGO, so they cross-compile
+      # cleanly; the arm64 server image was confirmed to boot and serve /health
+      # and /api/v1/version under emulation before this was enabled.
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
       - uses: docker/setup-buildx-action@v3
 
       - name: Log in to GHCR
@@ -85,6 +93,18 @@ jobs:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
           push: true
+          # Both images are published for amd64 and arm64: ARM hosts are the
+          # common case for small self-hosted fleets (Pi/Grapple/Apple Silicon
+          # VMs), and an image that only runs on one architecture is a reason
+          # not to adopt a fleet manager. The arm64 leg is emulated, so a
+          # release takes noticeably longer than it did for one architecture.
+          platforms: linux/amd64,linux/arm64
+          # Provenance lets anyone verify which commit produced a digest, and
+          # the SBOM answers "what is in this image" without pulling it. Both
+          # attach as attestations alongside the manifest, so nothing needs to
+          # be downloaded differently.
+          provenance: true
+          sbom: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
