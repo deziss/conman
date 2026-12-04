@@ -284,7 +284,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                                             </span>
                                             <button
                                                 onClick={() => setBillingCycle(prev => prev === 'monthly' ? 'annually' : 'monthly')}
-                                                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none ${
+                                                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ice focus-visible:ring-offset-2 focus-visible:ring-offset-surface ${
                                                     billingCycle === 'annually' ? 'bg-ice' : 'bg-elevated'
                                                 }`}
                                             >
@@ -389,7 +389,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                                                                 p.disabled
                                                                     ? 'bg-elevated text-ink-muted cursor-not-allowed border border-border dark:border-white/5'
                                                                     : p.highlight
-                                                                    ? 'bg-gradient-to-r from-ice to-info text-on-accent hover:from-ice-strong hover:to-info-strong shadow-lg shadow-ice/25'
+                                                                    ? 'bg-copper text-on-accent hover:bg-copper-strong shadow-lg shadow-copper/25'
                                                                     : 'bg-canvas text-ink hover:bg-elevated hover:bg-elevated shadow-md'
                                                             }`}
                                                         >
@@ -493,7 +493,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                                             <button
                                                 type="submit"
                                                 disabled={activating || !licenseKeyInput.trim()}
-                                                className="w-full py-2.5 px-4 rounded-xl text-xs font-bold text-on-accent bg-gradient-to-r from-ice to-info hover:from-ice-strong hover:to-info-strong disabled:opacity-50 transition-all shadow-md flex items-center justify-center gap-2"
+                                                className="w-full py-2.5 px-4 rounded-xl text-xs font-bold text-on-accent bg-copper hover:bg-copper-strong disabled:opacity-50 transition-all shadow-md flex items-center justify-center gap-2"
                                             >
                                                 {activating ? (
                                                     <>

@@ -571,7 +571,7 @@ export const Images = () => {
                 <button
                     type="submit"
                     disabled={pulling || !pullImageName}
-                    className="bg-copper hover:bg-copper-strong disabled:opacity-50 disabled:cursor-not-allowed text-on-accent px-4 py-1.5 rounded-lg text-xs font-medium transition-all shadow-md shadow-info/20 whitespace-nowrap flex items-center gap-1.5"
+                    className="bg-copper hover:bg-copper-strong disabled:opacity-50 disabled:cursor-not-allowed text-on-accent px-4 py-1.5 rounded-lg text-xs font-medium transition-all shadow-md shadow-copper/20 whitespace-nowrap flex items-center gap-1.5"
                 >
                     <ArrowDownTrayIcon className="w-3.5 h-3.5" />
                     <span>{pulling ? 'Pulling...' : 'Pull Image'}</span>
@@ -707,7 +707,7 @@ export const Images = () => {
                           {getUpdateStatusBadge(img.id) || (
                             <button
                               onClick={() => checkImageUpdate(img.id)}
-                              className="text-[10px] text-info hover:underline"
+                              className="text-[10px] text-ice hover:underline"
                             >
                               Check
                             </button>
@@ -900,7 +900,7 @@ export const Images = () => {
                                               disabled={isDeleting || updateStatuses[img.id]?.checking}
                                               className={clsx(
                                                 "w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-lg transition-colors",
-                                                active ? "bg-info/10 text-info" : "text-ink"
+                                                active ? "bg-ice/10 text-ice" : "text-ink"
                                               )}
                                             >
                                               <MagnifyingGlassIcon className={clsx("w-3.5 h-3.5 text-info", updateStatuses[img.id]?.checking && "animate-pulse")} />

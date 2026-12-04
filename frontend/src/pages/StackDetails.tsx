@@ -212,19 +212,19 @@ export const StackDetails = () => {
             <div className="flex border-b border-border">
                 <button 
                     onClick={() => setActiveTab('containers')}
-                    className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${activeTab === 'containers' ? 'border-info text-info' : 'border-transparent text-ink-muted hover:text-ink'}`}
+                    className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${activeTab === 'containers' ? 'border-ice text-ice' : 'border-transparent text-ink-muted hover:text-ink'}`}
                 >
                     Containers ({stack.containers?.length || 0})
                 </button>
                 <button 
                     onClick={() => setActiveTab('config')}
-                    className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${activeTab === 'config' ? 'border-info text-info' : 'border-transparent text-ink-muted hover:text-ink'}`}
+                    className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${activeTab === 'config' ? 'border-ice text-ice' : 'border-transparent text-ink-muted hover:text-ink'}`}
                 >
                     Configuration
                 </button>
                 <button 
                     onClick={() => setActiveTab('gitops')}
-                    className={`flex items-center gap-1.5 px-4 py-2 text-sm font-medium border-b-2 transition-colors ${activeTab === 'gitops' ? 'border-info text-info' : 'border-transparent text-ink-muted hover:text-ink'}`}
+                    className={`flex items-center gap-1.5 px-4 py-2 text-sm font-medium border-b-2 transition-colors ${activeTab === 'gitops' ? 'border-ice text-ice' : 'border-transparent text-ink-muted hover:text-ink'}`}
                 >
                     <BoltIcon className="w-4 h-4 text-warning" />
                     <span>GitOps & Webhook</span>
@@ -315,7 +315,7 @@ export const StackDetails = () => {
                             <button 
                                 onClick={handleSave} 
                                 disabled={saving}
-                                className={`flex items-center gap-2 px-6 py-2 bg-copper hover:bg-copper-strong text-copper-on rounded-lg font-medium shadow-lg shadow-info/30 transition-all ${saving ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                className={`flex items-center gap-2 px-6 py-2 bg-copper hover:bg-copper-strong text-copper-on rounded-lg font-medium shadow-lg shadow-copper/30 transition-all ${saving ? 'opacity-50 cursor-not-allowed' : ''}`}
                             >
                                 {saving ? 'Deploying...' : 'Save & Redeploy'}
                             </button>
@@ -340,7 +340,7 @@ export const StackDetails = () => {
                             <button
                                 onClick={handleTriggerWebhook}
                                 disabled={triggering || stack.Status === 'deploying' || stack.Status === 'updating'}
-                                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-copper-on bg-copper hover:bg-copper-strong rounded-xl transition-all shadow-md shadow-info/20 disabled:opacity-50"
+                                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-copper-on bg-copper hover:bg-copper-strong rounded-xl transition-all shadow-md shadow-copper/20 disabled:opacity-50"
                             >
                                 <ArrowPathIcon className={`w-4 h-4 ${triggering ? 'animate-spin' : ''}`} />
                                 <span>Test Webhook Trigger</span>
@@ -391,7 +391,7 @@ export const StackDetails = () => {
                             <div className="mt-4 pt-3 border-t border-border dark:border-white/5 flex justify-end">
                                 <button
                                     onClick={() => copyWebhookUrl(`curl -X POST ${window.location.origin}/api/v1/webhooks/stacks/${stack.ID}`)}
-                                    className="text-xs text-info hover:underline flex items-center gap-1"
+                                    className="text-xs text-ice hover:underline flex items-center gap-1"
                                 >
                                     <ClipboardDocumentIcon className="w-3.5 h-3.5" />
                                     Copy cURL command
@@ -415,7 +415,7 @@ export const StackDetails = () => {
                                     onClick={() => copyWebhookUrl(`- name: Trigger Conman Deploy
   run: |
     curl -X POST ${window.location.origin}/api/v1/webhooks/stacks/${stack.ID}`)}
-                                    className="text-xs text-info hover:underline flex items-center gap-1"
+                                    className="text-xs text-ice hover:underline flex items-center gap-1"
                                 >
                                     <ClipboardDocumentIcon className="w-3.5 h-3.5" />
                                     Copy YAML snippet

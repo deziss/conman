@@ -94,13 +94,13 @@ export const Hosts = () => {
     return (
         <div className="space-y-6">
              <div className="flex items-center justify-between">
-                <h2 className="text-3xl font-bold tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-ice to-info">
+                <h2 className="text-3xl font-bold tracking-tight text-ice">
                     Hosts
                 </h2>
                 <div className="flex items-center gap-3">
                     <button
                         onClick={() => setShowAddHost(true)}
-                        className="inline-flex items-center gap-2 bg-copper hover:bg-copper-strong text-copper-on text-sm font-medium px-4 py-2 rounded-lg transition-colors shadow-lg shadow-info/20"
+                        className="inline-flex items-center gap-2 bg-copper hover:bg-copper-strong text-copper-on text-sm font-medium px-4 py-2 rounded-lg transition-colors shadow-lg shadow-copper/20"
                     >
                         <PlusIcon className="w-4 h-4" />
                         Add Host

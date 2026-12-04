@@ -281,7 +281,7 @@ export const EnvVariableTable: React.FC<EnvVariableTableProps> = ({
                         onChange={(e) => onChange(e.target.value)}
                         placeholder="KEY=value&#10;DATABASE_URL=postgres://..."
                         rows={16}
-                        className="w-full h-full p-4 font-mono text-xs bg-canvas/80 text-healthy placeholder:text-ink-muted/60 focus:outline-none resize-none selection:bg-info"
+                        className="w-full h-full p-4 font-mono text-xs bg-canvas/80 text-healthy placeholder:text-ink-muted/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-ice resize-none selection:bg-ice/30"
                         spellCheck={false}
                     />
                 )}

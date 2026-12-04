@@ -199,8 +199,8 @@ export const ResourceTuningModal = ({
                             className={clsx(
                               "py-1.5 px-2 text-xs rounded-lg border font-mono transition-all",
                               memoryMB === mb
-                                ? "bg-copper text-on-accent border-info font-bold shadow-sm"
-                                : "bg-elevated text-ink border-border hover:border-info"
+                                ? "bg-copper text-on-accent border-copper font-bold shadow-sm"
+                                : "bg-elevated text-ink border-border hover:border-ice"
                             )}
                           >
                             {mb === 0 ? 'Unlimited' : `${mb}MB`}
@@ -313,7 +313,7 @@ export const ResourceTuningModal = ({
                     <button
                       type="submit"
                       disabled={loading}
-                      className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-on-accent bg-gradient-to-r from-info to-info hover:from-info hover:to-info rounded-xl transition-all shadow-md shadow-info/25 disabled:opacity-50"
+                      className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-on-accent bg-copper hover:bg-copper-strong rounded-xl transition-all shadow-md shadow-copper/25 disabled:opacity-50"
                     >
                       {loading ? (
                         <div className="w-4 h-4 border-2 border-on-accent/40 border-t-on-accent rounded-full animate-spin" />

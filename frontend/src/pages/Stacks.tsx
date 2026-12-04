@@ -291,7 +291,7 @@ export const Stacks = () => {
                     </button>
                     <button
                         onClick={() => setIsModalOpen(true)}
-                        className="inline-flex items-center gap-1.5 bg-copper hover:bg-copper-strong text-copper-on text-xs sm:text-sm font-semibold px-3.5 py-1.5 rounded-lg transition-colors shadow-md shadow-info/20"
+                        className="inline-flex items-center gap-1.5 bg-copper hover:bg-copper-strong text-copper-on text-xs sm:text-sm font-semibold px-3.5 py-1.5 rounded-lg transition-colors shadow-md shadow-copper/20"
                     >
                         <PlusIcon className="w-4 h-4" />
                         <span>New Stack</span>
@@ -695,7 +695,7 @@ export const Stacks = () => {
                             </button>
                             <button 
                                 onClick={handleCreate} 
-                                className="px-5 py-2 bg-copper hover:bg-copper-strong text-copper-on rounded-lg text-xs font-semibold shadow-md shadow-info/20 transition-all"
+                                className="px-5 py-2 bg-copper hover:bg-copper-strong text-copper-on rounded-lg text-xs font-semibold shadow-md shadow-copper/20 transition-all"
                             >
                                 Deploy Stack
                             </button>

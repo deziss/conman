@@ -45,7 +45,7 @@ export const Pagination = ({
           <select
             value={pageSize}
             onChange={(e) => onPageSizeChange(Number(e.target.value))}
-            className="bg-transparent border border-border rounded px-1.5 py-0.5 text-xs text-ink-muted focus:outline-none"
+            className="bg-transparent border border-border rounded px-1.5 py-0.5 text-xs text-ink-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-ice"
           >
             {pageSizeOptions.map((s) => (
               <option key={s} value={s}>{s} / page</option>

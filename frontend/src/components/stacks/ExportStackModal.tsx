@@ -259,7 +259,7 @@ export const ExportStackModal: React.FC<ExportStackModalProps> = ({ isOpen, onCl
                                         className={clsx(
                                             'text-left p-3 rounded-xl border transition-colors',
                                             active
-                                                ? 'border-info/60 bg-info/10'
+                                                ? 'border-ice/60 bg-ice/10'
                                                 : 'border-border bg-canvas/40 hover:border-border-strong',
                                         )}
                                     >
@@ -291,7 +291,7 @@ export const ExportStackModal: React.FC<ExportStackModalProps> = ({ isOpen, onCl
                                         type="checkbox"
                                         checked={confirmSecrets}
                                         onChange={e => setConfirmSecrets(e.target.checked)}
-                                        className="rounded border-border bg-canvas text-warning focus:ring-warning"
+                                        className="rounded border-border bg-canvas text-warning focus:ring-ice"
                                     />
                                     I understand these values leave this host
                                 </label>
@@ -387,7 +387,7 @@ export const ExportStackModal: React.FC<ExportStackModalProps> = ({ isOpen, onCl
                                     type="checkbox"
                                     checked={force}
                                     onChange={e => setForce(e.target.checked)}
-                                    className="rounded border-border bg-canvas text-critical focus:ring-critical"
+                                    className="rounded border-border bg-canvas text-critical focus:ring-ice"
                                 />
                                 Force push (discards commits on the remote branch)
                             </label>

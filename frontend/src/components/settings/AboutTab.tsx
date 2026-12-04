@@ -52,14 +52,14 @@ export const AboutTab: React.FC = () => {
                         <button 
                             type="button" 
                             onClick={() => setIsUpdatesOpen(true)} 
-                            className="text-xs font-semibold text-ink-muted hover:bg-ice-strong transition-colors focus:outline-none"
+                            className="text-xs font-semibold text-ink-muted hover:text-ice transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ice"
                         >
                             Updates
                         </button>
                         <button 
                             type="button" 
                             onClick={() => setIsSupportOpen(true)} 
-                            className="text-xs font-semibold text-ink-muted hover:bg-copper-strong transition-colors focus:outline-none"
+                            className="text-xs font-semibold text-ink-muted hover:text-ink transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ice"
                         >
                             Support
                         </button>

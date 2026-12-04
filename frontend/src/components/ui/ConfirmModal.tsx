@@ -129,7 +129,7 @@ export const ConfirmModal = ({
                         "inline-flex w-full items-center justify-center rounded-xl px-4 py-2.5 text-sm font-semibold text-on-accent shadow-sm sm:w-auto transition-all disabled:opacity-60 disabled:cursor-not-allowed",
                         isDestructive 
                           ? "bg-critical hover:bg-critical/85 shadow-critical/20" 
-                          : "bg-ice hover:bg-ice-strong shadow-ice/20"
+                          : "bg-copper hover:bg-copper-strong shadow-copper/20"
                       )}
                       onClick={handleConfirm}
                     >

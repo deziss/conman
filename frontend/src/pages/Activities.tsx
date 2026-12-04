@@ -85,7 +85,7 @@ export const Activities = () => {
           <select
             value={selectedHostId}
             onChange={(e) => setSelectedHostId(e.target.value)}
-            className="text-xs bg-surface border border-border rounded-lg px-3 py-2 text-ink font-medium focus:outline-none focus:ring-2 focus:ring-warning/50"
+            className="text-xs bg-surface border border-border rounded-lg px-3 py-2 text-ink font-medium focus:outline-none focus:ring-2 focus:ring-ice"
           >
             <option value="all">All Hosts / Agents ({hosts.length})</option>
             {hosts.map((h) => (

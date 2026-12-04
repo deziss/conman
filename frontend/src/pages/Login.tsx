@@ -66,7 +66,7 @@ export const Login = () => {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full bg-gradient-to-r from-ice to-info hover:from-ice-strong hover:to-info-strong text-on-accent font-semibold py-2.5 rounded-lg hover:shadow-lg hover:shadow-ice/25 transition-all duration-300 disabled:opacity-60 disabled:cursor-not-allowed"
+            className="w-full bg-copper hover:bg-copper-strong text-on-accent font-semibold py-2.5 rounded-lg hover:shadow-lg hover:shadow-copper/25 transition-all duration-300 disabled:opacity-60 disabled:cursor-not-allowed"
           >
             {submitting ? 'Signing In...' : 'Sign In'}
           </button>

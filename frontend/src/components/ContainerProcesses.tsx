@@ -169,7 +169,7 @@ export const ContainerProcesses = ({
         {onStartContainer && (
           <button
             onClick={onStartContainer}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-copper hover:bg-copper-strong text-copper-on font-medium shadow-lg shadow-info/25 transition-all"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-copper hover:bg-copper-strong text-copper-on font-medium shadow-lg shadow-copper/25 transition-all"
           >
             <PlayIcon className="w-5 h-5" />
             Start Container
@@ -272,7 +272,7 @@ export const ContainerProcesses = ({
           <span>Failed to inspect processes: {error}</span>
           <button
             onClick={() => fetchProcesses(false)}
-            className="text-xs font-semibold underline hover:no-underline ml-4"
+            className="text-xs font-semibold text-ice underline decoration-ice/40 underline-offset-2 hover:no-underline ml-4"
           >
             Retry
           </button>

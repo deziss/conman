@@ -51,7 +51,7 @@ export const Profile = () => {
         <div className="space-y-6 animate-fade-in">
              <div className="flex justify-between items-center bg-surface/50 p-6 rounded-2xl border border-border/50 dark:border-white/5 backdrop-blur-xl shadow-sm">
                 <div>
-                    <h1 className="text-2xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-healthy to-healthy dark:from-healthy dark:to-healthy">
+                    <h1 className="text-2xl font-bold text-healthy">
                     My Profile & API Keys
                     </h1>
                     <p className="text-ink-muted mt-1">Manage your access keys for programmatic access</p>
@@ -66,12 +66,12 @@ export const Profile = () => {
                         <div>
                              <label className="block text-sm font-medium text-ink mb-1">Key Name</label>
                              <input type="text" required 
-                                    className="w-full px-3 py-2 bg-elevated border border-border rounded-lg focus:ring-2 focus:ring-healthy outline-none text-ink"
+                                    className="w-full px-3 py-2 bg-elevated border border-border rounded-lg focus:ring-2 focus:ring-ice outline-none text-ink"
                                     placeholder="e.g. CI/CD Runner"
                                     value={newKeyName} onChange={e => setNewKeyName(e.target.value)}
                                 />
                         </div>
-                        <button type="submit" className="w-full px-4 py-2 bg-healthy hover:bg-healthy/85 text-on-accent rounded-lg shadow-lg shadow-healthy/20 flex justify-center items-center">
+                        <button type="submit" className="w-full px-4 py-2 bg-copper hover:bg-copper-strong text-on-accent rounded-lg shadow-lg shadow-copper/20 flex justify-center items-center">
                             <KeyIcon className="w-5 h-5 mr-2" />
                             Generate Key
                         </button>

@@ -95,7 +95,7 @@ export class ErrorBoundary extends Component<Props, State> {
               <div className="pt-2">
                 <button
                   onClick={this.handleReload}
-                  className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-ice to-copper hover:from-ice-strong hover:to-copper-strong text-on-accent font-medium text-sm shadow-lg shadow-ice/25 transition-all duration-200 cursor-pointer"
+                  className="w-full py-2.5 px-4 rounded-xl bg-copper hover:bg-copper-strong text-on-accent font-medium text-sm shadow-lg shadow-copper/25 transition-all duration-200 cursor-pointer"
                 >
                   Refresh Now
                 </button>
@@ -128,7 +128,7 @@ export class ErrorBoundary extends Component<Props, State> {
             <div className="flex items-center gap-3 pt-2">
               <button
                 onClick={this.handleReload}
-                className="flex-1 py-2.5 px-4 rounded-xl bg-ice hover:bg-ice-strong text-on-accent font-medium text-sm transition-colors cursor-pointer"
+                className="flex-1 py-2.5 px-4 rounded-xl bg-copper hover:bg-copper-strong text-on-accent font-medium text-sm transition-colors cursor-pointer"
               >
                 Reload Page
               </button>

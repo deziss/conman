@@ -581,7 +581,7 @@ export const ContainerDetails = () => {
                         className={clsx(
                             "px-4 py-2 rounded-md text-sm font-medium transition-all",
                             activeTab === tab 
-                                ? "bg-copper text-on-accent shadow-lg shadow-info/20" 
+                                ? "bg-copper text-on-accent shadow-lg shadow-copper/20"
                                 : "text-ink-muted hover:text-ink hover:bg-surface/60 dark:hover:bg-surface/5"
                         )}
                     >
@@ -899,7 +899,7 @@ export const ContainerDetails = () => {
                           </div>
                           <button
                               onClick={() => setIsTuningModalOpen(true)}
-                              className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-on-accent bg-gradient-to-r from-info to-info hover:from-info hover:to-info rounded-xl transition-all shadow-md shadow-info/20"
+                              className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-on-accent bg-copper hover:bg-copper-strong rounded-xl transition-all shadow-md shadow-copper/20"
                           >
                               <WrenchScrewdriverIcon className="w-4 h-4" />
                               <span>Live Resource Tuning</span>

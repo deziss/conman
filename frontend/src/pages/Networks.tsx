@@ -284,7 +284,7 @@ export const Networks = () => {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h2 className="text-3xl font-bold tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-copper to-copper dark:from-copper">
+        <h2 className="text-3xl font-bold tracking-tight text-copper">
           Networks
         </h2>
         <div className="flex items-center gap-3">
@@ -297,7 +297,7 @@ export const Networks = () => {
 
              <button
                 onClick={() => setCreateModalOpen(true)}
-                className="inline-flex items-center gap-2 bg-copper hover:bg-copper-strong text-copper-on text-sm font-medium px-4 py-2 rounded-lg transition-colors shadow-lg shadow-info/20"
+                className="inline-flex items-center gap-2 bg-copper hover:bg-copper-strong text-copper-on text-sm font-medium px-4 py-2 rounded-lg transition-colors shadow-lg shadow-copper/20"
             >
                 <PlusIcon className="w-4 h-4" />
                 Create Network
@@ -476,7 +476,7 @@ export const Networks = () => {
                                     required
                                     value={newNetworkName}
                                     onChange={(e) => setNewNetworkName(e.target.value)}
-                                    className="w-full bg-elevated/50 border border-border dark:border-white/10 rounded-lg px-4 py-2 text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-copper/50"
+                                    className="w-full bg-elevated/50 border border-border dark:border-white/10 rounded-lg px-4 py-2 text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-ice"
                                     placeholder="my-network"
                                 />
                             </div>
@@ -485,7 +485,7 @@ export const Networks = () => {
                                 <select
                                     value={newNetworkDriver}
                                     onChange={(e) => setNewNetworkDriver(e.target.value)}
-                                    className="w-full bg-elevated/50 border border-border dark:border-white/10 rounded-lg px-4 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-copper/50"
+                                    className="w-full bg-elevated/50 border border-border dark:border-white/10 rounded-lg px-4 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-ice"
                                 >
                                     <option value="bridge">Bridge</option>
                                     <option value="host">Host</option>
@@ -551,7 +551,7 @@ export const Networks = () => {
                                 <select
                                     value={connectContainerId}
                                     onChange={(e) => setConnectContainerId(e.target.value)}
-                                    className="w-full bg-elevated/50 border border-border dark:border-white/10 rounded-lg px-4 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-copper/50"
+                                    className="w-full bg-elevated/50 border border-border dark:border-white/10 rounded-lg px-4 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-ice"
                                 >
                                     {containers.map((c: any) => (
                                         <option key={c.id} value={c.id}>

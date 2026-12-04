@@ -843,7 +843,7 @@ export const Containers = () => {
                                         to={`/containers/${container.id}`}
                                         className={clsx(
                                           "w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-lg transition-colors",
-                                          active ? "bg-info/10 text-info" : "text-ink"
+                                          active ? "bg-ice/10 text-ice" : "text-ink"
                                         )}
                                       >
                                         <CommandLineIcon className="w-3.5 h-3.5 text-info" />

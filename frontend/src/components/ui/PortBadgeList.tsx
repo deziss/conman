@@ -252,7 +252,7 @@ export const PortBadgeList: React.FC<PortBadgeListProps> = ({
                         href={portUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-[11px] font-sans font-semibold text-info hover:underline px-2 py-0.5 rounded hover:bg-info/10 dark:hover:bg-info/40"
+                        className="inline-flex items-center gap-1 text-[11px] font-sans font-semibold text-ice hover:underline px-2 py-0.5 rounded hover:bg-ice/10 dark:hover:bg-ice/10"
                       >
                         <span>Open</span>
                         <ArrowTopRightOnSquareIcon className="w-3 h-3" />

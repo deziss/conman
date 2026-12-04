@@ -135,7 +135,7 @@ sudo systemctl enable --now conman-agent`;
                                 <div className="absolute right-0 top-0 hidden pr-4 pt-4 sm:block">
                                     <button
                                         type="button"
-                                        className="rounded-lg p-1 text-ink-muted hover:text-ink hover:bg-elevated dark:hover:bg-surface/5 focus:outline-none transition-colors"
+                                        className="rounded-lg p-1 text-ink-muted hover:text-ink hover:bg-elevated dark:hover:bg-surface/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-ice transition-colors"
                                         onClick={onClose}
                                     >
                                         <span className="sr-only">Close</span>
@@ -174,7 +174,7 @@ sudo systemctl enable --now conman-agent`;
                                                 <Tab
                                                     key={category}
                                                     className={({ selected }) =>
-                                                        `w-full rounded-lg py-2.5 text-sm font-medium leading-5 transition-all focus:outline-none
+                                                        `w-full rounded-lg py-2.5 text-sm font-medium leading-5 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-ice
                                                         ${selected ? 'bg-surface text-ice shadow-sm' : 'text-ink-muted hover:text-ink'}`
                                                     }
                                                 >
@@ -239,7 +239,7 @@ sudo systemctl enable --now conman-agent`;
                                                         <button
                                                             onClick={handleManualRegister}
                                                             disabled={loading || !name}
-                                                            className="bg-ice hover:bg-ice-strong text-on-accent px-4 py-2 rounded-lg font-medium transition-colors disabled:opacity-50"
+                                                            className="bg-copper hover:bg-copper-strong text-on-accent px-4 py-2 rounded-lg font-medium transition-colors disabled:opacity-50"
                                                         >
                                                             {loading ? 'Registering...' : 'Register Host'}
                                                         </button>

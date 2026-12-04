@@ -328,7 +328,7 @@ export const Volumes = () => {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h2 className="text-3xl font-bold tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-warning to-warning dark:from-warning">
+        <h2 className="text-3xl font-bold tracking-tight text-warning">
           Volumes
         </h2>
         <div className="flex items-center gap-3">
@@ -341,7 +341,7 @@ export const Volumes = () => {
 
              <button
                 onClick={() => setCreateModalOpen(true)}
-                className="inline-flex items-center gap-2 bg-copper hover:bg-copper-strong text-copper-on text-sm font-medium px-4 py-2 rounded-lg transition-colors shadow-lg shadow-info/20"
+                className="inline-flex items-center gap-2 bg-copper hover:bg-copper-strong text-copper-on text-sm font-medium px-4 py-2 rounded-lg transition-colors shadow-lg shadow-copper/20"
             >
                 <PlusIcon className="w-4 h-4" />
                 Create Volume
@@ -513,7 +513,7 @@ export const Volumes = () => {
                                     required
                                     value={newVolumeName}
                                     onChange={(e) => setNewVolumeName(e.target.value)}
-                                    className="w-full bg-elevated/50 border border-border dark:border-white/10 rounded-lg px-4 py-2 text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-warning/50"
+                                    className="w-full bg-elevated/50 border border-border dark:border-white/10 rounded-lg px-4 py-2 text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-ice"
                                     placeholder="my-volume"
                                 />
                             </div>
@@ -536,7 +536,7 @@ export const Volumes = () => {
                                 </button>
                                 <button
                                     type="submit"
-                                    className="px-4 py-2 text-sm font-medium bg-warning hover:bg-warning/85 text-on-accent rounded-lg transition-colors shadow-lg shadow-warning/20"
+                                    className="px-4 py-2 text-sm font-medium bg-copper hover:bg-copper-strong text-on-accent rounded-lg transition-colors shadow-lg shadow-copper/20"
                                 >
                                     Create
                                 </button>

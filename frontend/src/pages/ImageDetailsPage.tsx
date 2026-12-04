@@ -305,7 +305,7 @@ export const ImageDetailsPage = () => {
                     </button>
                     <button
                         onClick={() => window.location.reload()}
-                        className="px-4 py-2 bg-ice hover:bg-ice-strong text-on-accent rounded-xl text-sm font-medium shadow-md shadow-ice/20 transition-all"
+                        className="px-4 py-2 bg-copper hover:bg-copper-strong text-on-accent rounded-xl text-sm font-medium shadow-md shadow-copper/20 transition-all"
                     >
                         Retry Request
                     </button>
@@ -386,7 +386,7 @@ export const ImageDetailsPage = () => {
             <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-warning/10 via-warning/5 to-critical/10 p-8 border border-warning/20 dark:border-warning/10 backdrop-blur-xl">
                  <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6 relative z-10">
                     <div className="flex items-center space-x-5">
-                        <div className="p-4 rounded-xl bg-gradient-to-tr from-warning to-warning text-on-accent shadow-lg shadow-warning/30">
+                        <div className="p-4 rounded-xl bg-warning text-on-accent shadow-lg shadow-warning/30">
                             <CubeIcon className="w-10 h-10" />
                         </div>
                         <div>
@@ -461,7 +461,7 @@ export const ImageDetailsPage = () => {
                                 "flex items-center space-x-2 px-3.5 py-2 rounded-lg text-sm font-medium transition-all shadow-sm border",
                                 isScanning
                                     ? "bg-elevated dark:bg-surface/5 text-ink-muted border-border cursor-wait"
-                                    : "bg-gradient-to-r from-ice to-info hover:from-ice-strong hover:to-info-strong text-on-accent border-transparent hover:shadow-ice/25"
+                                    : "bg-copper hover:bg-copper-strong text-on-accent border-transparent hover:shadow-copper/25"
                             )}
                         >
                             <ArrowPathIcon className={clsx("w-4 h-4", isScanning && "animate-spin")} />
@@ -497,7 +497,7 @@ export const ImageDetailsPage = () => {
                         <div className="flex items-center gap-3">
                             <button
                                 onClick={() => handleTriggerScan(false)}
-                                className="flex items-center space-x-2 px-4 py-2.5 rounded-xl text-sm font-medium bg-gradient-to-r from-ice to-info hover:from-ice-strong hover:to-info-strong text-on-accent transition-all shadow-lg shadow-ice/20"
+                                className="flex items-center space-x-2 px-4 py-2.5 rounded-xl text-sm font-medium bg-copper hover:bg-copper-strong text-on-accent transition-all shadow-lg shadow-copper/20"
                             >
                                 <ShieldCheckIcon className="w-4 h-4" />
                                 <span>Enable & Run Scan</span>
@@ -524,7 +524,7 @@ export const ImageDetailsPage = () => {
                         </p>
                         <button
                             onClick={() => handleTriggerScan(false)}
-                            className="flex items-center space-x-2 px-4 py-2 rounded-lg text-sm font-medium bg-ice hover:bg-ice-strong text-on-accent transition-all shadow-md hover:shadow-ice/25"
+                            className="flex items-center space-x-2 px-4 py-2 rounded-lg text-sm font-medium bg-copper hover:bg-copper-strong text-on-accent transition-all shadow-md hover:shadow-copper/25"
                         >
                             <ShieldCheckIcon className="w-5 h-5" />
                             <span>Run Initial Security Scan</span>

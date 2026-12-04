@@ -209,7 +209,7 @@ export const StackConfigEditorModal: React.FC<StackConfigEditorModalProps> = ({
                             className={clsx(
                                 "flex items-center space-x-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-all",
                                 activeTab === 'env'
-                                    ? "bg-copper text-on-accent shadow-md shadow-info/30"
+                                    ? "bg-copper text-on-accent shadow-md shadow-copper/30"
                                     : "text-ink-muted hover:text-ink hover:bg-elevated/60"
                             )}
                         >
@@ -228,7 +228,7 @@ export const StackConfigEditorModal: React.FC<StackConfigEditorModalProps> = ({
                             className={clsx(
                                 "flex items-center space-x-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-all",
                                 activeTab === 'compose'
-                                    ? "bg-copper text-on-accent shadow-md shadow-info/30"
+                                    ? "bg-copper text-on-accent shadow-md shadow-copper/30"
                                     : "text-ink-muted hover:text-ink hover:bg-elevated/60"
                             )}
                         >
@@ -245,7 +245,7 @@ export const StackConfigEditorModal: React.FC<StackConfigEditorModalProps> = ({
                             className={clsx(
                                 "flex items-center space-x-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-all",
                                 activeTab === 'diff'
-                                    ? "bg-copper text-on-accent shadow-md shadow-info/30"
+                                    ? "bg-copper text-on-accent shadow-md shadow-copper/30"
                                     : "text-ink-muted hover:text-ink hover:bg-elevated/60"
                             )}
                         >
@@ -304,7 +304,7 @@ export const StackConfigEditorModal: React.FC<StackConfigEditorModalProps> = ({
                                         disabled={saving}
                                         onChange={(e) => setComposeContent(e.target.value)}
                                         rows={20}
-                                        className="w-full flex-1 p-4 font-mono text-xs text-info bg-transparent focus:outline-none resize-none leading-relaxed selection:bg-info"
+                                        className="w-full flex-1 p-4 font-mono text-xs text-info bg-transparent focus:outline-none focus-visible:ring-2 focus-visible:ring-ice resize-none leading-relaxed selection:bg-ice/30"
                                         spellCheck={false}
                                     />
                                 </div>
@@ -404,7 +404,7 @@ export const StackConfigEditorModal: React.FC<StackConfigEditorModalProps> = ({
                                 "flex items-center space-x-2 px-5 py-2 text-xs font-bold rounded-xl transition-all shadow-lg",
                                 !diffSummary.hasChanges || saving
                                     ? "bg-elevated text-ink-muted cursor-not-allowed"
-                                    : "bg-copper hover:bg-copper-strong text-copper-on shadow-info/30 hover:scale-[1.02] active:scale-[0.98]"
+                                    : "bg-copper hover:bg-copper-strong text-copper-on shadow-copper/30 hover:scale-[1.02] active:scale-[0.98]"
                             )}
                         >
                             {saving ? (

@@ -22,5 +22,11 @@
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true
   },
-  "include": ["vite.config.ts", "src/tokens.test.ts", "src/lib/themeBootstrap.test.ts"]
+  "include": [
+    "vite.config.ts",
+    "src/tokens.test.ts",
+    "src/gradients.test.ts",
+    "src/focus.test.ts",
+    "src/lib/themeBootstrap.test.ts"
+  ]
 }

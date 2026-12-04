@@ -59,7 +59,6 @@ export function terminalTheme(): Record<string, string> {
  */
 export function useChartColors(): { cpu: string; memory: string } {
   const { theme } = useTheme();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   return useMemo(
     () => ({
       // CPU is live telemetry (ice); memory is capacity (copper).

@@ -130,9 +130,20 @@ Note that many consumers can use the variable directly and skip the JS —
   `hover:` sorts *after* `dark:` and a `dark:hover:` has no effect in light mode.
   Express the hover once, un-prefixed, unless the two themes genuinely need
   different steps.
-- **Focus is never removed.** `focus:outline-none` with no replacement is an a11y
-  failure. `focusRing` / `controlBase` give a consistent ice ring, and
-  `index.css` sets a global `:focus-visible` outline as a safety net.
+- **Focus is never removed, and focus is always ice.** `focus:outline-none` with no
+  replacement is an a11y failure, and it is easy to commit one by accident: the
+  safety-net outline in `index.css` is written as
+  `:where(a, button, input, select, textarea, [tabindex]):focus-visible`, and
+  `:where()` contributes *zero specificity*, so any single `focus:outline-none`
+  utility on that element beats it. Eighty-six of them were sitting in the
+  codebase. If a control carries `focus:outline-none` it must also carry
+  `focus-visible:ring-2 focus-visible:ring-ice`. The exception is Headless UI
+  containers it renders that are not themselves focusable (`Tab.Panel`,
+  `Menu.Items`, `Listbox.Options`) — focus lands on their children instead.
+- **Status colours are never a focus ring.** `focus:ring-critical` makes "this
+  field is selected" read as "this field is broken"; it is the one place the
+  secondary accent is mandatory. Red/green/amber focus rings were the most
+  common violation in this repo. `focus.test.ts` enforces both rules.
 - **Modal backdrops use `bg-scrim/60`**, which stays near-black in both modes on
   purpose — a light scrim would read as a highlight instead of a dim.
 - **No web fonts.** The product's positioning is zero outbound calls; an
@@ -141,8 +152,29 @@ Note that many consumers can use the variable directly and skip the JS —
 - **Don't add a `tailwind.config.js` theme.** This project is Tailwind v4
   CSS-first; the config file is inert unless you add `@config`, which we do not
   want.
+- **A "gradient" must actually be a gradient, and its hover must move.**
+  `from-info to-info` is a flat fill in gradient clothing, and
+  `from-ice to-info hover:from-ice hover:to-info` is dead hover feedback. Both
+  survive review precisely because they are invisible in a screenshot, so
+  [frontend/src/gradients.test.ts](../frontend/src/gradients.test.ts) fails on
+  them. If you want one colour, write `bg-warning`, not a two-stop gradient.
+- **Gradients obey the dual-accent rule like any other fill.** A primary CTA is
+  copper however it is painted: `bg-copper hover:bg-copper-strong`, never
+  `bg-gradient-to-r from-ice to-info`. Keep gradients where the second colour
+  carries meaning: the wordmark and brand chip run ice to copper because they
+  *are* the two accents, progress bars and shimmer skeletons use ice/info
+  because they are telemetry, and `from-warning to-critical` means escalation.
+  Anything else should be a solid token fill.
 
 ## The guard
+
+[frontend/src/gradients.test.ts](../frontend/src/gradients.test.ts) sweeps every
+`className` literal in `src` for the two gradient artefacts described above.
+
+[frontend/src/focus.test.ts](../frontend/src/focus.test.ts) does the same for
+focus: it pairs each `focus:outline-none` with the JSX element it is applied to
+and fails if a focusable one has no ring, and fails if any focus ring or border
+is a colour other than ice.
 
 [frontend/src/tokens.test.ts](../frontend/src/tokens.test.ts) parses
 `tokens.css` and asserts WCAG contrast for every text/fill pair (≥ 4.5:1),

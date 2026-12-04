@@ -71,14 +71,14 @@ export const Users = () => {
         <div className="space-y-6 animate-fade-in">
              <div className="flex justify-between items-center bg-surface/50 p-6 rounded-2xl border border-border/50 dark:border-white/5 backdrop-blur-xl shadow-sm">
                 <div>
-                    <h1 className="text-2xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-critical to-warning dark:from-critical">
+                    <h1 className="text-2xl font-bold text-critical">
                     User Management
                     </h1>
                     <p className="text-ink-muted mt-1">Manage system users and their roles</p>
                 </div>
                 <button 
                   onClick={openCreateModal}
-                  className="px-4 py-2 bg-critical hover:bg-critical/85 text-on-accent rounded-lg transition-colors flex items-center shadow-lg shadow-critical/20"
+                  className="px-4 py-2 bg-copper hover:bg-copper-strong text-on-accent rounded-lg transition-colors flex items-center shadow-lg shadow-copper/20"
                 >
                     <PlusIcon className="w-5 h-5 mr-2" />
                     Create User
@@ -147,14 +147,14 @@ export const Users = () => {
                             <div>
                                 <label className="block text-sm font-medium text-ink mb-1">Full Name</label>
                                 <input type="text" required 
-                                    className="w-full px-3 py-2 bg-elevated border border-border rounded-lg focus:ring-2 focus:ring-critical outline-none text-ink"
+                                    className="w-full px-3 py-2 bg-elevated border border-border rounded-lg focus:ring-2 focus:ring-ice outline-none text-ink"
                                     value={formData.full_name} onChange={e => setFormData({...formData, full_name: e.target.value})}
                                 />
                             </div>
                             <div>
                                 <label className="block text-sm font-medium text-ink mb-1">Email</label>
                                 <input type="email" required 
-                                    className="w-full px-3 py-2 bg-elevated border border-border rounded-lg focus:ring-2 focus:ring-critical outline-none text-ink"
+                                    className="w-full px-3 py-2 bg-elevated border border-border rounded-lg focus:ring-2 focus:ring-ice outline-none text-ink"
                                     value={formData.email} onChange={e => setFormData({...formData, email: e.target.value})}
                                 />
                             </div>
@@ -164,14 +164,14 @@ export const Users = () => {
                                 </label>
                                 <input type="password" 
                                     required={!editingUser}
-                                    className="w-full px-3 py-2 bg-elevated border border-border rounded-lg focus:ring-2 focus:ring-critical outline-none text-ink"
+                                    className="w-full px-3 py-2 bg-elevated border border-border rounded-lg focus:ring-2 focus:ring-ice outline-none text-ink"
                                     value={formData.password} onChange={e => setFormData({...formData, password: e.target.value})}
                                 />
                             </div>
                             <div>
                                 <label className="block text-sm font-medium text-ink mb-1">Role</label>
                                 <select 
-                                    className="w-full px-3 py-2 bg-elevated border border-border rounded-lg focus:ring-2 focus:ring-critical outline-none text-ink"
+                                    className="w-full px-3 py-2 bg-elevated border border-border rounded-lg focus:ring-2 focus:ring-ice outline-none text-ink"
                                     value={formData.role} onChange={e => setFormData({...formData, role: e.target.value})}
                                 >
                                     <option value="viewer">Viewer</option>
@@ -181,7 +181,7 @@ export const Users = () => {
                             </div>
                             <div className="flex justify-end gap-3 mt-6">
                                 <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 text-ink-muted hover:bg-elevated dark:hover:bg-elevated rounded-lg">Cancel</button>
-                                <button type="submit" className="px-4 py-2 bg-critical hover:bg-critical/85 text-on-accent rounded-lg shadow-lg shadow-critical/20">
+                                <button type="submit" className="px-4 py-2 bg-copper hover:bg-copper-strong text-on-accent rounded-lg shadow-lg shadow-copper/20">
                                     {editingUser ? 'Save Changes' : 'Create User'}
                                 </button>
                             </div>

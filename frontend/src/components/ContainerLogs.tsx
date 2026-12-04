@@ -332,7 +332,6 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
         if (termReadyRef.current) connectLogs();
       }, 3000);
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Update theme dynamically
@@ -399,7 +398,6 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
       if (viewMode !== 'table') return;
       const interval = setInterval(() => reRenderLogs(), 1000);
       return () => clearInterval(interval);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewMode]);
 
   const handleSearchNext = () => searchAddonRef.current?.findNext(searchTerm);
@@ -567,7 +565,7 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
                     placeholder="Filter logs (grep)..." 
                     value={grepTerm}
                     onChange={(e) => { setGrepTerm(e.target.value); grepTermRef.current = e.target.value; reRenderLogs(); }}
-                    className="w-full bg-elevated border border-border/50 rounded text-xs text-ink pl-9 pr-2 py-1.5 focus:outline-none focus:border-healthy transition-colors placeholder:text-ink-muted dark:placeholder:text-ink-muted"
+                    className="w-full bg-elevated border border-border/50 rounded text-xs text-ink pl-9 pr-2 py-1.5 focus:outline-none focus:border-ice transition-colors placeholder:text-ink-muted dark:placeholder:text-ink-muted"
                  />
             </div>
             
@@ -620,7 +618,7 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
 
              <button
                 onClick={() => { const next = !dedup; setDedup(next); dedupRef.current = next; reRenderLogs(); }}
-                className={`p-1.5 rounded transition-colors border ${dedup ? 'bg-info/10 text-info border-info/30 dark:border-info/20' : 'text-ink-muted border-transparent hover:text-ink'}`}
+                className={`p-1.5 rounded transition-colors border ${dedup ? 'bg-ice/10 text-ice border-ice/30 dark:border-ice/20' : 'text-ink-muted border-transparent hover:text-ink'}`}
                 title="Toggle Deduplication (Unique)"
             >
                 <Bars3BottomLeftIcon className="w-4 h-4" />

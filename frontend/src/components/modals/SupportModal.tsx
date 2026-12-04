@@ -131,7 +131,7 @@ export const SupportModal: React.FC<SupportModalProps> = ({ isOpen, onClose }) =
                                         </div>
                                         <button
                                             onClick={handleCopyDiagnostics}
-                                            className="inline-flex items-center gap-1 text-[11px] font-medium text-copper hover:underline"
+                                            className="inline-flex items-center gap-1 text-[11px] font-medium text-ice hover:underline"
                                         >
                                             {copied ? (
                                                 <>

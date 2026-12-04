@@ -23,7 +23,7 @@ export const UpgradePrompt = ({ feature, requiredTier = 'pro' }: UpgradePromptPr
       </p>
       <Link
         to="/settings"
-        className="inline-flex items-center gap-2 px-6 py-3 bg-ice hover:bg-ice-strong text-on-accent font-medium rounded-lg transition-colors shadow-lg shadow-ice/20"
+        className="inline-flex items-center gap-2 px-6 py-3 bg-copper hover:bg-copper-strong text-on-accent font-medium rounded-lg transition-colors shadow-lg shadow-copper/20"
       >
         Go to License Settings
         <ArrowRightIcon className="w-4 h-4" />

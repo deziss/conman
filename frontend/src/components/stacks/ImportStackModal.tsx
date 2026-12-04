@@ -347,7 +347,7 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
                                         if (dropped) setFile(dropped);
                                     }}
                                     onClick={() => fileInput.current?.click()}
-                                    className="border-2 border-dashed border-border hover:border-info/60 rounded-xl p-8 text-center cursor-pointer transition-colors"
+                                    className="border-2 border-dashed border-border hover:border-ice/60 rounded-xl p-8 text-center cursor-pointer transition-colors"
                                 >
                                     <input
                                         ref={fileInput}

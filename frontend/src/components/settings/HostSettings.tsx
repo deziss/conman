@@ -34,7 +34,7 @@ export const HostSettings = () => {
                 </div>
                 <button 
                     onClick={() => setAddModalOpen(true)}
-                    className="flex items-center space-x-2 bg-ice hover:bg-ice-strong text-on-accent px-4 py-2 rounded-lg text-sm font-medium transition-colors shadow-lg shadow-ice/20"
+                    className="flex items-center space-x-2 bg-copper hover:bg-copper-strong text-on-accent px-4 py-2 rounded-lg text-sm font-medium transition-colors shadow-lg shadow-copper/20"
                 >
                     <PlusIcon className="w-5 h-5" />
                     <span>Add Host</span>
