@@ -316,6 +316,18 @@ These are the defaults that hold today, worth listing in evaluation material:
 - **Prometheus `/metrics` requires loopback or the master key** unless you
   explicitly set `METRICS_PUBLIC=true`.
 - **CORS defaults to localhost origins only.**
+- **Systemd units ship with hardening that survives verification.** Both
+  `packaging/systemd/*.service` set `NoNewPrivileges`, `ProtectSystem=strict` with
+  an explicit `ReadWritePaths`, `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6`,
+  `RestrictSUIDSGID`, `RestrictRealtime` and `LockPersonality`, and log to journald
+  only. Each unit parses clean under `systemd-analyze verify`, and the file records
+  which stronger directives were considered and *rejected*, with the reason (e.g.
+  `ProtectHome` would hide the agent's own storage directory the moment anyone runs
+  it rootless for Podman, because `ResolveStorageDir()` returns
+  `~/.config/conman/stacks` for non-root). Hardening you have not run is worse than
+  none: it fails in production rather than in review. The agent still runs as
+  `User=root` by default because it must reach the container sockets — see
+  [The Docker socket and privilege](#the-docker-socket-and-privilege).
 
 ---
 

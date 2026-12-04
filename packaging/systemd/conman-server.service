@@ -22,6 +22,27 @@ ProtectHome=true
 
 # Allow Docker socket access
 SupplementaryGroups=docker
+# SQLite database, stack storage, logs (writes), the Docker socket (AF_UNIX),
+# agent scraping and the licensing/com0 integrations (AF_INET).
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=conman-server
+
+# Deliberately NOT enabled, and why:
+#   PrivateTmp=true         - stack import/export stages clones and archives in
+#                             os.TempDir(), and a compose build context may bind
+#                             a host /tmp path; a private /tmp changes both
+#                             silently.
+#   PrivateNetwork / no AF_INET - the server must reach its agents, Postgres, and
+#                             any configured licence endpoint.
+#   ProtectKernelTunables / ProtectKernelModules / ProtectControlGroups - the
+#                             server shells out to `docker`, which can read these;
+#                             unverified hardening fails in production, not review.
+#   MemoryDenyWriteExecute= - CGO/SQLite is in-process; not verified against it.
 
 [Install]
 WantedBy=multi-user.target

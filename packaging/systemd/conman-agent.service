@@ -6,12 +6,62 @@ Wants=network-online.target
 
 [Service]
 Type=simple
+# The agent must read /var/run/docker.sock (or the podman/containerd sockets) and
+# shell out to `docker compose` / `git`, so it runs as root by default. To run it
+# unprivileged, put the agent user in the docker (or podman) group, change User
+# below, and set the socket path in agent.env - see docs/SECURITY.md.
 User=root
 EnvironmentFile=-/etc/conman-agent/agent.env
 ExecStart=/usr/bin/conman-agent
 Restart=always
 RestartSec=5
 LimitNOFILE=65536
+
+# ---------------------------------------------------------------------------
+# Hardening. Deliberately conservative: every directive here is one this agent
+# can use without losing function. The ones that would break it are commented
+# out below with the reason, so this file can be reviewed rather than trusted.
+# ---------------------------------------------------------------------------
+NoNewPrivileges=true
+ProtectSystem=strict
+# Managed compose files (/var/lib/conman) plus the agent's own state directory
+# and the staging area its imports use. Staged zips, git clones and compose
+# exports are created with os.MkdirTemp, which is TMPDIR or /tmp - so /tmp has to
+# be writable or import fails. Everything else on the filesystem is read-only for
+# this process.
+ReadWritePaths=/var/lib/conman /var/lib/conman-agent /tmp
+# Docker/podman/containerd are unix sockets; registration and scraping are TCP.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+# journald only - the agent has no log files of its own.
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=conman-agent
+
+# Deliberately NOT enabled, and why (test on your runtime before adding):
+#   ProtectHome=true        - ResolveStorageDir() returns /var/lib/conman/stacks
+#                             when the agent runs as root, but ~/.config/conman/
+#                             stacks otherwise (agent/internal/stack/storage.go).
+#                             This unit runs as root so ProtectHome would be free
+#                             today, but the moment someone runs the agent
+#                             rootless for Podman it would hide the agent's own
+#                             storage directory. Rootless Podman is a headline use
+#                             case, so the directive stays off rather than being a
+#                             trap for the next person.
+#   PrivateTmp=true         - would be safe now that TMPDIR is pinned above, but
+#                              `docker compose` build contexts and staged imports
+#                              can reference host /tmp bind mounts, which a
+#                              private /tmp would silently change.
+#   PrivateDevices=true      - hides device nodes some runtimes stat at startup.
+#   RestrictAddressFamilies without AF_INET6 - dual-stack hosts fail registration.
+#   ProtectKernelTunables / ProtectKernelModules / ProtectControlGroups - kept off
+#                              because Podman rootless in-process needs to read
+#                              some of these, and unverified hardening is worse
+#                              than none: it fails in production, not in review.
+#   RestrictNamespaces=true  - breaks Podman CLI mode (RUNTIME_USE_CLI=true).
+#   MemoryDenyWriteExecute=  - not verified against the containerd client path.
 
 [Install]
 WantedBy=multi-user.target

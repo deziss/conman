@@ -16,6 +16,8 @@ No Kubernetes. No account required to run it. Nothing leaves your network unless
 
 ![Conman dashboard showing four hosts with live CPU, memory, and disk usage](docs/images/dashboard.png)
 
+*Screenshots below are from v1.2.2 and show a test fleet, not your data.*
+
 </div>
 
 ---
