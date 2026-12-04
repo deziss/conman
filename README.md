@@ -12,7 +12,7 @@ No Kubernetes. No account required to run it. Nothing leaves your network unless
 [![Go](https://img.shields.io/badge/go-1.24-00ADD8?logo=go&logoColor=white)](backend/go.mod)
 [![React](https://img.shields.io/badge/react-19-61DAFB?logo=react&logoColor=black)](frontend/package.json)
 
-[Quick start](#quick-start) · [Features](#what-you-get) · [Installation](docs/INSTALLATION.md) · [Configuration](docs/CONFIGURATION.md) · [Security](docs/SECURITY.md) · [Agent security](agent/README.md) · [API](docs/API.md)
+[Quick start](#quick-start) · [Features](#what-you-get) · [Installation](docs/INSTALLATION.md) · [Configuration](docs/CONFIGURATION.md) · [Security](docs/SECURITY.md) · [Benchmarks](docs/BENCHMARKS.md) · [Agent security](agent/README.md) · [API](docs/API.md)
 
 ![Conman dashboard showing four hosts with live CPU, memory, and disk usage](docs/images/dashboard.png)
 
@@ -42,7 +42,10 @@ A lightweight agent runs on each host and pushes its inventory and metrics to a 
 
 Checked against each project's own repository in December 2026. This is not a
 scoreboard — the last row matters more than the columns, and two of these tools
-are probably the right answer for you.
+are probably the right answer for you. On resource use specifically, all three
+are tens of megabytes and roughly equivalent; see
+[Benchmarks](docs/BENCHMARKS.md) for the measurements, including the case where
+ConMan is worse.
 
 | | **Conman** | Portainer CE | Komodo |
 |---|---|---|---|
