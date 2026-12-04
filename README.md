@@ -141,7 +141,29 @@ permanently out of scope — that is what Kubernetes is for.
 
 ## Quick start
 
-You need Docker with the Compose plugin. This brings up the server, the dashboard, and an agent for the local host.
+Fastest path — published images, no clone, no build. You need Docker with the
+Compose plugin, and four secrets (ConMan refuses to boot without them):
+
+```bash
+export SECRET_KEY=$(openssl rand -hex 32)
+export MASTER_API_KEY=$(openssl rand -hex 32)
+export AGENT_TOKEN=$(openssl rand -hex 32)      # must be at least 32 chars
+export ADMIN_PASSWORD="$(openssl rand -base64 24)"
+
+curl -O https://raw.githubusercontent.com/deziss/conman/main/docker-compose.quickstart.yml
+docker compose -f docker-compose.quickstart.yml up -d
+```
+
+Open <http://localhost:5173> and sign in as `admin@example.com` with the
+`ADMIN_PASSWORD` you exported. One host appears in the dashboard straight
+away: the bundled agent registers itself over the private Compose network.
+
+To take it apart again: `docker compose -f docker-compose.quickstart.yml down -v`.
+
+### From source
+
+Use this if you want to edit the code, run an unreleased commit, or use the
+optional split-backend layout.
 
 ```bash
 git clone https://github.com/deziss/conman.git

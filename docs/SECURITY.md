@@ -411,12 +411,17 @@ Until it changes, do not describe the agent as permissively licensed.
   `packaging/nfpm-agent.yaml` both pin `arch: amd64`, and
   `packaging/build-packages.sh` builds a single `GOARCH`. On ARM hosts use the
   container image, which *is* multi-arch (next bullet).
-- **Multi-architecture images.** Both images are published for `linux/amd64` and
-  `linux/arm64`, so an ARM host (Pi, Grapple, Apple Silicon VM, most small
-  self-hosted boxes) pulls a native image rather than running under emulation.
-  The arm64 server binary is a statically linked CGO/SQLite build; the image was
-  confirmed to boot, serve `/api/v1/health` and report its version under
-  emulation before this was enabled.
+- **Multi-architecture images, as of the next release.** `release.yml` now builds
+  both images for `linux/amd64` and `linux/arm64`, so an ARM host (Raspberry Pi,
+  Apple Silicon VM, most small self-hosted boxes) pulls a native image rather
+  than running under emulation. The arm64 server binary is a statically linked
+  CGO/SQLite build; the image was confirmed to boot, serve `/api/v1/health` and
+  report its version under emulation before this was enabled.
+  **Releases up to and including `v1.5.0` are `amd64` only** — check with
+  `docker buildx imagetools inspect ghcr.io/deziss/conman-server:latest` and look
+  for two platform entries. On an ARM host with an amd64-only tag, the container
+  still runs if binfmt/QEMU is registered (Docker Desktop and `tonistiigi/binfmt`
+  do this), just slowly.
 - **Provenance and SBOM are attached** to each published manifest as
   build-push-action attestations (`provenance: true`, `sbom: true`), so
   `docker buildx imagetools inspect <image>` shows the originating commit and

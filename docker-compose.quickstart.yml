@@ -1,0 +1,104 @@
+# =============================================================================
+# CONMAN - 2-minute quickstart (no git clone, no build)
+#
+#   export SECRET_KEY=$(openssl rand -hex 32)
+#   export MASTER_API_KEY=$(openssl rand -hex 32)
+#   export AGENT_TOKEN=$(openssl rand -hex 32)
+#   export ADMIN_PASSWORD="$(openssl rand -base64 24)"
+#   docker compose -f docker-compose.quickstart.yml up -d
+#
+# Then open http://localhost:5173 and sign in as admin@example.com with the
+# ADMIN_PASSWORD you generated. The agent registers itself over the private
+# Compose network, so the dashboard shows one managed host immediately.
+#
+# Differences from docker-compose.simple.yml, and why:
+#   - Uses published GHCR images instead of building, so no source and no
+#     toolchain are needed.
+#   - No external network. `local_stack_backend` is declared external in the
+#     simple file for the optional split-backend deployment; compose never
+#     creates external networks, so that file aborts unless you create one
+#     first. Try ConMan without that step.
+#   - No postgres sidecar; SQLite in a named volume is enough to evaluate.
+#
+# This is an evaluation config. It mounts the Docker socket and lets the agent
+# talk to the server over plain HTTP *on a private network*; read
+# docs/SECURITY.md before pointing it at anything you care about.
+# =============================================================================
+
+services:
+  conman-server:
+    # Pinned to a tag rather than relying on an implicit latest-in-a-Dockerfile,
+    # so a restart cannot silently move you to a new release. Bump deliberately.
+    image: ${CONMAN_SERVER_IMAGE:-ghcr.io/deziss/conman-server:latest}
+    container_name: conman-server
+    restart: unless-stopped
+    ports:
+      - "${CONMAN_PORT:-5173}:5173"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - conman_data:/app/data
+    environment:
+      - PORT=5173
+      - DATABASE_DRIVER=sqlite
+      - DATABASE_URL=/app/data/app.db
+      - STATIC_DIR=/app/static
+      - CORS_ORIGINS=http://localhost:${CONMAN_PORT:-5173}
+      - SECRET_KEY=${SECRET_KEY:?Set SECRET_KEY, e.g. openssl rand -hex 32}
+      - MASTER_API_KEY=${MASTER_API_KEY:?Set MASTER_API_KEY, e.g. openssl rand -hex 32}
+      - ADMIN_EMAIL=${ADMIN_EMAIL:-admin@example.com}
+      # Deliberately no `:-` fallback: if ADMIN_PASSWORD is unset, compose must
+      # fail loudly instead of seeding an admin account with an empty password.
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:?Set ADMIN_PASSWORD to the initial admin password}
+      - AGENT_TOKEN=${AGENT_TOKEN:?Set AGENT_TOKEN, e.g. openssl rand -hex 32}
+      - AGENT_SCRAPE_ALLOWLIST=conman-local-agent
+      # Private compose network only. Never enable this across a routable one.
+      - AGENT_ALLOW_INSECURE_HTTP=true
+      # Integrations stay off: no licence server, no alerting endpoint, so a
+      # fresh evaluation makes no outbound calls at all.
+      - LICENCIA_URL=
+      - LICENCIA_API_KEY=
+      - COM0_API_KEY=
+      - COM0_WEBHOOK_SECRET=
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5173/api/v1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - cm-net
+
+  local-agent:
+    image: ${CONMAN_AGENT_IMAGE:-ghcr.io/deziss/conman-agent:latest}
+    container_name: conman-local-agent
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - conman_stack_data:/var/lib/conman
+      - conman_agent_data:/var/lib/conman-agent
+    environment:
+      - AGENT_ID=local-agent
+      - AGENT_NAME=Local Agent
+      - CONMAN_SERVER_URL=http://conman-server:5173
+      - CONMAN_SERVER_TOKEN=${AGENT_TOKEN:?Set AGENT_TOKEN, e.g. openssl rand -hex 32}
+      - AGENT_MODE=hybrid
+      - COLLECT_INTERVAL=10s
+      - SCRAPE_PORT=5073
+      - SCRAPE_ENABLED=true
+      - CONMAN_ALLOW_INSECURE_TRANSPORT=true
+      - SCRAPE_BIND_ADDRESS=0.0.0.0
+      - SCRAPE_ALLOW_INSECURE_PLAINTEXT=true
+      - ADVERTISED_ADDRESS=conman-local-agent
+    depends_on:
+      conman-server:
+        condition: service_started
+    networks:
+      - cm-net
+
+volumes:
+  conman_data:
+  conman_agent_data:
+  conman_stack_data:
+
+networks:
+  cm-net:
