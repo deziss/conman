@@ -40,12 +40,20 @@ services:
       - STATIC_DIR=/app/static
       - CORS_ORIGINS=http://localhost:5173
       - LICENSE_KEY=${LICENSE_KEY:-}
-      - LICENCIA_URL=${LICENCIA_URL:-http://licencia-api:3000}
+      # Empty by default: an install without a licensing server runs in Community
+      # mode rather than retrying a hostname that may not exist in this stack.
+      - LICENCIA_URL=${LICENCIA_URL:-}
       - LICENCIA_API_KEY=${LICENCIA_API_KEY:-}
-      # UNUSED: no code reads COM0_API_URL (Com0 channels take their endpoint from
-      # per-channel config) or PAYMENT_SIMULATE. Kept as placeholders only; they
-      # have no effect on the server.
-      - COM0_API_URL=${COM0_API_URL:-http://control-plane:4000}
+      - LICENCIA_TENANT_SLUG=${LICENCIA_TENANT_SLUG:-deziss}
+      - LICENCIA_REQUIRE_SIGNED_RESPONSE=${LICENCIA_REQUIRE_SIGNED_RESPONSE:-true}
+      # Pin the seat identity when the container's hostname/MAC change on every
+      # start, otherwise each restart takes a new seat.
+      - LICENCIA_HARDWARE_ID=${LICENCIA_HARDWARE_ID:-}
+      # Com0 notifications. COM0_API_URL is the default target for com0 alert
+      # channels; COM0_WEBHOOK_SECRET mounts the signed delivery receiver.
+      - COM0_API_URL=${COM0_API_URL:-https://com0.deziss.com}
+      - COM0_API_KEY=${COM0_API_KEY:-}
+      - COM0_WEBHOOK_SECRET=${COM0_WEBHOOK_SECRET:-}
       - PAYMENT_SIMULATE=${PAYMENT_SIMULATE:-true}
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:5173/api/v1/health"]

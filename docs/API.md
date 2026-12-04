@@ -554,9 +554,35 @@ Create a notification channel.
 }
 ```
 
+`type` may be `webhook` (default) or `com0`. A Com0 channel needs the
+`com0_alerts` entitlement; without it this endpoint answers `403` with
+`"license_required": true` rather than creating a channel that could never send.
+
+**Request (Com0):**
+```json
+{
+    "name": "On-call WhatsApp",
+    "type": "com0",
+    "config": "{\"channel\": \"WHATSAPP\", \"to\": \"+15551234567\", \"endpoint\": \"\", \"api_key\": \"\"}"
+}
+```
+
+- `channel` is one of Com0's uppercase delivery channels: `EMAIL`, `SMS`,
+  `WHATSAPP`, `RCS`, `VOICE`, `PUSH`, `INSTAGRAM`, `MESSENGER`, `TELEGRAM`,
+  `LINE`, `X_DM`, `DISCORD`, `SLACK_DM`. It is normalised to uppercase before
+  sending, and an unsupported value is rejected locally with Com0's own
+  explanation instead of being sent and failing remotely.
+- `endpoint` and `api_key` are optional. Empty means "use the server's
+  `COM0_API_URL` / `COM0_API_KEY`". A per-channel `endpoint` may change the path
+  but not the scheme or host of `COM0_API_URL`, because the bearer token travels
+  with the request.
+
 ### PUT /alerts/channels/{id}
 
-Update a notification channel.
+Update a notification channel. As with rules, a `config` value sent as
+`<redacted>` keeps the stored secret. Turning an existing channel into a Com0
+channel, or changing a Com0 channel's `config`, requires `com0_alerts`; renaming
+such a channel stays allowed without it.
 
 ### DELETE /alerts/channels/{id}
 
@@ -569,6 +595,99 @@ List fired alert events.
 **Query Parameters:**
 - `agent_id` -- Filter by agent
 - `resolved` -- Filter by resolution status (`true` or `false`)
+
+### POST /alerts/channels/{id}/test
+
+Send a test message through a configured channel. Com0's `201` means the message
+was **queued**, not delivered; delivery outcomes arrive later via the webhook.
+
+### GET /com0/deliveries
+
+Verified Com0 delivery callbacks, newest first (last 100). Includes
+`"configured": false` when `COM0_WEBHOOK_SECRET` is unset, so the UI can explain
+an empty list instead of implying alerts were never sent.
+
+**Response:**
+```json
+{
+  "deliveries": [
+    {"MessageID": "01H...", "DeliveryID": "01H...", "Topic": "message.delivery",
+     "Status": "DELIVERED", "Channel": "SMS", "To": "+15551234567",
+     "ReceivedAt": "2026-12-04T16:20:10Z"}
+  ],
+  "configured": true
+}
+```
+
+### POST /api/v1/webhooks/com0
+
+Com0's delivery callback. Unauthenticated by session and authenticated instead by
+`Com0-Signature: t=<unix ts>,v1=<hex hmac_sha256(t + "." + rawBody)>`, checked
+over the raw body within a five minute window. The route is **not mounted at all**
+unless `COM0_WEBHOOK_SECRET` is configured. A valid signature with an unparseable
+body is acknowledged rather than refused, so Com0 does not retry it forever.
+
+---
+
+## License
+
+Licencia-backed licensing. Reads are available to any authenticated role; writes
+require `license:write` (admin).
+
+### GET /license
+
+Current licence state: `tier`, `valid`, `max_hosts`, `current_hosts`, `features`,
+`expiry`, `grace_period`, `grace_period_end`, `last_validated`, `error`,
+`license_key_masked`, plus Licencia detail: `plan_slug`, `product_slug`,
+`license_type`, `offline_lease`, `lease_expires_at`, `check_in_interval_hours`,
+`grace_period_hours`, `activations_used`, `activations_max`, `seat_blocked`,
+`limits`, `max_users`.
+
+`valid` means "ConMan may run", not "a licence is present": the Community tier is
+also `valid: true`. Feature availability is carried by `features`, and the reason
+for a problem by `error`.
+
+### POST /license/activate
+
+Activate a licence key.
+
+**Request:** `{"license_key": "LIC-XXXX-XXXX-XXXX-XXXX"}`
+
+On failure the response is `403` with a machine-readable `code` and, where the
+state itself matters, the current licence state in `license` so the dashboard does
+not display a tier the customer never lost:
+
+| `code` | Meaning | Typical remedy |
+|---|---|---|
+| `SEAT_LIMIT_REACHED` | Licence valid, all activations in use | Release another machine or call `/license/reactivate` |
+| `LICENCIA_RESPONSE_UNTRUSTED` | Response signature or lease failed to verify | Check `LICENCIA_TENANT_SLUG` and the network path |
+| `LICENCIA_API_KEY_REJECTED` | The server's own API key was refused | Fix `LICENCIA_API_KEY`; the customer is unaffected |
+| `LICENCIA_UNREACHABLE` | No answer from Licencia | None; entitlements stay active through the grace window |
+| `LICENSE_REVOKED` / `LICENSE_EXPIRED` / `LICENSE_NOT_FOUND` | Verdict about the key | Renew or reissue the licence |
+
+An empty `license_key` is a normal `400`, like any other malformed request.
+
+### POST /license/reactivate
+
+Re-claims this machine's seat after a rebuild or reinstall. Only the seat changes;
+the licence and its entitlements come back from Licencia with the revalidation.
+
+### POST /license/seat
+
+`GET /license/seat` reads licence validity and activation usage through Licencia's
+anonymous `validate-key` route, which **does not consume a seat**, so the
+dashboard can poll it.
+
+### POST /license/deactivate
+
+Releases this machine's seat on Licencia and returns to Community.
+
+### GET /license/plans
+
+The public plan catalogue. When Licencia is reachable this is built live from
+`GET /api/v1/plans` (`"source": "licencia"`), so a price or feature change in the
+Licencia app shows up without a ConMan release; otherwise the bundled catalogue
+is served (`"source": "bundled"`). Cached for fifteen minutes.
 
 ---
 

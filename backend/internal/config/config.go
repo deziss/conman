@@ -27,7 +27,12 @@ type Config struct {
 	LicenseKey             string   `mapstructure:"LICENSE_KEY"`      // License key (empty = Community tier)
 	LicenciaURL            string   `mapstructure:"LICENCIA_URL"`     // Licencia licensing server URL
 	LicenciaAPIKey         string   `mapstructure:"LICENCIA_API_KEY"` // Licencia API key with license:validate scope
-	MetricsPublic          bool     `mapstructure:"METRICS_PUBLIC"`   // Serve /metrics without auth (default false)
+	LicenciaTenantSlug     string   `mapstructure:"LICENCIA_TENANT_SLUG"`
+	LicenciaRequireSigned  bool     `mapstructure:"LICENCIA_REQUIRE_SIGNED_RESPONSE"`
+	Com0URL                string   `mapstructure:"COM0_API_URL"`
+	Com0APIKey             string   `mapstructure:"COM0_API_KEY"`
+	Com0WebhookSecret      string   `mapstructure:"COM0_WEBHOOK_SECRET"`
+	MetricsPublic          bool     `mapstructure:"METRICS_PUBLIC"` // Serve /metrics without auth (default false)
 }
 
 var AppConfig *Config
@@ -55,6 +60,21 @@ func LoadConfig() {
 	viper.SetDefault("LICENSE_KEY", "")      // Empty means Community/Free tier
 	viper.SetDefault("LICENCIA_URL", "")     // Licencia server URL (empty = offline mode)
 	viper.SetDefault("LICENCIA_API_KEY", "") // Licencia API key with license:validate scope
+	// The tenant slug identifies whose signing keys authenticate Licencia's
+	// responses. "deziss" owns the conman product; it is not derivable from
+	// the product slug, so it has to be configured.
+	viper.SetDefault("LICENCIA_TENANT_SLUG", "deziss")
+	// Default true: an unsigned `{"valid":true}` is exactly what a
+	// man-in-the-middle would send, so verification is opt-out, not opt-in.
+	viper.SetDefault("LICENCIA_REQUIRE_SIGNED_RESPONSE", true)
+	// com0 is the notification gateway. Empty COM0_API_URL disables the com0
+	// alert channel entirely rather than silently dialling a developer laptop.
+	viper.SetDefault("COM0_API_URL", "https://com0.deziss.com")
+	viper.SetDefault("COM0_API_KEY", "")
+	// The secret com0 signs deliveries with. Empty means the receiver endpoint
+	// is not mounted, which is the safe default: an unauthenticated webhook
+	// sink would let anyone mark alerts as delivered.
+	viper.SetDefault("COM0_WEBHOOK_SECRET", "")
 	viper.SetDefault("METRICS_PUBLIC", false)
 
 	viper.AutomaticEnv()

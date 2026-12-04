@@ -2,9 +2,13 @@ package alerts
 
 import (
 	"bytes"
+	"conman-backend/internal/com0"
 	"conman-backend/internal/service"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -170,16 +174,16 @@ func (e *Evaluator) notify(rule models.AlertRule, agent AgentInfo, message strin
 	for _, ch := range channels {
 		switch ch.Type {
 		case "webhook", "slack":
-			go sendWebhook(ch, payload)
+			go e.sendWebhook(ch, payload)
 		case "com0":
-			go sendCom0(ch, payload)
+			go e.sendCom0(ch, payload)
 		default:
 			log.Printf("Alert: unsupported channel type %q", ch.Type)
 		}
 	}
 }
 
-func sendWebhook(channel models.AlertChannel, payload WebhookPayload) {
+func (e *Evaluator) sendWebhook(channel models.AlertChannel, payload WebhookPayload) {
 	var cfg WebhookChannelConfig
 	if err := json.Unmarshal(channel.Config, &cfg); err != nil {
 		log.Printf("Alert webhook: invalid config for channel %q: %v", channel.Name, err)
@@ -208,80 +212,136 @@ func sendWebhook(channel models.AlertChannel, payload WebhookPayload) {
 	client := service.NewOutboundHTTPClient(10 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
+		e.recordChannelFailure(channel.ID, "webhook send failed: "+err.Error())
 		log.Printf("Alert webhook: failed to send to %q: %v", channel.Name, err)
 		return
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 300 {
+		e.recordChannelFailure(channel.ID, fmt.Sprintf("webhook returned HTTP %d", resp.StatusCode))
 		log.Printf("Alert webhook: %q returned status %d", channel.Name, resp.StatusCode)
+		return
 	}
+	e.recordChannelSuccess(channel.ID)
 }
 
-type Com0ChannelConfig struct {
-	Endpoint string `json:"endpoint"`
-	APIKey   string `json:"api_key"`
-	Channel  string `json:"channel"`
-	To       string `json:"to"`
-}
+// Com0ChannelConfig is the JSON config for "com0" channels.
+type Com0ChannelConfig = com0.ChannelConfig
 
-func sendCom0(channel models.AlertChannel, payload WebhookPayload) {
+// sendCom0 dispatches an alert through com0 and records the outcome on the
+// channel row so the UI can show why an alert did not arrive.
+//
+// The previous version ignored the response status entirely except for a log
+// line, defaulted the endpoint to `http://localhost:3000`, and sent no
+// idempotency key. That meant a misconfigured channel looked identical to a
+// delivered one, a container restart could double-send, and com0's permanent
+// policy rejections were indistinguishable from transient ones.
+func (e *Evaluator) sendCom0(channel models.AlertChannel, payload WebhookPayload) {
 	var cfg Com0ChannelConfig
 	if err := json.Unmarshal(channel.Config, &cfg); err != nil {
 		log.Printf("Alert com0: invalid config for channel %q: %v", channel.Name, err)
 		return
 	}
 
-	endpoint := cfg.Endpoint
-	if endpoint == "" {
-		endpoint = "http://localhost:3000"
-	}
-	endpoint = strings.TrimRight(endpoint, "/") + "/v1/messages"
-
-	chType := strings.ToUpper(cfg.Channel)
-	if chType == "" {
-		chType = "SMS"
+	client, err := com0.ClientFor(cfg)
+	if err != nil {
+		e.recordChannelFailure(channel.ID, "com0 configuration: "+err.Error())
+		log.Printf("Alert com0: channel %q unusable: %v", channel.Name, err)
+		return
 	}
 
-	body := map[string]interface{}{
-		"channel": chType,
-		"to":      cfg.To,
-		"body": map[string]string{
-			"text": fmt.Sprintf("[%s] %s - %s", strings.ToUpper(payload.Severity), payload.AlertName, payload.Message),
+	if err := cfg.Validate(); err != nil {
+		e.recordChannelFailure(channel.ID, err.Error())
+		log.Printf("Alert com0: channel %q misconfigured: %v", channel.Name, err)
+		return
+	}
+
+	chType, _ := com0.NormalizeChannel(cfg.Channel)
+
+	text := fmt.Sprintf("[%s] %s - %s", strings.ToUpper(payload.Severity), payload.AlertName, payload.Message)
+	msg := com0.Message{
+		Channel: chType,
+		To:      cfg.To,
+		Body: com0.MessageBody{
+			Text:    text,
+			Subject: fmt.Sprintf("[%s] %s", strings.ToUpper(payload.Severity), payload.AlertName),
 		},
-		"metadata": map[string]interface{}{
+		Metadata: map[string]string{
 			"source":     "conman-container-manager",
 			"rule_type":  payload.RuleType,
 			"agent_name": payload.AgentName,
+			"severity":   payload.Severity,
 		},
 	}
 
-	data, err := json.Marshal(body)
-	if err != nil {
-		return
-	}
+	ctx, cancel := context.WithTimeout(context.Background(), com0.DefaultTimeout)
+	defer cancel()
 
-	req, err := http.NewRequest("POST", endpoint, bytes.NewBuffer(data))
-	if err != nil {
-		return
-	}
+	// The idempotency key is derived from the alert identity, not random: com0
+	// de-duplicates on it, so a re-evaluation of the same firing alert cannot
+	// reach the recipient twice, while a genuinely new firing still sends.
+	idem := com0IdempotencyKey(channel.ID, payload)
 
-	req.Header.Set("Content-Type", "application/json")
-	if cfg.APIKey != "" {
-		req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
-	}
-
-	client := service.NewOutboundHTTPClient(10 * time.Second)
-	resp, err := client.Do(req)
+	sent, err := client.Send(ctx, msg, idem)
 	if err != nil {
+		var sendErr *com0.SendError
+		if errors.As(err, &sendErr) {
+			if sendErr.IsRetryable() {
+				// Retryable: leave the channel marked, the next evaluation pass
+				// will try again under the same idempotency key.
+				e.recordChannelFailure(channel.ID, fmt.Sprintf("com0 transient failure: %v", sendErr))
+				log.Printf("Alert com0: %q deferred (will retry): %v", channel.Name, sendErr)
+			} else {
+				// Permanent: recording it is the only way the operator learns,
+				// because com0 never retries these either.
+				e.recordChannelFailure(channel.ID, fmt.Sprintf("com0 rejected permanently (%s): %v", sendErr.Kind, sendErr))
+				log.Printf("Alert com0: %q rejected permanently: %v", channel.Name, sendErr)
+			}
+			return
+		}
+		e.recordChannelFailure(channel.ID, "com0 send failed: "+err.Error())
 		log.Printf("Alert com0: failed to send to %q: %v", channel.Name, err)
 		return
 	}
-	defer resp.Body.Close()
 
-	if resp.StatusCode >= 300 {
-		log.Printf("Alert com0: %q returned status %d", channel.Name, resp.StatusCode)
-	} else {
-		log.Printf("Alert com0: notification dispatched via %s to %s", chType, cfg.To)
+	e.recordChannelSuccess(channel.ID)
+	log.Printf("Alert com0: dispatched via %s to %s (id=%s status=%s)", chType, cfg.To, sent.ID, sent.Status)
+}
+
+// com0IdempotencyKey is a stable key for one (channel, alert firing) pair.
+func com0IdempotencyKey(channelID uint, payload WebhookPayload) string {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("conman:%d:%s:%s:%s:%d",
+		channelID, payload.AlertName, payload.RuleType, payload.AgentID, payload.FiredAt.UTC().Unix())))
+	return "conman-" + hex.EncodeToString(sum[:])[:32]
+}
+
+// recordChannelFailure persists a delivery outcome on the channel row so the
+// alert-channels UI can surface it. Best-effort: a failed write must not stop
+// the alert from being retried.
+func (e *Evaluator) recordChannelFailure(channelID uint, detail string) {
+	if e == nil || e.db == nil {
+		return
 	}
+	now := time.Now()
+	e.db.Model(&models.AlertChannel{}).Where("id = ?", channelID).Updates(map[string]interface{}{
+		"last_error":    detail,
+		"last_sent_at":  &now,
+		"last_ok":       false,
+		"retry_pending": true,
+	})
+}
+
+// recordChannelSuccess clears any previous delivery error.
+func (e *Evaluator) recordChannelSuccess(channelID uint) {
+	if e == nil || e.db == nil {
+		return
+	}
+	now := time.Now()
+	e.db.Model(&models.AlertChannel{}).Where("id = ?", channelID).Updates(map[string]interface{}{
+		"last_error":    "",
+		"last_sent_at":  &now,
+		"last_ok":       true,
+		"retry_pending": false,
+	})
 }

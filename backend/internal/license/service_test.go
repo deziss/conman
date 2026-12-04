@@ -27,9 +27,11 @@ func TestDefaultFeatures(t *testing.T) {
 			wantMiss: []string{"rbac", "sso", "audit_logs"},
 		},
 		{
+			// sso and health_recovery are reserved: no login provider and no
+			// auto-heal evaluator exist, so no tier may claim them.
 			tier:     models.TierEnterprise,
-			wantHas:  []string{"stacks", "alerts", "multi_host", "update_check", "api", "rbac", "sso", "audit_logs"},
-			wantMiss: nil,
+			wantHas:  []string{"stacks", "alerts", "multi_host", "update_check", "api", "rbac", "audit_logs", "air_gapped"},
+			wantMiss: []string{"sso", "health_recovery"},
 		},
 	}
 

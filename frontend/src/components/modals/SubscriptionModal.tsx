@@ -12,6 +12,11 @@ import {
 } from '@heroicons/react/24/outline';
 import { useLicense } from '../../contexts/LicenseContext';
 import { toast } from 'react-hot-toast';
+import api from '../../services/api';
+import type { PlansResponse } from '../../types/license';
+
+/** Where to point purchase links when the catalogue has not loaded. */
+const DEFAULT_LICENCIA_URL = 'https://licencia.deziss.com';
 
 interface SubscriptionModalProps {
     isOpen: boolean;
@@ -59,12 +64,44 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
         }
     };
 
-    const handleBuyClick = (planSlug: string) => {
-        const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-        const base = isLocal ? 'http://localhost:3002' : 'https://licencia.deziss.com';
-        const url = `${base}/checkout/conman?plan=${planSlug}&cycle=${billingCycle}`;
-        window.open(url, '_blank', 'noopener,noreferrer');
-        toast('Redirecting to secure Licencia checkout...', { icon: '💳' });
+    const [plansState, setPlansState] = useState<PlansResponse | null>(null);
+
+    // The plan catalogue is fetched from ConMan's own /license/plans endpoint,
+    // which proxies Licencia's live plans and falls back to a bundled catalogue
+    // when Licencia is unreachable. Prices and entitlements therefore track the
+    // Licencia admin instead of a second copy hardcoded here.
+    useEffect(() => {
+        if (!isOpen) return;
+        let cancelled = false;
+        api.get<PlansResponse>('/license/plans')
+            .then(({ data }) => { if (!cancelled) setPlansState(data); })
+            .catch(() => { /* the local `plans` list below stays the fallback */ });
+        return () => { cancelled = true; };
+    }, [isOpen]);
+
+    // `checkoutUrl` comes from the catalogue rather than being assembled here.
+    // The previous code built `${base}/checkout/conman?plan=…`, a route Licencia
+    // does not have — it answered 404, so every "Upgrade" button in this modal
+    // was dead, and the localhost:3002 fallback pointed at a developer machine.
+    const handleBuyClick = (checkoutUrl: string, planSlug: string) => {
+        if (!checkoutUrl) {
+            toast('The Community edition is free — nothing to buy.', { icon: '✅' });
+            return;
+        }
+        const url = new URL(checkoutUrl, window.location.origin);
+        url.searchParams.set('product', 'conman');
+        url.searchParams.set('plan', planSlug);
+        url.searchParams.set('cycle', billingCycle);
+        window.open(url.toString(), '_blank', 'noopener,noreferrer');
+        toast('Opening Licencia pricing…', { icon: '💳' });
+    };
+
+    const liveCheckoutUrl = (slug: string): string => {
+        const match = plansState?.plans?.find((p) => p.slug === slug);
+        // An empty URL is meaningful: it is how the catalogue says "nothing to
+        // buy here", which is true for Community.
+        if (match) return match.checkout_url ?? '';
+        return `${plansState?.licencia_url || DEFAULT_LICENCIA_URL}/pricing`;
     };
 
     const plans = [
@@ -106,7 +143,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                 'Docker Compose Stack Orchestration & YAML Editor',
                 'Automated Image Vulnerability & Update Checks',
                 'Multi-channel Com0 Alerts (WhatsApp, SMS, Push)',
-                'Container Health Auto-Restart Policies',
+                'Self-Service API Keys for Automation & CI',
                 'Priority Email & Community Support',
                 'Instant Key Delivery via Licencia'
             ],
@@ -127,7 +164,6 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
             features: [
                 'Unlimited Remote Host Agents & Clusters',
                 'Granular Role-Based Access Control (RBAC)',
-                'Enterprise SSO (Keycloak, OIDC, SAML, Google)',
                 'Tamper-Evident Security Audit Logs & Compliance',
                 'Air-Gapped & Offline Licencia Key Provisioning',
                 '24/7 Dedicated SLA & Architecture Support',
@@ -147,7 +183,6 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
         { name: 'Com0 Universal Comms (WhatsApp/SMS)', community: 'Standard', pro: 'Priority Multi-channel', enterprise: 'High-Throughput Dedicated' },
         { name: 'Automated Image Update Checking', community: false, pro: true, enterprise: true },
         { name: 'Team RBAC & Access Permissions', community: false, pro: false, enterprise: true },
-        { name: 'Enterprise SSO (Keycloak/SAML/OIDC)', community: false, pro: false, enterprise: true },
         { name: 'Audit Logging & Compliance Export', community: false, pro: false, enterprise: true },
         { name: 'Support Level', community: 'Community Forum', pro: 'Priority Email', enterprise: '24/7 SLA + Slack/Teams' },
     ];
@@ -348,7 +383,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                                                     {/* Action Button */}
                                                     <div className="mt-8 pt-4 border-t border-slate-100 dark:border-white/5">
                                                         <button
-                                                            onClick={() => handleBuyClick(p.slug)}
+                                                            onClick={() => handleBuyClick(liveCheckoutUrl(p.slug), p.slug)}
                                                             disabled={p.disabled}
                                                             className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
                                                                 p.disabled

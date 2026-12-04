@@ -17,6 +17,13 @@ vi.mock('react-hot-toast', () => ({
     default: { success: vi.fn(), error: vi.fn() },
 }));
 
+// The component reads the com0_alerts entitlement so it can avoid offering a
+// channel type the server would reject. Tests exercise webhook behaviour, so a
+// fully entitled licence keeps the existing expectations intact.
+vi.mock('../../contexts/LicenseContext', () => ({
+    useLicense: () => ({ hasFeature: () => true }),
+}));
+
 const { NotificationSettings } = await import('./NotificationSettings');
 
 const channelsPayload = [

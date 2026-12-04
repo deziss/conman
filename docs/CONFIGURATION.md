@@ -27,9 +27,15 @@ For Docker Compose, set them in the `environment` section or a `.env` file.
 | `CORS_ORIGINS` | `http://localhost:5173` | Comma-separated allowed CORS origins |
 | `STATIC_DIR` | *(empty)* | Path to frontend build directory. Set to serve the web dashboard from the same binary. |
 | `DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker socket for local container management |
-| `LICENSE_KEY` | *(empty)* | Licencia license key. Empty means the Community tier. |
-| `LICENCIA_URL` | *(empty)* | Licencia licensing server URL. Empty disables activation traffic. |
-| `LICENCIA_API_KEY` | *(empty)* | Licencia API key with the `license:validate` scope. A license-management write operation needs it, so a shipped default would let anyone with repository access mint activations. |
+| `LICENSE_KEY` | *(empty)* | Licencia licence key. Also settable from the dashboard, which stores it in the database; this value wins when present so a deployment can pin it. Empty means the Community tier. |
+| `LICENCIA_URL` | *(empty)* | Licencia licensing server URL, e.g. `https://licencia.deziss.com`. Empty means no server: entitlements are then served only from a lease that was previously verified with Licencia and signed by its tenant key, never from the mere presence of a key. |
+| `LICENCIA_API_KEY` | *(empty)* | Licencia API key with the `license:validate` scope. A licence-management write operation needs it, so a shipped default would let anyone with repository access mint activations. A `401` on this value is a server misconfiguration: ConMan keeps serving the customer's entitlements in grace and logs which knob to turn. |
+| `LICENCIA_TENANT_SLUG` | `deziss` | Whose signing keys authenticate Licencia's responses. This is the **vendor's** tenant slug (the tenant that issued the licence), not the product slug `conman`. A wrong slug makes every response unverifiable, so licence checks fail closed rather than falling back to an unverified answer. |
+| `LICENCIA_REQUIRE_SIGNED_RESPONSE` | `true` | Verify Licencia's RFC 9421 response signature, the `Digest` body hash, and the signed offline lease against the tenant JWKS. Keep this enabled: an unsigned `{"valid":true}` is exactly what a man-in-the-middle can forge. Setting it `false` leaves licensing unauthenticated and is logged loudly at boot; it exists for a local test harness. |
+| `LICENCIA_HARDWARE_ID` | *(empty)* | Pins the machine identity ConMan sends as `hardwareId`, which is what a licence seat is bound to. Set it when the container's hostname or MAC changes on every start, otherwise each restart consumes another seat and activation eventually fails with `MAX_ACTIVATIONS_REACHED`. It must be stable per installation. |
+| `COM0_API_URL` | `https://com0.deziss.com` | Default target for Com0 alert channels. A per-channel `endpoint` may change the path but never the scheme or host of this value, because the project bearer token travels with the request and editing a channel must not be able to redirect it. |
+| `COM0_API_KEY` | *(empty)* | Com0 project API key (`com0_...`). Server-side only: production Com0 strips CORS, so the dashboard can never call it directly. Per-channel keys override it. Empty disables the Com0 sender. |
+| `COM0_WEBHOOK_SECRET` | *(empty)* | The secret Com0 signs delivery callbacks with. Empty means `POST /api/v1/webhooks/com0` is not mounted at all rather than mounted unauthenticated. Registering the webhook is a Com0 control-plane (JWT) operation, so an operator configures it after deployment; without it ConMan still sends alerts, it just cannot report what happened after a message was queued. |
 
 ### PostgreSQL DSN Format
 
@@ -56,6 +62,57 @@ host=localhost port=5432 user=conman password=secret dbname=conman sslmode=disab
 - The audit trail (`GET /activities`, `GET /activities/stats`) needs the Enterprise `audit_logs` feature *and* the `activities:read` permission, which the bootstrap policy grants to `admin` only — `viewer`, `operator` and API-key callers get `403` even on an Enterprise license. The trail records logins with source IPs, API-key lifecycle and configuration changes, so it is not readable by the roles that used to see it. Grant `activities:read` to a role in the Casbin policy table to open it up.
 - `AGENT_SCRAPE_ALLOWLIST` matches hostnames and IPs exactly; a CIDR entry authorizes *addresses*, never names. A hostname is permitted only if it appears verbatim, so a CIDR-only allowlist no longer admits every hostname at registration time (the resolved addresses are still checked against the prefix when the server dials them).
 - `docker-compose.simple.yml` attaches the server to the `local_stack_backend` network declared `external: true`. Compose never creates external networks, so `docker compose -f docker-compose.simple.yml up` fails until that network exists: run `docker network create local_stack_backend` once per host.
+
+---
+
+## Licensing and Entitlements (Licencia)
+
+ConMan buys its paid tiers from [Licencia](https://licencia.deziss.com). The server talks to it server-side only; the dashboard never sees the API key.
+
+**What a licence unlocks.** Licencia answers with a *plan slug* (`pro`, `conman-enterprise`, or a custom name such as `conman-owner`) plus a set of feature booleans and numeric limits. ConMan maps the slug onto one of three internal capability tiers for display, then lets the plan's own entitlements decide what actually works. Two consequences are deliberate:
+
+- An unknown-but-paid slug is treated as the highest capability tier, with the plan's features and limits doing the restricting. Renaming a plan in Licencia must never silently downgrade someone who is paying.
+- An absent numeric limit means *unlimited*, not zero. Licencia omits null limits from its response, so the Enterprise plan legitimately arrives with no `max_hosts` key at all.
+
+Feature codes enforced today: `stacks`, `alerts`, `multi_host`, `update_check`, `trivy`, `com0_alerts`, `api`, `rbac`, `sso`, `audit_logs`, `air_gapped`. `health_recovery` is reserved and enforced by nothing yet, so it must not be sold until the auto-heal evaluator exists. The authoritative list is `AllFeatureCodes` in [models/license.go](../backend/internal/models/license.go) and `licencia/conman-features.json`, which is the import payload for the Licencia app.
+
+Limits enforced today: `max_hosts` only, checked when an agent registers or a host is added (`LicenseState.CanAddHost`). `max_users` and the `com0_messages` allowance ship on the plans as **commercial metadata the dashboard displays**, not enforcement: ConMan does not refuse the fourth user on Community and does not stop Com0 at 100 messages. Either enforce them or keep them out of the marketing copy - do not imply a hard wall that is not there.
+
+Two feature codes are reserved and sold by no plan: `health_recovery` (no auto-heal evaluator) and `sso` (no OIDC/SAML/Keycloak login exists). Both stay in `AllFeatureCodes` so the codes are stable, and both are accepted from a plan as harmless metadata, but neither may appear in `DefaultFeatures` or in a plan's sellable benefits: charging for an entitlement that gates nothing is a refund waiting to happen.
+
+**Published plans.** The live ConMan product has `community` (1 host, 3 users, 100 Com0 messages), `pro` (10 hosts, 25 users, 2 000 messages soft-limited) and `enterprise` published, with the entitlement matrix in `licencia/conman-plans.json`. Enterprise has *no* `max_hosts`/`max_users` rows on purpose - an omitted limit is how Licencia encodes unlimited, and a `0` there would mean the same thing. A plan must be published (`isPublic`) to appear in `GET /api/v1/license/plans`; unpublished or archived plans are skipped, and plans belonging to other Deziss products are filtered out because Licencia's `/plans` endpoint is tenant-wide, not product-scoped.
+
+Apply or re-apply either payload with `licencia/apply-licencia-catalogue.ps1` (Licencia has no bulk importer). It creates missing feature keys and plans, then rewrites each plan's full entitlement set from the JSON, so editing a value and re-running is the whole procedure. It does not publish a plan unless you pass `-Publish`, because publishing puts the plan in the storefront.
+
+**What happens when Licencia is unreachable.** Licence validation and licence *verdicts* are different things, and conflating them is how an outage turns paying customers into Community users:
+
+| Licencia answer | ConMan behaviour |
+|---|---|
+| `503` with `Retry-After`, `5xx`, `429`, or no answer at all | Retried, then entitlements are frozen for a grace window. Nothing is downgraded. |
+| `401`/`403` on the *server's* API key | Entitlements frozen in grace; the log names `LICENCIA_API_KEY`. The customer did nothing wrong. |
+| `MAX_ACTIVATIONS_REACHED` | Tier preserved, `seat_blocked` set, dashboard offers **Reclaim Seat**, which re-claims this machine's seat instead of demoting. |
+| `valid:false`, `REVOKED`, `EXPIRED`, `NOT_FOUND` | Real verdict: demote to Community immediately, no grace. |
+
+The grace window is the `onlineGracePeriod` Licencia publishes for that licence, clamped to 24 hours - 14 days. Re-validation cadence comes from `checkInInterval`, clamped to 15 minutes - 24 hours.
+
+**Offline operation.** With `LICENCIA_URL` unset, ConMan serves entitlements only from a lease it previously verified and can still verify locally against the tenant's published key, bound to this machine's hardware id and unexpired. A key that has never been validated grants nothing — the previous behaviour of granting Pro to any non-empty `LICENSE_KEY` made every paid feature free.
+
+**Signature verification.** Every licensing response carries an HTTP Message Signature (`Licencia-Signature`) over a `Digest` of the body, signed with the tenant's Ed25519 key from `GET /api/v1/tenants/{slug}/keys`. ConMan recomputes the digest over the bytes it actually received and verifies the signature against a key it looked up by `kid` in the pinned key set — never against a key the response asks it to trust. The offline lease (`alg: EdDSA`, `typ: LEA`) is verified the same way, and its hardware claim must match this machine.
+
+**Seats.** Activations are enforced by Licencia, not by ConMan. `GET /api/v1/license/seat` reads usage through the anonymous `validate-key` route, which answers from the key's own proof of possession and does **not** consume a seat, so the dashboard can show `1 / 1` without side effects.
+
+---
+
+## Notifications (Com0)
+
+Alert channels deliver either through a plain webhook or through [Com0](https://com0.deziss.com), which fronts SMS, WhatsApp, Email, RCS, Voice, Push, Telegram, LINE, X DM, Discord DM, Slack DM, Instagram and Messenger behind one API.
+
+- **Channels are named in uppercase.** `WHATSAPP`, `SMS`, `EMAIL`, ... The saved config keeps whatever the operator typed; it is normalised before sending, and `TestChannel` returns Com0's own validation message rather than a generic HTTP error, because `whatsapp` and `WHATSAPP` are not the same thing to Com0. `IN_APP` is deliberately absent: Com0 accepts it but has no dispatcher, so a message sent there is never delivered to anyone.
+- **Sends are idempotent.** Each alert carries an `Idempotency-Key` derived from the rule, agent and firing, so an evaluator restart or a retried tick cannot double-message an operator.
+- **Failures are classified.** `403` is a permanent policy gate on Com0's side (channel not enabled for the project, recipient not opted in, sender unverified) and is recorded, not retried. `429` is warmup or quota and stays pending for a later attempt. `5xx` and transport errors are retryable.
+- **Delivery outcomes are stored.** `GET /api/v1/alerts/channels` carries the last outcome per channel, and `GET /api/v1/com0/deliveries` returns verified callbacks. Com0's API-key surface has no message read or status endpoint, so the send response and the signed webhook are the only sources of truth; without storing them, a dropped alert leaves nothing but a log line.
+- **The receiver is signature-gated.** `POST /api/v1/webhooks/com0` verifies `Com0-Signature: t=<ts>,v1=<hmac_sha256(ts + "." + rawBody)>` with a ±5 minute window over the raw bytes, and is mounted only when `COM0_WEBHOOK_SECRET` is set. Replays of a delivery id update the existing row rather than growing the table. Registering the webhook with Com0 is a control-plane (JWT) operation an operator performs once per deployment.
+- **Channel endpoints cannot redirect the credential.** A per-channel `endpoint` may point at a different path, but its scheme and host must match `COM0_API_URL`; otherwise editing one channel would be a way to send the project bearer token to an arbitrary host.
 
 ---
 

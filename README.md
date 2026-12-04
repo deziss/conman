@@ -196,22 +196,40 @@ CONTAINERD_NAMESPACE=k8s.io          # to see Kubernetes workloads
 
 ## Editions
 
-Conman is free and open source under the AGPL-3.0. Some features are gated behind a license key.
+Conman is free and open source under the AGPL-3.0. Some features are gated behind a license key sold through [Licencia](https://licencia.deziss.com).
 
 | | Community | Pro | Enterprise |
 |---|:---:|:---:|:---:|
 | Hosts | 1 | 10 | Unlimited |
 | Containers, images, networks, volumes | ✅ | ✅ | ✅ |
 | Logs, terminal, file browser | ✅ | ✅ | ✅ |
-| Alerts and notification channels | ✅ | ✅ | ✅ |
+| Alert rules and webhook channels | ✅ | ✅ | ✅ |
+| Trivy vulnerability scanning | ✅ | ✅ | ✅ |
+| Com0 delivery (WhatsApp, SMS, Email, Push, ...) | ✅ | ✅ | ✅ |
 | Compose stacks | — | ✅ | ✅ |
 | Image update checking | — | ✅ | ✅ |
+| Multi-host fleet | — | ✅ | ✅ |
 | Self-service API keys | — | ✅ | ✅ |
 | Multi-role RBAC | — | — | ✅ |
-| SSO | — | — | ✅ |
 | Audit log | — | — | ✅ |
+| Air-gapped operation | — | — | ✅ |
 
 Without a license key, Conman runs in Community mode: a single host, and the admin role has full access.
+
+SSO is not implemented yet, so it is deliberately absent from the table, and so is `health_recovery` (no auto-heal evaluator). Both are reserved entitlement codes that enforce nothing today, so no plan sells them. The host count is enforced; the user and Com0 message allowances on the published plans are billing metadata the dashboard shows, not hard walls.
+
+### Licensing, in plain terms
+
+Licence checks run server-side; the dashboard never sees `LICENCIA_API_KEY`. Set `LICENCIA_URL` and `LICENCIA_API_KEY` (see [Configuration Reference](docs/CONFIGURATION.md#licensing-and-entitlements-licencia)) and activate a key from **Settings → License**.
+
+- **A Licencia outage does not cost you features.** Unreachable, `503`, `5xx` and `429` are retried and then frozen for a grace window sized by what Licencia publishes for your licence. Only an actual verdict - revoked, expired, not found - changes your tier.
+- **Responses are authenticated.** Every answer carries an Ed25519 signature over the body, verified against the signing keys Licencia publishes for its tenant. ConMan never acts on an unsigned `{"valid":true}`.
+- **"Out of seats" is not "your licence is broken".** If a seat is held by an old install, the license panel offers **Reclaim seat** rather than quietly downgrading you.
+- **Offline installs run on a verified lease**, not on the mere presence of a key. A key that has never been validated grants nothing.
+
+### Notifications
+
+Alert channels deliver through a plain webhook or through [Com0](https://com0.deziss.com), which fronts SMS, WhatsApp, Email, RCS, Voice, Push, Telegram, LINE, X DM, Discord DM, Slack DM, Instagram and Messenger. Sends are idempotent, so a restart cannot double-message your on-call. Com0 has no message-status API, so ConMan records the send outcome per channel and, if you register a delivery webhook (`COM0_WEBHOOK_SECRET`), stores the signed delivery callbacks too - which is what lets the UI tell you an alert bounced instead of leaving you guessing. See [Configuration Reference](docs/CONFIGURATION.md#notifications-com0).
 
 ## Architecture
 

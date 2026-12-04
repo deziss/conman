@@ -159,8 +159,24 @@ func (h *ScannerHandler) GetImageVulnerabilities(w http.ResponseWriter, r *http.
 }
 
 // RegisterRoutes registers scanner management routes
-func (h *ScannerHandler) RegisterRoutes(r chi.Router, requirePermission func(obj, act string) func(http.Handler) http.Handler) {
+func (h *ScannerHandler) RegisterRoutes(
+	r chi.Router,
+	requirePermission func(obj, act string) func(http.Handler) http.Handler,
+	requireFeature ...func(string) func(http.Handler) http.Handler,
+) {
+	// The scanner consumes an external Trivy container and registry bandwidth,
+	// so it is entitlement-gated. The feature argument is variadic because
+	// existing callers only know about permissions; passing nothing keeps the
+	// old behaviour for tests.
+	feature := func(string) func(http.Handler) http.Handler {
+		return func(next http.Handler) http.Handler { return next }
+	}
+	if len(requireFeature) > 0 && requireFeature[0] != nil {
+		feature = requireFeature[0]
+	}
+
 	r.Route("/scanner", func(r chi.Router) {
+		r.Use(feature("trivy"))
 		r.Group(func(r chi.Router) {
 			r.Use(requirePermission("scanner", "read"))
 			r.Get("/trivy/status", h.GetTrivyStatus)

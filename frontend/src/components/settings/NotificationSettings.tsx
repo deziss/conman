@@ -14,6 +14,7 @@ import {
 import { ConfirmModal } from '../ui/ConfirmModal';
 import api from '../../services/api';
 import { toast } from 'react-hot-toast';
+import { useLicense } from '../../contexts/LicenseContext';
 import { displayConfigValue, isMaskedConfigValue, maskMaskedConfigText, MASKED_CONFIG_HINT, REDACTED_CONFIG_SENTINEL } from '../../utils/format';
 
 interface AlertRule {
@@ -31,7 +32,35 @@ interface AlertChannel {
     Config: string;
 }
 
+/**
+ * Channels the com0 gateway actually accepts on POST /v1/messages.
+ *
+ * The list is closed and the values are uppercase: com0 rejects anything else.
+ * `IN_APP` is intentionally absent even though com0 accepts the string, because
+ * it has no dispatcher behind it — a message sent there is accepted, queued and
+ * never delivered, which in an alerting product means a silent failure.
+ */
+const COM0_CHANNELS: { value: string; label: string }[] = [
+    { value: 'WHATSAPP', label: 'WhatsApp' },
+    { value: 'SMS', label: 'SMS' },
+    { value: 'EMAIL', label: 'Email' },
+    { value: 'PUSH', label: 'Push notification' },
+    { value: 'RCS', label: 'RCS' },
+    { value: 'VOICE', label: 'Voice call' },
+    { value: 'TELEGRAM', label: 'Telegram' },
+    { value: 'DISCORD', label: 'Discord DM' },
+    { value: 'SLACK_DM', label: 'Slack DM' },
+    { value: 'INSTAGRAM', label: 'Instagram DM' },
+    { value: 'MESSENGER', label: 'Messenger' },
+    { value: 'LINE', label: 'LINE' },
+    { value: 'X_DM', label: 'X (Twitter) DM' },
+];
+
 export const NotificationSettings: React.FC = () => {
+    const { hasFeature } = useLicense();
+    // com0 channels need the com0_alerts entitlement. The backend refuses them
+    // without it, so the UI must not offer a button that only produces a 403.
+    const com0Entitled = hasFeature('com0_alerts');
     const [rules, setRules] = useState<AlertRule[]>([]);
     const [channels, setChannels] = useState<AlertChannel[]>([]);
     const [loading, setLoading] = useState(true);
@@ -41,9 +70,13 @@ export const NotificationSettings: React.FC = () => {
     const [channelType, setChannelType] = useState<'webhook' | 'com0'>('webhook');
     const [newWebhookName, setNewWebhookName] = useState('');
     const [newWebhookUrl, setNewWebhookUrl] = useState('');
-    const [com0Endpoint, setCom0Endpoint] = useState('http://localhost:3000');
+    // Empty means "use the server's COM0_API_URL". The previous default was
+    // http://localhost:3000, which is com0's own dev port: a production install
+    // that left this untouched posted customer alerts to a nonexistent local
+    // process and reported success, because the old sender ignored the status.
+    const [com0Endpoint, setCom0Endpoint] = useState('');
     const [com0ApiKey, setCom0ApiKey] = useState('');
-    const [com0SubChannel, setCom0SubChannel] = useState('whatsapp');
+    const [com0SubChannel, setCom0SubChannel] = useState('WHATSAPP');
     const [com0Recipient, setCom0Recipient] = useState('');
     const [addingChannel, setAddingChannel] = useState(false);
 
@@ -138,7 +171,7 @@ export const NotificationSettings: React.FC = () => {
                     name: newWebhookName.trim(),
                     type: 'com0',
                     config: JSON.stringify({
-                        endpoint: com0Endpoint.trim() || 'http://localhost:3000',
+                        endpoint: com0Endpoint.trim(),
                         api_key: com0ApiKey.trim(),
                         channel: com0SubChannel,
                         to: com0Recipient.trim(),
@@ -405,16 +438,23 @@ export const NotificationSettings: React.FC = () => {
                             <button
                                 type="button"
                                 onClick={() => setChannelType('com0')}
+                                title={com0Entitled ? undefined : 'Requires the com0_alerts entitlement'}
                                 className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors ${
                                     channelType === 'com0'
                                         ? 'bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/30'
                                         : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
                                 }`}
                             >
-                                Com0 (WhatsApp / SMS / Push)
+                                Com0 (WhatsApp / SMS / Push){com0Entitled ? '' : ' - upgrade'}
                             </button>
                         </div>
                     </div>
+
+                    {!com0Entitled && (
+                        <p className="text-xs text-amber-600 dark:text-amber-400">
+                            Com0 delivery channels require a plan with the Com0 alerts entitlement. Webhook channels work on every plan.
+                        </p>
+                    )}
 
                     {channelType === 'webhook' ? (
                         <div className="flex flex-col sm:flex-row gap-2.5">
@@ -456,10 +496,11 @@ export const NotificationSettings: React.FC = () => {
                                     onChange={(e) => setCom0SubChannel(e.target.value)}
                                     className="bg-slate-50 dark:bg-slate-900/50 border border-slate-300 dark:border-white/10 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-purple-500/50"
                                 >
-                                    <option value="whatsapp">WhatsApp (Com0)</option>
-                                    <option value="sms">SMS (Com0)</option>
-                                    <option value="email">Email (Com0)</option>
-                                    <option value="push">Push Notification (Com0)</option>
+                                    {COM0_CHANNELS.map((ch) => (
+                                        <option key={ch.value} value={ch.value}>
+                                            {ch.label}
+                                        </option>
+                                    ))}
                                 </select>
                                 <input
                                     type="text"

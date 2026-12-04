@@ -136,6 +136,33 @@ type AlertChannel struct {
 	Name   string `gorm:"uniqueIndex"`
 	Type   string // "webhook", "slack", "email"
 	Config []byte // JSON config (url, headers, etc.)
+
+	// Outcome of the most recent delivery attempt. com0 exposes no message read
+	// endpoint, so the send response is the only delivery truth available;
+	// storing it is what lets the UI explain why an alert did not arrive
+	// instead of dropping a status code into a log line nobody reads.
+	LastError    string     `gorm:"type:text"`
+	LastSentAt   *time.Time `gorm:"index"`
+	LastOK       bool
+	RetryPending bool
+}
+
+// Com0Delivery is one verified com0 webhook delivery event.
+//
+// This exists because com0's API-key surface has no message read or status
+// endpoint at all, so the signed webhook is the only source of post-queue
+// delivery truth. DeliveryID is unique because com0 retries and may replay the
+// same delivery; replaying must not grow the table.
+type Com0Delivery struct {
+	gorm.Model
+	MessageID  string    `gorm:"size:64;index"`
+	DeliveryID string    `gorm:"size:128;uniqueIndex"`
+	Topic      string    `gorm:"size:64"`
+	Status     string    `gorm:"size:32;index"`
+	Channel    string    `gorm:"size:32"`
+	Recipient  string    `gorm:"size:256"`
+	Detail     string    `gorm:"type:text"`
+	ReceivedAt time.Time `gorm:"index"`
 }
 
 // AlertEvent records a fired alert instance.

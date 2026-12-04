@@ -7,6 +7,7 @@ interface LicenseContextType {
   loading: boolean;
   refreshLicense: () => Promise<void>;
   activateLicense: (key: string) => Promise<LicenseInfo>;
+  reactivateLicense: () => Promise<LicenseInfo>;
   deactivateLicense: () => Promise<void>;
   hasFeature: (feature: string) => boolean;
   isProOrAbove: boolean;
@@ -71,8 +72,33 @@ export const LicenseProvider = ({ children }: { children: ReactNode }) => {
   }, [fetchLicense]);
 
   const activateLicense = useCallback(async (key: string): Promise<LicenseInfo> => {
-    const { data } = await api.post('/license/activate', { license_key: key });
-    // Supersede any in-flight poll so it can't overwrite the fresh activation result
+    try {
+      const { data } = await api.post('/license/activate', { license_key: key });
+      // Supersede any in-flight poll so it can't overwrite the fresh activation result
+      fetchGenRef.current++;
+      setLicense(data);
+      return data;
+    } catch (error) {
+      // A failed activation does not necessarily mean the tier changed. A seat
+      // limit or an unreachable Licencia leaves the licence fully entitled, and
+      // the backend sends that state in the error body precisely so the UI does
+      // not show a Community tier the customer never lost.
+      const carried = (error as { response?: { data?: { license?: LicenseInfo } } })?.response?.data?.license;
+      if (carried) {
+        fetchGenRef.current++;
+        setLicense(carried);
+      }
+      throw error;
+    }
+  }, []);
+
+  /**
+   * Re-claims this machine's seat. Recovery for `SEAT_LIMIT_REACHED` after a
+   * rebuild or reinstall, which otherwise reads as "your licence stopped
+   * working" when the real cause is that the old install still holds the seat.
+   */
+  const reactivateLicense = useCallback(async (): Promise<LicenseInfo> => {
+    const { data } = await api.post('/license/reactivate');
     fetchGenRef.current++;
     setLicense(data);
     return data;
@@ -98,6 +124,7 @@ export const LicenseProvider = ({ children }: { children: ReactNode }) => {
       loading,
       refreshLicense,
       activateLicense,
+      reactivateLicense,
       deactivateLicense,
       hasFeature,
       isProOrAbove,

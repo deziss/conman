@@ -80,32 +80,44 @@ The frontend primarily uses agent-based API endpoints (`/api/v1/agents/{id}/...`
 
 ## Licensing System
 
-Conman validates licenses against **Licencia** (a self-hosted licensing server — see `LICENCIA_URL`/`LICENCIA_API_KEY`), not Keygen.sh. The integration lives in `backend/internal/license/`.
+Conman sells its paid tiers through **Licencia** (`LICENCIA_URL`/`LICENCIA_API_KEY`, default tenant slug `deziss`), not Keygen.sh. The integration lives in `backend/internal/license/`: `licencia_client.go` owns the wire contract and crypto, `service.go` owns state transitions.
 
 ### Tiers
 
+Licencia returns a *plan slug* (`pro`, `conman-enterprise`, or a custom name such as `conman-owner`) plus feature booleans and numeric limits. `tierForPlanSlug` maps the slug onto one of three internal capability tiers for display; the plan's own entitlements decide what actually works. An unknown-but-paid slug maps to `enterprise` capability on purpose, so renaming a plan in Licencia can never silently downgrade a customer.
+
 | Tier | Max Hosts | Feature Codes |
 |---|---|---|
-| `community` | 1 | `alerts` |
-| `pro` | 10 | `stacks`, `alerts`, `multi_host`, `update_check`, `api` |
-| `enterprise` | unlimited | all pro features + `rbac`, `sso`, `audit_logs` |
+| `community` | 1 | `alerts`, `trivy`, `com0_alerts` |
+| `pro` | 10 | community + `stacks`, `multi_host`, `update_check`, `api` |
+| `enterprise` | unlimited | all pro features + `rbac`, `audit_logs`, `air_gapped` |
 
-No license key = Community tier. If `LICENCIA_URL` is empty, any non-empty `LICENSE_KEY` is treated as Pro (offline fallback). The system **never blocks startup** on validation failure — see `DefaultFeatures`/`DefaultMaxHosts` in `internal/models/license.go` for the exact tier → feature mapping (also covered by `internal/license/service_test.go`).
+`DefaultFeatures` is only the fallback: Licencia plan entitlements always override it, and the community baseline is always kept so a paid plan can never be worse than Community because someone unchecked a feature in the plan editor. An absent numeric limit means **unlimited**, not zero - Licencia omits null limits, so Enterprise legitimately arrives with no `max_hosts` key. `health_recovery` and `sso` are reserved codes enforced by nothing yet (no auto-heal evaluator, no OIDC/SAML login); do not sell them - a plan that grants them must set them `false`. `max_hosts` is the only enforced limit; `max_users`/`com0_messages` are display/billing metadata, so don't describe them as limits in UI copy. See `DefaultFeatures`/`DefaultMaxHosts` in `internal/models/license.go` and `licencia/conman-features.json` / `licencia/conman-plans.json` (the Licencia payloads, both already applied to the live ConMan product).
+
+**Licencia being unreachable is not a licence verdict.** `503 + Retry-After`, `5xx`, `429`, transport failures and unverifiable responses are retried and then frozen in a grace window (Licencia's `onlineGracePeriod`, clamped to 24 h - 14 d). So is a `401` on the *server's own* API key: the customer did nothing wrong. `MAX_ACTIVATIONS_REACHED` keeps the tier and sets `seat_blocked`, which the dashboard resolves with Reclaim Seat. Only a real verdict - `valid:false`, `REVOKED`, `EXPIRED`, `NOT_FOUND` - demotes to Community.
+
+**Offline is not free.** With `LICENCIA_URL` unset, entitlements are served only from a lease that was previously verified with Licencia, is unexpired, and is bound to this machine's hardware id. The previous behaviour (any non-empty `LICENSE_KEY` = Pro) made every paid feature free.
+
+**Responses are authenticated.** `Licencia-Signature` (RFC 9421, Ed25519) is verified against the tenant JWKS, over a `Digest` recomputed from the bytes actually received, and the offline lease is verified against a key looked up by `kid` in that pinned set. `LICENCIA_REQUIRE_SIGNED_RESPONSE` defaults to `true`; an unsigned `{"valid":true}` is exactly what a MITM can forge, so verification-off must stay a test-harness option.
 
 Two different feature-gating patterns are in play:
 
-- **Route-level features** (`stacks`, `audit_logs`, `api`) use `middleware.RequireFeature(code)` wrapping a whole route group — 403 with `{"license_required":true,"feature":"..."}` when unavailable.
-- **`rbac` is enforced inline inside `middleware.RequirePermission`**, not via `RequireFeature`. Without the `rbac` feature, `RequirePermission` only lets the `admin` role through (regardless of Casbin policy) — Community/Pro effectively have a single implicit admin role, and multi-role RBAC (viewer/operator/custom) only activates on Enterprise. See `internal/middleware/auth_test.go`.
-- `sso` has no gated code yet — no OIDC/SSO integration exists in this repo. When it's built, gate it with `middleware.RequireFeature("sso")` the same way `stacks` is gated today.
+- **Route-level features** (`stacks`, `audit_logs`, `api`, `trivy`, `update_check`) use `middleware.RequireFeature(code)` wrapping a whole route group - 403 with `{"license_required":true,"feature":"..."}` when unavailable.
+- **Body-level features** cannot be route-gated. `com0_alerts` is checked inside `CreateChannel`/`UpdateChannel`/`TestChannel`, because the channel type lives in the request body and gating the whole `/alerts/channels` group would take webhook delivery away from plans entitled to it.
+- **`rbac` is enforced inline inside `middleware.RequirePermission`**, not via `RequireFeature`. Without the `rbac` feature, `RequirePermission` only lets the `admin` role through (regardless of Casbin policy) - Community/Pro effectively have a single implicit admin role, and multi-role RBAC (viewer/operator/custom) only activates on Enterprise. See `internal/middleware/auth_test.go`.
+- `sso` has no gated code yet - no OIDC/SSO integration exists in this repo. When it's built, gate it with `middleware.RequireFeature("sso")` the same way `stacks` is gated today.
 
 ### Backend Components
 
-- `internal/models/license.go` — `LicenseCache` DB model (singleton row, ID=1); `DefaultFeatures`/`DefaultMaxHosts` tier mapping
-- `internal/license/service.go` — `LicenseService`: validates key via Licencia's `POST /api/v1/licenses/validate` (header `x-api-key: $LICENCIA_API_KEY`), manages in-memory `LicenseState`, 72h grace period on network failure, re-validates every 6h
-- `internal/license/fingerprint.go` — machine fingerprint (SHA256 of hostname + MAC)
-- `internal/api/license.go` — REST endpoints: `GET /license`, `POST /license/activate|deactivate|validate`
-- `internal/middleware/license.go` — `RequireFeature(code)` middleware; returns `403 {"license_required":true}` when feature unavailable
-- `internal/middleware/auth.go` — `RequirePermission(obj, act)` — Casbin RBAC check gated by the `rbac` license feature (see above)
+- `internal/models/license.go` - `LicenseCache` DB model (singleton row, ID=1) with plan/lease/seat columns; `DefaultFeatures`/`DefaultMaxHosts` fallback mapping; `AllFeatureCodes` is the authoritative feature list
+- `internal/license/licencia_client.go` - Licencia v1 client: `POST /licenses/validate` (+ `reactivate`, `deactivate`), the anonymous `POST /licenses/actions/validate-key` seat read (proof of possession `sha256(key)[:8]` hex, never consumes a seat), JWKS fetch/pin, response signature verification, `APIError` with `IsTransient`/`IsSeatExhausted`
+- `internal/license/service.go` - `LicenseService`: state transitions (validate/grace/seat-blocked/offline lease), grace and cadence derived from what Licencia publishes, plan-slug and entitlement resolution
+- `internal/license/fingerprint.go` - machine fingerprint (SHA256 of hostname + MAC), overridable with `LICENCIA_HARDWARE_ID` for containers whose identity changes on restart
+- `internal/api/license.go` - `GET /license`, `POST /license/activate|deactivate|validate|reactivate`, `GET /license/seat`, `GET /license/plans` (live catalogue from `GET /api/v1/plans`, bundled fallback, 15-minute cache)
+- `internal/middleware/license.go` - `RequireFeature(code)` middleware; returns `403 {"license_required":true}` when feature unavailable
+- `internal/middleware/auth.go` - `RequirePermission(obj, act)` - Casbin RBAC check gated by the `rbac` license feature (see above)
+
+`internal/license/live_test.go` exercises the real service when `LICENCIA_LIVE_URL`, `LICENCIA_LIVE_API_KEY` and `LICENCIA_LIVE_KEY` are set. It takes and releases the seat, so it is skipped in normal runs.
 
 ### Wiring in main.go
 
@@ -133,10 +145,22 @@ r.Route("/profile/keys", func(r chi.Router) {
 ### Configuration
 
 ```bash
-LICENSE_KEY=         # Licencia license key (empty = Community)
-LICENCIA_URL=        # Self-hosted Licencia server URL (empty = offline fallback: any key = Pro)
-LICENCIA_API_KEY=    # API key with license:validate scope on the Licencia server
+LICENSE_KEY=                      # Licencia license key (empty = Community)
+LICENCIA_URL=                     # Licencia server URL (empty = offline: verified lease only)
+LICENCIA_API_KEY=                 # API key with license:validate scope on the Licencia server
+LICENCIA_TENANT_SLUG=deziss       # whose signing keys verify responses (the vendor, not "conman")
+LICENCIA_REQUIRE_SIGNED_RESPONSE=true
+LICENCIA_HARDWARE_ID=             # pin seat identity when hostname/MAC change on restart
 ```
+
+## Notifications (Com0)
+
+`internal/com0/` is the client for **Com0** (`COM0_API_URL`, default `https://com0.deziss.com`), the notification gateway fronting SMS, WhatsApp, Email, RCS, Voice, Push, Telegram, LINE, X DM, Discord DM, Slack DM, Instagram and Messenger. Alerts deliver through it when a channel's `type` is `com0`; that channel needs the `com0_alerts` entitlement.
+
+- `com0.go` - channel vocabulary (uppercase; `IN_APP` is excluded because Com0 accepts it but has no dispatcher), `Send` with an `Idempotency-Key` derived from rule+agent+firing so a restart cannot double-message, failure classification (`403` permanent policy gate, `429` warmup/quota and retryable, `5xx`/transport retryable), and `VerifyWebhook`/`SignWebhook` for `Com0-Signature: t=<ts>,v1=<hmac_sha256(ts+"."+rawBody)>`.
+- `resolver.go` - per-channel endpoint policy: an `endpoint` may change the path but never the scheme/host of `COM0_API_URL`, because the bearer token travels with the request and editing one channel must not be able to exfiltrate it.
+- `internal/api/com0_webhook.go` - the delivery receiver. Com0's API-key surface has **no message read or status endpoint**, so the send response plus the signed webhook are the only delivery truth; events are stored in `Com0Delivery` keyed by delivery id (replays update, never grow), and terminal failures are written back to the channel row. The route is mounted only when `COM0_WEBHOOK_SECRET` is set. Registering the webhook with Com0 is a JWT control-plane operation, so it stays an operator step.
+- `models.AlertChannel` carries `last_ok`/`last_error`/`last_sent_at`/`retry_pending` so the UI can explain a failed alert instead of dropping a status code into a log line.
 
 ### Frontend
 

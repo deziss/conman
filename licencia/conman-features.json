@@ -1,0 +1,145 @@
+{
+  "product": {
+    "id": "58317253-b0dc-422b-8a16-bc83e2872e37",
+    "name": "ConMan",
+    "slug": "conman"
+  },
+  "exportedAt": "2026-12-04T16:20:10.754Z",
+  "features": [
+    {
+      "key": "trivy",
+      "name": "Aqua Security Trivy Vulnerability Scanner",
+      "description": "Scan container images for CVEs and misconfigurations from the dashboard. On by default, including Community.",
+      "type": "BOOLEAN",
+      "aggregationType": "SUM",
+      "unitLabel": null,
+      "resetCycle": "NONE"
+    },
+    {
+      "key": "alerts",
+      "name": "Alert Rules & Standard Webhooks",
+      "description": "Define alert rules (container down, CPU/memory thresholds, unhealthy state) and deliver them to standard webhook/Slack endpoints. On by default, including Community.",
+      "type": "BOOLEAN",
+      "aggregationType": "SUM",
+      "unitLabel": null,
+      "resetCycle": "NONE"
+    },
+    {
+      "key": "stacks",
+      "name": "Docker Compose Stack Orchestration",
+      "description": "Deploy, edit and reconcile Docker Compose stacks with an in-browser YAML and .env editor, atomic rollbacks and stack environment management.",
+      "type": "BOOLEAN",
+      "aggregationType": "SUM",
+      "unitLabel": null,
+      "resetCycle": "NONE"
+    },
+    {
+      "key": "multi_host",
+      "name": "Remote Host Nodes & Fleet Agents",
+      "description": "Register and manage remote Docker hosts through Conman agents (verified TLS by default), instead of only the local Docker daemon.",
+      "type": "BOOLEAN",
+      "aggregationType": "SUM",
+      "unitLabel": null,
+      "resetCycle": "NONE"
+    },
+    {
+      "key": "update_check",
+      "name": "Image Update & Vulnerability Checks",
+      "description": "Check registry manifests for newer image versions and scheduled vulnerability scans across the fleet.",
+      "type": "BOOLEAN",
+      "aggregationType": "SUM",
+      "unitLabel": null,
+      "resetCycle": "NONE"
+    },
+    {
+      "key": "com0_alerts",
+      "name": "Multi-channel Com0 Notifications",
+      "description": "Deliver alerts through Com0 channels: WhatsApp, SMS, email, RCS, voice, push and in-app, with delivery tracking per alert.",
+      "type": "BOOLEAN",
+      "aggregationType": "SUM",
+      "unitLabel": null,
+      "resetCycle": "NONE"
+    },
+    {
+      "key": "health_recovery",
+      "name": "Container Health Auto-recovery",
+      "description": "Automatic recovery policies for unhealthy or exited containers (restart, escalate, notify) instead of manual intervention.",
+      "type": "BOOLEAN",
+      "aggregationType": "SUM",
+      "unitLabel": null,
+      "resetCycle": "NONE"
+    },
+    {
+      "key": "api",
+      "name": "Programmatic API Access",
+      "description": "Use the Conman REST API with master keys for automation and CI integration beyond the dashboard UI.",
+      "type": "BOOLEAN",
+      "aggregationType": "SUM",
+      "unitLabel": null,
+      "resetCycle": "NONE"
+    },
+    {
+      "key": "rbac",
+      "name": "Role-Based Access Control",
+      "description": "Granular per-resource permissions (admin/operator/viewer) enforced on every API route, including secrets and alert configuration.",
+      "type": "BOOLEAN",
+      "aggregationType": "SUM",
+      "unitLabel": null,
+      "resetCycle": "NONE"
+    },
+    {
+      "key": "sso",
+      "name": "Enterprise SSO",
+      "description": "Single sign-on for the dashboard via OIDC, SAML, Keycloak or Google, instead of local email/password accounts.",
+      "type": "BOOLEAN",
+      "aggregationType": "SUM",
+      "unitLabel": null,
+      "resetCycle": "NONE"
+    },
+    {
+      "key": "audit_logs",
+      "name": "Tamper-Evident Audit Logs",
+      "description": "Immutable record of who did what (deployments, exec sessions, secret reads, license changes) with compliance export.",
+      "type": "BOOLEAN",
+      "aggregationType": "SUM",
+      "unitLabel": null,
+      "resetCycle": "NONE"
+    },
+    {
+      "key": "air_gapped",
+      "name": "Air-gapped & Offline Licencing",
+      "description": "Run ConMan in environments with no outbound internet, using offline or perpetual licence keys and locally verified leases.",
+      "type": "BOOLEAN",
+      "aggregationType": "SUM",
+      "unitLabel": null,
+      "resetCycle": "NONE"
+    },
+    {
+      "key": "max_hosts",
+      "name": "Monitored Host Nodes",
+      "description": "How many Docker hosts (local daemon plus registered agents) this installation may monitor at once. Use -1 for unlimited.",
+      "type": "LIMIT",
+      "aggregationType": "MAX",
+      "unitLabel": "hosts",
+      "resetCycle": "NONE"
+    },
+    {
+      "key": "max_users",
+      "name": "Dashboard User Seats",
+      "description": "How many human accounts may sign in to this ConMan installation. Use -1 for unlimited.",
+      "type": "LIMIT",
+      "aggregationType": "MAX",
+      "unitLabel": "users",
+      "resetCycle": "NONE"
+    },
+    {
+      "key": "com0_messages",
+      "name": "Com0 Notification Credits",
+      "description": "Included monthly alert messages delivered through Com0. Past this allowance delivery becomes billable, so alert rules should degrade to webhook-only rather than fail.",
+      "type": "METERED",
+      "aggregationType": "SUM",
+      "unitLabel": "messages",
+      "resetCycle": "MONTHLY"
+    }
+  ]
+}

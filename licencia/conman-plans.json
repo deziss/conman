@@ -1,0 +1,112 @@
+{
+  "product": {
+    "id": "58317253-b0dc-422b-8a16-bc83e2872e37",
+    "name": "ConMan",
+    "slug": "conman"
+  },
+  "exportedAt": "2026-12-04T16:20:10.754Z",
+  "note": "Companion to conman-features.json. Apply with apply-licencia-catalogue.ps1 (Licencia has no bulk importer); it creates the missing Plans for product 58317253-b0dc-422b-8a16-bc83e2872e37 and rewrites these entitlements on every run. All three plans are published so GET /api/v1/plans returns them. Values are the plan defaults; a licence-level entitlements blob still overrides them. Only max_hosts is enforced by ConMan today - max_users and com0_messages are published for display and billing, and health_recovery/sso are false on every plan because nothing enforces them.",
+  "plans": [
+    {
+      "slug": "community",
+      "name": "Community Edition",
+      "description": "Free forever for local developers, homelabs and single-instance deployments.",
+      "status": "ACTIVE",
+      "billingCycle": "MONTHLY",
+      "currency": "USD",
+      "basePrice": "0",
+      "trialDays": 0,
+      "sortOrder": 0,
+      "entitlements": {
+        "features": {
+          "trivy": true,
+          "alerts": true,
+          "stacks": false,
+          "multi_host": false,
+          "update_check": false,
+          "com0_alerts": true,
+          "health_recovery": false,
+          "api": false,
+          "rbac": false,
+          "sso": false,
+          "audit_logs": false,
+          "air_gapped": false
+        },
+        "limits": {
+          "max_hosts": 1,
+          "max_users": 3
+        },
+        "metered": {
+          "com0_messages": 100
+        },
+        "softLimits": []
+      }
+    },
+    {
+      "slug": "pro",
+      "name": "Pro Edition",
+      "description": "For growing teams, staging environments and multi-server production nodes.",
+      "status": "ACTIVE",
+      "billingCycle": "MONTHLY",
+      "currency": "USD",
+      "basePrice": "19",
+      "trialDays": 14,
+      "sortOrder": 1,
+      "entitlements": {
+        "features": {
+          "trivy": true,
+          "alerts": true,
+          "stacks": true,
+          "multi_host": true,
+          "update_check": true,
+          "com0_alerts": true,
+          "health_recovery": false,
+          "api": true,
+          "rbac": false,
+          "sso": false,
+          "audit_logs": false,
+          "air_gapped": false
+        },
+        "limits": {
+          "max_hosts": 10,
+          "max_users": 25
+        },
+        "metered": {
+          "com0_messages": 2000
+        },
+        "softLimits": ["com0_messages"]
+      }
+    },
+    {
+      "slug": "enterprise",
+      "name": "Enterprise Edition",
+      "description": "Mission-critical infrastructure with governance, compliance and custom SLAs.",
+      "status": "ACTIVE",
+      "billingCycle": "MONTHLY",
+      "currency": "USD",
+      "basePrice": "79",
+      "trialDays": 14,
+      "sortOrder": 2,
+      "entitlements": {
+        "features": {
+          "trivy": true,
+          "alerts": true,
+          "stacks": true,
+          "multi_host": true,
+          "update_check": true,
+          "com0_alerts": true,
+          "health_recovery": false,
+          "api": true,
+          "rbac": true,
+          "sso": false,
+          "audit_logs": true,
+          "air_gapped": true
+        },
+        "limits": {},
+        "metered": {},
+        "softLimits": []
+      },
+      "limitsNote": "max_hosts and max_users are intentionally OMITTED, not set to -1: Licencia omits a null limitValue from the response, and ConMan must read an absent limit as unlimited."
+    }
+  ]
+}

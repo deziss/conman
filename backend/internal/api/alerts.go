@@ -2,11 +2,15 @@ package api
 
 import (
 	"bytes"
+	"conman-backend/internal/com0"
+	"conman-backend/internal/license"
 	"conman-backend/internal/service"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,9 +20,60 @@ import (
 	"gorm.io/gorm"
 )
 
+// com0UserMessage turns a com0 failure into something an operator can act on.
+// com0's own bodies mix policy codes with transport detail; the request id is
+// kept because com0 correlates on it when support is asked about a dropped
+// message, and nothing here echoes a credential or a resolved address.
+func com0UserMessage(err error) string {
+	var sendErr *com0.SendError
+	if !errors.As(err, &sendErr) {
+		return "Com0 request failed"
+	}
+	switch sendErr.Kind {
+	case com0.ErrForbidden:
+		return "Com0 blocked this delivery by policy: " + sendErr.Message
+	case com0.ErrThrottled:
+		return "Com0 is rate limiting this project. Try again shortly."
+	case com0.ErrBadRequest:
+		return "Com0 rejected the request: " + sendErr.Message
+	case com0.ErrServer:
+		return "Com0 reported a server error. Try again shortly."
+	case com0.ErrNetwork:
+		return "Failed to reach Com0 endpoint"
+	}
+	if sendErr.RequestID != "" {
+		return "Com0 request failed (request id " + sendErr.RequestID + ")"
+	}
+	return "Com0 request failed"
+}
+
 // AlertHandler manages alert rules, channels, and events via REST API.
 type AlertHandler struct {
 	DB *gorm.DB
+}
+
+// com0Entitled reports whether the licence in this request's context may use
+// com0 as a notification channel.
+//
+// The check lives in the handlers instead of route middleware because the
+// channel type is carried in the request body (or the stored row), not in the
+// URL: gating the whole /alerts/channels group would take webhook delivery away
+// from plans that are entitled to it.
+func com0Entitled(r *http.Request) bool {
+	state, ok := r.Context().Value(models.LicenseContextKey).(*license.LicenseState)
+	return ok && state != nil && state.HasFeature("com0_alerts")
+}
+
+// rejectCom0WithoutEntitlement writes the licence error and reports whether it
+// did so.
+func (h *AlertHandler) rejectCom0WithoutEntitlement(w http.ResponseWriter, r *http.Request) bool {
+	if com0Entitled(r) {
+		return false
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusForbidden)
+	_, _ = w.Write([]byte(`{"error":"Com0 notification channels require a plan with the com0_alerts entitlement","license_required":true,"feature":"com0_alerts"}`))
+	return true
 }
 
 func NewAlertHandler(db *gorm.DB) *AlertHandler {
@@ -342,6 +397,9 @@ func (h *AlertHandler) CreateChannel(w http.ResponseWriter, r *http.Request) {
 	if channelType == "" {
 		channelType = "webhook"
 	}
+	if channelType == "com0" && h.rejectCom0WithoutEntitlement(w, r) {
+		return
+	}
 
 	channel := models.AlertChannel{
 		Name:   payload.Name,
@@ -377,6 +435,14 @@ func (h *AlertHandler) UpdateChannel(w http.ResponseWriter, r *http.Request) {
 	if payload.Type != "" {
 		existing.Type = payload.Type
 	}
+	// Either the stored row or the incoming edit can make this a com0 channel,
+	// so the entitlement is checked against the result, not the request alone.
+	// An entitlement that lapsed while the channel existed still allows a
+	// rename: only pointing at com0 (type or config) is refused.
+	if existing.Type == "com0" && !com0Entitled(r) && (payload.Type == "com0" || len(payload.Config) > 0) {
+		h.rejectCom0WithoutEntitlement(w, r)
+		return
+	}
 	if len(payload.Config) > 0 {
 		existing.Config = preserveRedactedConfigSecrets(existing.Config, parseConfigBytes(payload.Config))
 	}
@@ -405,59 +471,66 @@ func (h *AlertHandler) TestChannel(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if channel.Type == "com0" {
-		var cfg struct {
-			Endpoint string `json:"endpoint"`
-			APIKey   string `json:"api_key"`
-			Channel  string `json:"channel"`
-			To       string `json:"to"`
+		if h.rejectCom0WithoutEntitlement(w, r) {
+			return
 		}
+		var cfg com0.ChannelConfig
 		if err := json.Unmarshal(channel.Config, &cfg); err != nil {
 			ErrorJSON(w, http.StatusBadRequest, "Invalid Com0 configuration")
 			return
 		}
-
-		endpoint := cfg.Endpoint
-		if endpoint == "" {
-			endpoint = "http://localhost:3000"
+		if err := cfg.Validate(); err != nil {
+			// Say exactly what is wrong: the previous code would dial com0 with
+			// an invalid channel and report a generic "Com0 returned HTTP 400",
+			// leaving the user to guess that WhatsApp != WHATSAPP.
+			ErrorJSON(w, http.StatusBadRequest, err.Error())
+			return
 		}
-		endpoint = strings.TrimRight(endpoint, "/") + "/v1/messages"
 
-		body := map[string]interface{}{
-			"channel": strings.ToUpper(cfg.Channel),
-			"to":      cfg.To,
-			"body": map[string]string{
-				"text": "Conman Test Notification: Alert channel is configured correctly.",
+		client, err := com0.ClientFor(cfg)
+		if err != nil {
+			ErrorJSON(w, http.StatusBadRequest, com0UserMessage(err))
+			return
+		}
+
+		chType, _ := com0.NormalizeChannel(cfg.Channel)
+		sent, err := client.Send(r.Context(), com0.Message{
+			Channel: chType,
+			To:      cfg.To,
+			Body: com0.MessageBody{
+				Text:    "Conman Test Notification: Alert channel is configured correctly.",
+				Subject: "Conman test notification",
 			},
-		}
-		data, _ := json.Marshal(body)
-
-		req, err := http.NewRequestWithContext(r.Context(), "POST", endpoint, bytes.NewBuffer(data))
+			Metadata: map[string]string{"source": "conman-container-manager", "test": "true"},
+			// A test ping gets a fresh key every click: unlike a fired alert, the
+			// user expects repeated presses to deliver repeatedly.
+		}, "conman-test-"+strconv.FormatInt(time.Now().UnixNano(), 36))
 		if err != nil {
-			ErrorJSON(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		req.Header.Set("Content-Type", "application/json")
-		if cfg.APIKey != "" {
-			req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
-		}
-
-		client := service.NewOutboundHTTPClient(5 * time.Second)
-		resp, err := client.Do(req)
-		if err != nil {
-			// security: do not echo dial errors verbatim — they leak
-			// resolved IPs and internal network shape (SSRF oracle).
-			ErrorJSON(w, http.StatusBadGateway, "Failed to reach Com0 endpoint")
-			return
-		}
-		defer resp.Body.Close()
-		io.Copy(io.Discard, resp.Body)
-
-		if resp.StatusCode >= 400 {
-			ErrorJSON(w, http.StatusBadGateway, fmt.Sprintf("Com0 returned HTTP %d", resp.StatusCode))
+			var sendErr *com0.SendError
+			if errors.As(err, &sendErr) {
+				if sendErr.Kind == com0.ErrNetwork {
+					// security: do not echo dial errors verbatim — they leak
+					// resolved IPs and internal network shape (SSRF oracle).
+					ErrorJSON(w, http.StatusBadGateway, "Failed to reach Com0 endpoint")
+					return
+				}
+				ErrorJSON(w, http.StatusBadGateway, com0UserMessage(err))
+				return
+			}
+			ErrorJSON(w, http.StatusBadGateway, com0UserMessage(err))
 			return
 		}
 
-		WriteJSON(w, http.StatusOK, map[string]string{"message": "Com0 test notification dispatched successfully"})
+		// Report what com0 actually accepted. "Dispatched" previously meant only
+		// "under 400", which hid the fact that the message was merely queued.
+		h.DB.Model(&models.AlertChannel{}).Where("id = ?", channel.ID).Updates(map[string]interface{}{
+			"last_ok": true, "last_error": "", "retry_pending": false,
+		})
+		WriteJSON(w, http.StatusOK, map[string]string{
+			"message":    "Com0 test notification accepted",
+			"message_id": sent.ID,
+			"status":     sent.Status,
+		})
 		return
 	}
 

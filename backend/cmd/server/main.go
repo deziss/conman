@@ -134,7 +134,7 @@ func main() {
 	}
 
 	// Auto Migrate
-	err = db.AutoMigrate(&models.User{}, &models.APIKey{}, &models.Environment{}, &models.Agent{}, &models.Stack{}, &models.AgentSnapshot{}, &models.AlertRule{}, &models.AlertChannel{}, &models.AlertEvent{}, &models.LicenseCache{}, &models.Activity{}, &models.VulnerabilityReport{})
+	err = db.AutoMigrate(&models.User{}, &models.APIKey{}, &models.Environment{}, &models.Agent{}, &models.Stack{}, &models.AgentSnapshot{}, &models.AlertRule{}, &models.AlertChannel{}, &models.AlertEvent{}, &models.LicenseCache{}, &models.Activity{}, &models.VulnerabilityReport{}, &models.Com0Delivery{})
 	if err != nil {
 		log.Fatal("Failed to migrate database:", err)
 	}
@@ -221,6 +221,15 @@ func main() {
 		r.With(loginLimiter.Middleware).Post("/auth/login", authHandler.Login)
 		r.Post("/webhooks/stacks/{id}", stackHandler.WebhookDeploy)
 
+		// com0 delivery callbacks. Mounted only when a signing secret exists:
+		// the HMAC is the only authentication this route has, so an unconfigured
+		// deployment gets no endpoint rather than an open one.
+		com0Webhook := api.NewCom0WebhookHandler(db)
+		if com0Webhook.Enabled() {
+			com0Webhook.RegisterRoutes(r)
+			log.Println("com0: delivery webhook enabled at /api/v1/webhooks/com0")
+		}
+
 		// Agent Routes (registration, heartbeat, report - secured with agent PSK)
 		r.Group(func(r chi.Router) {
 			r.Use(middleware.AgentAuthMiddleware)
@@ -267,7 +276,7 @@ func main() {
 					r.Get("/system/info", dockerHandler.GetSystemInfo)
 					r.Get("/system/df", dockerHandler.GetSystemDF)
 					r.Get("/system/stats", dockerHandler.GetSystemStats)
-					r.Get("/images/{id}/check-update", dockerHandler.CheckUpdate)
+					r.Get("/images/{id}/check-update", middleware.RequireFeature("update_check")(http.HandlerFunc(dockerHandler.CheckUpdate)).ServeHTTP)
 					r.Get("/images/{id}/vulnerabilities", scannerHandler.GetImageVulnerabilities)
 
 					r.Group(func(r chi.Router) {
@@ -358,12 +367,17 @@ func main() {
 			r.Group(func(r chi.Router) {
 				alertHandler := api.NewAlertHandler(db)
 				alertHandler.RegisterRoutes(r, mw.RequirePermission)
+
+				// Read-only view of verified com0 delivery callbacks, so the UI
+				// can show what happened after a message was queued.
+				r.Get("/com0/deliveries", com0Webhook.HandleListDeliveries)
 			})
 
-			// Scanner & Trivy Lifecycle Management
+			// Scanner & Trivy Lifecycle Management (trivy entitlement; included
+			// in every plan today, gated so a plan can withdraw it).
 			r.Group(func(r chi.Router) {
 				scannerHandler := api.NewScannerHandler()
-				scannerHandler.RegisterRoutes(r, mw.RequirePermission)
+				scannerHandler.RegisterRoutes(r, mw.RequirePermission, middleware.RequireFeature)
 			})
 		})
 	})

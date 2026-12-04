@@ -1,17 +1,18 @@
 import { useState } from 'react';
 import { useLicense } from '../../contexts/LicenseContext';
-import { TIER_LABELS, TIER_COLORS, FEATURE_LABELS, ALL_FEATURES } from '../../types/license';
+import { TIER_LABELS, TIER_COLORS, FEATURE_LABELS, ALL_FEATURES, LIMIT_LABELS } from '../../types/license';
 import { GlassCard } from '../ui/GlassCard';
 import { toast } from 'react-hot-toast';
 import { ShieldCheckIcon, CheckCircleIcon, XCircleIcon, ExclamationTriangleIcon, ArrowPathIcon } from '@heroicons/react/24/solid';
-import { SparklesIcon, RocketLaunchIcon } from '@heroicons/react/24/outline';
+import { SparklesIcon, RocketLaunchIcon, ComputerDesktopIcon } from '@heroicons/react/24/outline';
 import { SubscriptionModal } from '../modals/SubscriptionModal';
 
 export const LicenseSettings = () => {
-  const { license, loading, activateLicense, deactivateLicense, refreshLicense, hasFeature } = useLicense();
+  const { license, loading, activateLicense, deactivateLicense, reactivateLicense, refreshLicense, hasFeature } = useLicense();
   const [keyInput, setKeyInput] = useState('');
   const [activating, setActivating] = useState(false);
   const [validating, setValidating] = useState(false);
+  const [reactivating, setReactivating] = useState(false);
   const [isSubscriptionModalOpen, setIsSubscriptionModalOpen] = useState(false);
 
   const handleActivate = async (e: React.FormEvent) => {
@@ -48,6 +49,18 @@ export const LicenseSettings = () => {
       toast.error('Validation failed');
     } finally {
       setValidating(false);
+    }
+  };
+
+  const handleReactivate = async () => {
+    setReactivating(true);
+    try {
+      await reactivateLicense();
+      toast.success('Seat reclaimed on Licencia');
+    } catch (error) {
+      toast.error((error as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Failed to reclaim seat');
+    } finally {
+      setReactivating(false);
     }
   };
 
@@ -101,6 +114,36 @@ export const LicenseSettings = () => {
           )}
         </div>
 
+        {/* Seat usage on Licencia. Shown separately from host usage because a
+            full seat blocks this machine from activating, while the host limit
+            blocks adding further hosts. */}
+        {license.activations_max ? (
+          <div className="mb-6">
+            <div className="flex justify-between text-sm mb-2">
+              <span className="text-slate-500">License Seats</span>
+              <span className="font-mono text-slate-700 dark:text-slate-300">
+                {license.activations_used} / {license.activations_max}
+              </span>
+            </div>
+            <div className="w-full bg-slate-200 dark:bg-slate-700 rounded-full h-2">
+              <div
+                className={`h-2 rounded-full transition-all ${license.seat_blocked ? 'bg-rose-500' : 'bg-indigo-500'}`}
+                style={{ width: `${Math.min(100, Math.round(((license.activations_used ?? 0) / license.activations_max) * 100))}%` }}
+              />
+            </div>
+          </div>
+        ) : null}
+
+        {/* Plan identity. Licencia names plans (`conman-owner`, a founder plan)
+            and those names are not one of the three capability tiers, so the
+            slug is shown rather than collapsed away. */}
+        {license.plan_slug && (
+          <div className="flex justify-between text-sm mb-4">
+            <span className="text-slate-500">Licencia Plan</span>
+            <span className="font-mono text-slate-700 dark:text-slate-300">{license.plan_slug}</span>
+          </div>
+        )}
+
         {/* Expiry */}
         {license.expiry && (
           <div className="flex justify-between text-sm mb-4">
@@ -108,6 +151,28 @@ export const LicenseSettings = () => {
             <span className="text-slate-700 dark:text-slate-300">
               {new Date(license.expiry).toLocaleDateString()}
             </span>
+          </div>
+        )}
+
+        {license.lease_expires_at && (
+          <div className="flex justify-between text-sm mb-4">
+            <span className="text-slate-500">Offline Lease Valid Until</span>
+            <span className="text-slate-700 dark:text-slate-300">
+              {new Date(license.lease_expires_at).toLocaleString()}
+            </span>
+          </div>
+        )}
+
+        {license.limits && Object.keys(license.limits).length > 0 && (
+          <div className="mb-6">
+            <p className="text-sm font-medium text-slate-500 mb-2">Plan Limits</p>
+            <div className="flex flex-wrap gap-2">
+              {Object.entries(license.limits).map(([key, value]) => (
+                <span key={key} className="px-2.5 py-1 rounded-lg text-xs font-mono bg-slate-100 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300">
+                  {LIMIT_LABELS[key] || key}: {value < 0 ? 'Unlimited' : value}
+                </span>
+              ))}
+            </div>
           </div>
         )}
 
@@ -131,15 +196,53 @@ export const LicenseSettings = () => {
         </div>
       </GlassCard>
 
-      {/* Grace Period Warning */}
+      {/* Seat blocked. The licence itself is fine, so this must not read like a
+          revocation: the remedy is reclaiming this machine's seat. */}
+      {license.seat_blocked && (
+        <div className="flex items-start gap-3 p-4 bg-rose-500/10 border border-rose-500/30 rounded-xl text-sm text-rose-700 dark:text-rose-300">
+          <ComputerDesktopIcon className="w-5 h-5 flex-shrink-0 mt-0.5" />
+          <div className="flex-1">
+            <p className="font-medium">Every seat on this license is in use</p>
+            <p className="mt-1 text-rose-600 dark:text-rose-400">
+              Your plan is intact, but this machine could not take a seat{license.activations_max ? ` (${license.activations_used} of ${license.activations_max} in use)` : ''}.
+              Release the license from the old install, or reclaim it here if this machine was rebuilt.
+            </p>
+            <button
+              onClick={handleReactivate}
+              disabled={reactivating}
+              className="mt-3 px-3 py-1.5 text-xs font-bold text-white bg-rose-600 hover:bg-rose-500 disabled:opacity-50 rounded-lg transition-colors"
+            >
+              {reactivating ? 'Reclaiming...' : 'Reclaim Seat'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Grace period warning */}
       {license.grace_period && (
         <div className="flex items-start gap-3 p-4 bg-amber-500/10 border border-amber-500/30 rounded-xl text-sm text-amber-700 dark:text-amber-300">
           <ExclamationTriangleIcon className="w-5 h-5 flex-shrink-0 mt-0.5" />
           <div>
             <p className="font-medium">License validation offline</p>
             <p className="mt-1 text-amber-600 dark:text-amber-400">
-              Grace period active until {license.grace_period_end ? new Date(license.grace_period_end).toLocaleString() : 'unknown'}.
-              Features will revert to Community tier when the grace period expires.
+              Your features stay active until {license.grace_period_end ? new Date(license.grace_period_end).toLocaleString() : 'unknown'}.
+              {license.grace_period_hours ? ` Licencia allows ${license.grace_period_hours} hours of outage for this license.` : ''}
+              Features revert to the Community tier only if Licencia stays unreachable that long.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Offline lease: entitlements came from a locally verified lease, so the
+          user should not expect a live check to have happened. */}
+      {license.offline_lease && (
+        <div className="flex items-start gap-3 p-4 bg-cyan-500/10 border border-cyan-500/30 rounded-xl text-sm text-cyan-700 dark:text-cyan-300">
+          <ShieldCheckIcon className="w-5 h-5 flex-shrink-0 mt-0.5" />
+          <div>
+            <p className="font-medium">Running on a verified offline lease</p>
+            <p className="mt-1 text-cyan-600 dark:text-cyan-400">
+              LICENCIA_URL is not configured, so entitlements are served from a lease previously signed by Licencia and verified locally
+              {license.lease_expires_at ? ` until ${new Date(license.lease_expires_at).toLocaleString()}` : ''}.
             </p>
           </div>
         </div>
