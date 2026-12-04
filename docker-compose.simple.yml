@@ -9,6 +9,10 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.unified
+      args:
+        # Stamped into buildinfo.Version so a local container reports the same
+        # version string CI images do instead of "dev".
+        VERSION: ${CONMAN_BUILD_VERSION:-local-dev}
     image: ${CONMAN_SERVER_IMAGE:-conman-server:latest}
     container_name: conman-server
     restart: unless-stopped
@@ -70,6 +74,8 @@ services:
     build:
       context: ./agent
       dockerfile: Dockerfile
+      args:
+        VERSION: ${CONMAN_BUILD_VERSION:-local-dev}
     image: ${CONMAN_AGENT_IMAGE:-conman-agent:latest}
     container_name: conman-local-agent
     restart: unless-stopped

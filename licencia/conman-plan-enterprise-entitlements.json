@@ -1,0 +1,52 @@
+{
+  "entitlements": [
+    {
+      "featureKey": "trivy",
+      "booleanValue": true
+    },
+    {
+      "featureKey": "alerts",
+      "booleanValue": true
+    },
+    {
+      "featureKey": "stacks",
+      "booleanValue": true
+    },
+    {
+      "featureKey": "multi_host",
+      "booleanValue": true
+    },
+    {
+      "featureKey": "update_check",
+      "booleanValue": true
+    },
+    {
+      "featureKey": "com0_alerts",
+      "booleanValue": true
+    },
+    {
+      "featureKey": "health_recovery",
+      "booleanValue": false
+    },
+    {
+      "featureKey": "api",
+      "booleanValue": true
+    },
+    {
+      "featureKey": "rbac",
+      "booleanValue": true
+    },
+    {
+      "featureKey": "sso",
+      "booleanValue": false
+    },
+    {
+      "featureKey": "audit_logs",
+      "booleanValue": true
+    },
+    {
+      "featureKey": "air_gapped",
+      "booleanValue": true
+    }
+  ]
+}

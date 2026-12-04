@@ -4,6 +4,10 @@ All notable changes to the Conman project are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- **`docker-compose.simple.yml` stamps the build version.** Both services now pass `VERSION=${CONMAN_BUILD_VERSION:-local-dev}` as a build argument, so a locally built image reports the commit it came from instead of the `dev` baked into the Dockerfile default.
+
 ### Added (Licencia and Com0 integration)
 
 Conman now talks to the real Licencia licensing server and the real Com0 notification gateway instead of a hand-rolled approximation of both. Every contract below was verified against the live services, and the tests in `internal/license/` and `internal/com0/` pin what those services actually answer rather than what their docs claim.
@@ -19,6 +23,7 @@ Conman now talks to the real Licencia licensing server and the real Com0 notific
 - **Signed Com0 delivery receiver.** Com0's API-key surface has no message read or status endpoint at all, so `POST /api/v1/webhooks/com0` plus the send response are the only delivery truth. `Com0-Signature: t=<ts>,v1=<hmac_sha256(ts + "." + rawBody)>` is verified over the raw bytes with a five-minute window; events land in `Com0Delivery` keyed by delivery id (a replay updates rather than grows) and terminal failures are written back to the channel row. The route is mounted only when `COM0_WEBHOOK_SECRET` is set, so a deployment without one has no endpoint rather than an unauthenticated one. Registering the webhook with Com0 is a JWT control-plane operation and stays an operator step.
 - **Delivery outcomes are persisted.** `models.AlertChannel` gained `last_ok`, `last_error`, `last_sent_at`, `retry_pending`. A failed alert used to leave nothing behind but a log line nobody reads; the channel list can now say why an alert did not arrive.
 - **`licencia/conman-features.json` and `licencia/conman-plans.json`** are the feature and entitlement payloads for the Licencia app, in its own export format, with `AllFeatureCodes` in `internal/models/license.go` as the matching server-side list. Both are applied to the live ConMan product: the 15 feature codes exist, and the `community` / `pro` / `enterprise` plans carry the entitlement matrix (`community` 1 host / 3 users / 100 messages, `pro` 10 hosts / 25 users / 2 000 messages soft-limited, `enterprise` unlimited with no limit rows at all, since an omitted limit is how Licencia encodes unlimited). `licencia/apply-licencia-catalogue.ps1` re-applies either payload idempotently - Licencia has no bulk importer, and without the script the only way to change a plan is to click through the admin by hand.
+- **`licencia/gen-plan-imports.py` derives per-plan upload files** (`conman-plan-<slug>-entitlements.json`) for the app's *Import Plan Entitlements* dialog. That dialog takes one plan's flat rows keyed by `featureKey`, so the multi-plan `conman-plans.json` can never be imported into it, and the distinction is not obvious from the error it returns. Both payload families round-trip against production (`201`, `created:0`, every row `updated`) and match the live export row for row; the import endpoints upsert and never delete, so the script remains the only way to remove an entitlement.
 - **`LICENCIA_HARDWARE_ID`** pins the seat identity for containers whose hostname or MAC changes on every start, which otherwise quietly burns one activation per restart until activation starts failing.
 
 ### Changed

@@ -84,6 +84,18 @@ Two feature codes are reserved and sold by no plan: `health_recovery` (no auto-h
 
 Apply or re-apply either payload with `licencia/apply-licencia-catalogue.ps1` (Licencia has no bulk importer). It creates missing feature keys and plans, then rewrites each plan's full entitlement set from the JSON, so editing a value and re-running is the whole procedure. It does not publish a plan unless you pass `-Publish`, because publishing puts the plan in the storefront.
 
+**Which JSON goes into which Licencia dialog.** The app has import dialogs whose payloads look similar and are not interchangeable; the mismatch shows up as *"JSON must be an array of entitlements or an object with an `entitlements` array"*.
+
+| Licencia dialog | File it wants | Envelope |
+|---|---|---|
+| Product → **Import Features** | `licencia/conman-features.json` | bare array, or `{"features": [ … ]}` |
+| Plan → **Import Plan Entitlements** | `licencia/conman-plan-<slug>-entitlements.json` (one per plan, run `python licencia/gen-plan-imports.py` to regenerate) | bare array, or `{"entitlements": [ … ]}` |
+| *(no dialog - script only)* | `licencia/conman-plans.json` | multi-plan source of truth |
+
+Rows are keyed by `featureKey`, never by `featureId`; the import endpoint resolves the key against the product's features, which is what keeps these files portable if a plan is ever recreated. `conman-plans.json` therefore cannot be imported by the entitlement dialog - it describes three plans at once. Use the script for it, since it is also the only way to create plans and to **delete** an entitlement: both import endpoints upsert and never remove a row that is missing from the upload.
+
+Both endpoints are reachable with the licence API key via the `x-api-key` header (the app's own session JWT also works; `Authorization: Bearer <api key>` is rejected), e.g. `POST /api/v1/products/<id>/features/import` and `POST /api/v1/plans/<id>/entitlements/import`. A round-trip of the checked-in files is a no-op: each returns `201` with `created:0, updated:<all rows>`.
+
 **What happens when Licencia is unreachable.** Licence validation and licence *verdicts* are different things, and conflating them is how an outage turns paying customers into Community users:
 
 | Licencia answer | ConMan behaviour |

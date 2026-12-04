@@ -5,7 +5,7 @@
     "slug": "conman"
   },
   "exportedAt": "2026-12-04T16:20:10.754Z",
-  "note": "Companion to conman-features.json. Apply with apply-licencia-catalogue.ps1 (Licencia has no bulk importer); it creates the missing Plans for product 58317253-b0dc-422b-8a16-bc83e2872e37 and rewrites these entitlements on every run. All three plans are published so GET /api/v1/plans returns them. Values are the plan defaults; a licence-level entitlements blob still overrides them. Only max_hosts is enforced by ConMan today - max_users and com0_messages are published for display and billing, and health_recovery/sso are false on every plan because nothing enforces them.",
+  "note": "Multi-plan source of truth. Do NOT upload this to the app's Import Plan Entitlements dialog - that dialog takes one plan's flat entitlement rows. Use apply-licencia-catalogue.ps1, which creates the Plans for product 58317253-b0dc-422b-8a16-bc83e2872e37 and rewrites these entitlements on every run (the only way to delete an entitlement; the app's import endpoints upsert). For the dialog instead, run python gen-plan-imports.py and upload conman-plan-<slug>-entitlements.json. All three plans are published so GET /api/v1/plans returns them. Values are the plan defaults; a licence-level entitlements blob still overrides them. Only max_hosts is enforced by ConMan today - max_users and com0_messages are published for display and billing, and health_recovery/sso are false on every plan because nothing enforces them.",
   "plans": [
     {
       "slug": "community",

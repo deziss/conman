@@ -1,0 +1,65 @@
+{
+  "entitlements": [
+    {
+      "featureKey": "trivy",
+      "booleanValue": true
+    },
+    {
+      "featureKey": "alerts",
+      "booleanValue": true
+    },
+    {
+      "featureKey": "stacks",
+      "booleanValue": true
+    },
+    {
+      "featureKey": "multi_host",
+      "booleanValue": true
+    },
+    {
+      "featureKey": "update_check",
+      "booleanValue": true
+    },
+    {
+      "featureKey": "com0_alerts",
+      "booleanValue": true
+    },
+    {
+      "featureKey": "health_recovery",
+      "booleanValue": false
+    },
+    {
+      "featureKey": "api",
+      "booleanValue": true
+    },
+    {
+      "featureKey": "rbac",
+      "booleanValue": false
+    },
+    {
+      "featureKey": "sso",
+      "booleanValue": false
+    },
+    {
+      "featureKey": "audit_logs",
+      "booleanValue": false
+    },
+    {
+      "featureKey": "air_gapped",
+      "booleanValue": false
+    },
+    {
+      "featureKey": "max_hosts",
+      "limitValue": 10
+    },
+    {
+      "featureKey": "max_users",
+      "limitValue": 25
+    },
+    {
+      "featureKey": "com0_messages",
+      "meteredFree": 2000,
+      "softLimit": true
+    }
+  ]
+}
