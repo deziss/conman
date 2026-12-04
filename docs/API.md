@@ -29,6 +29,11 @@ e.g. `containers:read`, `stacks:write`). Secret-bearing reads use their own
 object, `stacks_secrets:read`, which the built-in `viewer` role does not have;
 only `admin` is granted it by default.
 
+Licence features are enforced on top of RBAC, on the agent-proxied stack routes
+(`/api/v1/agents/{id}/stacks/...`) as well as on the DB-backed `/stacks` routes,
+so a plan without the `stacks` feature cannot reach stack deployment through the
+proxy. See [Error Responses](#error-responses) for the `403` shape.
+
 ---
 
 ## Auth
@@ -224,6 +229,11 @@ Remove an image on a remote agent.
 ### GET /agents/{id}/system/df
 
 Get disk usage information from a remote agent.
+
+Stack import and export are also proxied per agent — `POST
+/agents/{id}/stacks/import/...` and `/agents/{id}/stacks/{stackName}/export/...`.
+They live with the rest of the stack documentation in
+[Import and export](#import-and-export).
 
 ---
 
@@ -421,6 +431,273 @@ Validates Compose YAML syntax, writes timestamped `.bak` file backups, atomicall
 }
 ```
 
+### Import and export
+
+Every route below is proxied to the agent on the target host and requires
+`stacks:write` **and** the `stacks` licence feature; on a plan without it they
+answer `403 {"license_required":true,"feature":"stacks"}`. The agent-side
+endpoints they forward to are documented in
+[Agent Direct API](#agent-direct-api-apistacks).
+
+Import is two-step: a preview call returns an `import_id` plus a description of
+what the import would do, and the commit call applies it. **Nothing touches
+managed storage until the commit.** A preview is valid for 30 minutes and can be
+committed once; an expired or already-used id returns `410 Gone` and the preview
+has to be re-run.
+
+The optional fields `name`, `compose_file`, `extra_compose_files`, `include_env`
+and `replace` are understood by every call in this family (for the archive
+preview they are query parameters, since the body is the upload), including the
+commit; where a value is given on both calls, the one on the commit is what is
+applied.
+
+#### POST /agents/{id}/stacks/import/archive
+
+Preview an uploaded archive. `multipart/form-data` with a single file field
+named `file`; the filename must end in `.zip` — `tar`, `tar.gz` and other
+archives are rejected with `400`. Tuning goes in the **query string**, not the
+body:
+
+| Query parameter | Meaning |
+|---|---|
+| `name` | Stack name to suggest. Otherwise the wrapper directory, else the compose filename. Normalised to a valid Compose project name. |
+| `compose_file` | Which compose definition to use, as a source-relative path, when the tree holds more than one. |
+| `include_env=true` | Adopt the source's `.env`. Default false, which drops it and warns. |
+| `replace=true` | Permit overwriting an existing managed stack of the same name. |
+| `extra_compose_files` | Comma-separated additional definitions, applied with `-f` after the base file. |
+
+Uploads are capped at 80 MiB, and the extracted tree at 2 000 entries / 8 MiB
+per file / 64 MiB total / 200:1 expansion ratio. Path traversal, absolute paths,
+drive letters and symlink or special-file members are refused rather than
+sanitised.
+
+#### POST /agents/{id}/stacks/import/directory
+
+Preview a directory that already exists on the agent's host.
+
+**Request:**
+```json
+{
+    "directory": "/srv/deployments/web",
+    "name": "web",
+    "compose_file": "docker-compose.yml",
+    "include_env": false,
+    "replace": false
+}
+```
+
+`directory` is required; the rest are optional. The path must fall inside the
+agent's `CONMAN_IMPORT_ROOTS` allow-list — when that variable is unset, only the
+agent's own stack storage root qualifies, which is what makes "duplicate this
+stack" work with no configuration. Anywhere else is `400`.
+
+#### POST /agents/{id}/stacks/import/git
+
+Preview a git repository. The clone runs on the agent host.
+
+**Request:**
+```json
+{
+    "url": "https://github.com/acme/stack.git",
+    "ref": "1.4.0",
+    "subdir": "deploy",
+    "name": "web",
+    "compose_file": "docker-compose.yml",
+    "include_env": false,
+    "replace": false,
+    "username": "git",
+    "password": "<token or password>",
+    "private_key": "-----BEGIN OPENSSH PRIVATE KEY-----\n...",
+    "passphrase": "<if the key is encrypted>"
+}
+```
+
+Only `url` is required. `ref` may name a branch or a tag (tried in that order);
+`subdir` imports a subdirectory of the repository instead of its root. When
+`name` is omitted the stack is named after the repository. Accepted URL schemes
+are `http(s)://`, `ssh://`, `git://` and scp-style `git@host:org/repo.git`;
+`file://` is accepted only when the path is inside the agent's allow-listed import
+roots (its own stack storage root when `CONMAN_IMPORT_ROOTS` is unset). A URL
+with credentials embedded in it is rejected — supply them as fields. ssh needs a
+`private_key` (username/password over ssh is not supported); DSA keys are
+refused. Clones are shallow and single-branch, submodules are not fetched, `.git`
+is removed from the result, and the operation is bounded by a 120-second timeout.
+
+`username`, `password`, `private_key` and `passphrase` are used for this one
+request only: they are cleared as soon as the clone returns, are never persisted,
+and never appear in a response.
+
+**Response from any of the three preview endpoints (200):**
+```json
+{
+    "import_id": "9f3c1e...32 hex chars...",
+    "expires_in": 1800,
+    "preview": {
+        "source_kind": "git",
+        "suggested_name": "web",
+        "root_prefix": "stack-main",
+        "compose_candidates": ["docker-compose.yml", "docker-compose.prod.yml"],
+        "base_file": "docker-compose.yml",
+        "env_file": ".env",
+        "env_example_file": ".env.example",
+        "files": [{ "path": "app/Dockerfile", "size": 412 }],
+        "total_bytes": 20480,
+        "services": ["db", "web"],
+        "warnings": ["2 compose definitions found; using docker-compose.yml. Pick another if this is not the one you meant."],
+        "refused": ["app/link: symlinks are not imported"],
+        "ref": "1.4.0",
+        "commit": "4f2a..."
+    }
+}
+```
+
+`files` is relative to `root_prefix` when one was stripped. `env_file` is present
+only when the environment was adopted. `ref` and `commit` are set for git
+imports. A source with no compose definition in it is `400`, naming the filenames
+it looked for.
+
+#### POST /agents/{id}/stacks/import/commit
+
+Apply a previewed import. Nothing else in the flow writes to managed storage.
+
+**Request:**
+```json
+{
+    "import_id": "9f3c1e...",
+    "name": "web",
+    "compose_file": "docker-compose.yml",
+    "extra_compose_files": ["docker-compose.prod.yml"],
+    "include_env": false,
+    "replace": false
+}
+```
+
+`import_id` is required; the other fields may refine the preview before it is
+applied. The tree is re-rooted at the base compose file's own directory, because
+Docker resolves relative build contexts, `env_file` and volume paths against the
+base file rather than the project root — so files *above* that directory are not
+imported and are reported in `warning` / `outside_source_root` instead of being
+silently relocated. The base definition is written as `docker-compose.yml` and
+`.conman.import.json` records the provenance (source kind, ref, commit, original
+base filename, extra `-f` files). An existing stack of the same name is
+`409 Conflict` unless `replace` is set, and a replacement backs up the previous
+tree first.
+
+**Response (201):**
+```json
+{
+    "status": "imported",
+    "stack": {
+        "name": "web",
+        "directory": "/var/lib/conman/stacks/web",
+        "compose_file": "/var/lib/conman/stacks/web/docker-compose.yml",
+        "env_included": false,
+        "files": ["app/Dockerfile"],
+        "outside_source_root": ["../shared/config/nginx.conf"]
+    },
+    "backup": true,
+    "message": "Imported. Deploy it to start the services.",
+    "warning": "1 file(s) above the compose file's directory were not imported: ../shared/config/nginx.conf"
+}
+```
+
+`backup` reports whether a pre-existing stack was snapshotted before being
+replaced; `warning` is present only when files could not be carried. `stack` also
+echoes the applied `preview` and the stack's `spec`. Committing does not deploy
+the stack.
+
+#### GET /agents/{id}/stacks/{stackName}/export/summary
+
+Describe a prospective export so the caller can warn about secrets before
+producing one.
+
+**Query parameters:** `env` — `exclude` (default), `names`, or `include`.
+
+**Response (200):**
+```json
+{
+    "files": ["docker-compose.yml", "app/Dockerfile"],
+    "total_bytes": 20480,
+    "env_included": false,
+    "env_keys": ["POSTGRES_PASSWORD", "SESSION_SECRET"]
+}
+```
+
+`files` is what the archive would contain, so it already reflects the policy.
+`env_keys` lists the variable *names* present in the stack's `.env` under any
+policy — never the values — precisely so an `include` export can show what it is
+about to carry. Agent bookkeeping — `.conman.spec.json`, `.conman.import.json` and
+any `*.bak` or `*.tmp` copy of them, which includes the `.env.bak` snapshot ConMan
+takes before each deploy — is excluded from every export, along with symlinks and
+VCS and dependency directories. Those exclusions hold even under `env=include`.
+
+#### GET /agents/{id}/stacks/{stackName}/export/archive
+
+Stream the stack as a zip download. Same `env` parameter as the summary. The
+response is `application/zip` with
+`Content-Disposition: attachment; filename="<stackName>.zip"`.
+
+Under `exclude`, `.env` is omitted entirely; under `names`, `.env` is replaced by
+a generated `.env.example` containing the key names with empty values (source
+comments are dropped, since a comment can itself carry a value); under `include`,
+`.env` is copied verbatim.
+
+#### POST /agents/{id}/stacks/{stackName}/export/git
+
+Push the stack directory to a git remote.
+
+**Request:**
+```json
+{
+    "name": "web",
+    "url": "https://github.com/acme/conman-stacks.git",
+    "ref": "main",
+    "message": "Publish web stack",
+    "author": "Ops",
+    "email": "ops@example.com",
+    "force": false,
+    "include_env": false,
+    "username": "git",
+    "password": "<token or password>",
+    "private_key": "",
+    "passphrase": ""
+}
+```
+
+`name` and `url` are required. `name` is what the agent resolves, so it must
+match the `{stackName}` in the path — the proxy forwards the body untouched and
+does not inject the path segment. `ref` defaults to `main`; `message`, `author`
+and `email` default to `Update stack from ConMan` and `ConMan <conman@localhost>`.
+`include_env` defaults to `false` and filters the tree *before* it is copied, so a
+push cannot publish the environment by accident.
+
+The commit is built in a scratch clone, never in the stack directory, so the live
+stack never gains a `.git`. If the remote branch exists its history is kept and
+one commit is added on top; an empty remote gets an initial commit, and so does a
+branch that does not exist yet — pushing to `ref=release/v1` creates that branch.
+`force` is `false` by default and a rejected non-fast-forward is reported (`409`)
+rather than overwritten.
+
+A `file://` push target is checked against the same allow-listed import roots as a
+clone, and for the same reason: a push writes into the repository on the agent's
+host, so it must be a destination the operator agreed to publish. Outside those
+roots the push fails with *"outside the allowed import roots"* (`400`). Prefer
+`http(s)://` with a scoped token. See
+[git behaviour and caveats](CONFIGURATION.md#git-behaviour-and-caveats).
+
+**Response (200):**
+```json
+{ "status": "pushed", "commit": "4f2a1c..." }
+```
+
+When the remote already matches the stack there is nothing to publish, and that is
+a success rather than a failure — the same `200` with an empty commit:
+```json
+{ "status": "unchanged", "commit": "" }
+```
+The UI reports "nothing to publish" instead of an error. Note that `.env`, `*.bak`
+and the agent's own bookkeeping files are filtered out of the tree either way.
+
 ### PUT /stacks/{id}
 
 Update a stack's compose configuration.
@@ -458,6 +735,58 @@ SIG=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$SECRET" | sed 's/^.* //
 curl -X POST -H "X-Webhook-Signature: sha256=$SIG" \
   https://your-server/api/v1/webhooks/stacks/1
 ```
+
+---
+
+## Agent Direct API (`/api/stacks`)
+
+Agents expose the same stack import/export operations on their own listener
+(`SCRAPE_PORT`, default `5073`), authenticated with `X-Agent-Token` like every
+other agent route. `/api/v1/agents/{id}/stacks/...` forwards to these; the paths
+below are what actually run on the host, and are useful when scripting an agent
+directly. Request and response shapes are identical to the proxied routes
+documented in [Import and export](#import-and-export), with two differences:
+there is no `{id}`, and the stack name is a `name` query parameter rather than a
+path segment.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/api/stacks/import/archive` | Preview a `.zip` upload (field `file`; tuning via query: `name`, `compose_file`, `include_env`, `replace`, `extra_compose_files`) |
+| `POST` | `/api/stacks/import/directory` | Preview an on-host directory |
+| `POST` | `/api/stacks/import/git` | Preview a git clone |
+| `POST` | `/api/stacks/import/commit` | Apply a previewed import — `201` |
+| `GET` | `/api/stacks/export/summary?name=X&env=…` | Describe a prospective export |
+| `GET` | `/api/stacks/export/archive?name=X&env=…` | Stream the stack as a zip download |
+| `POST` | `/api/stacks/export/git` | Push the stack directory to a remote |
+
+`env` accepts `exclude` (default) and `names`; `include` (or the alias
+`values`) copies `.env` verbatim, and `example` is accepted as an alias of
+`names`. An unrecognised value falls back to `exclude` rather than failing.
+
+`POST /api/stacks/export/git` names the stack in the body's `name` field, not the
+query string.
+
+Status codes for this family are chosen so a client can react without parsing
+text:
+
+- `400` — the request itself is wrong: no archive or a non-`.zip` filename, a
+  missing `directory`/`import_id`, a directory outside the import roots, a
+  `file://` repository outside those roots (clone or push), an oversize tree, a
+  `ref` that exists on neither as a branch nor as a tag, a git URL in a scheme
+  go-git cannot use, a name that cannot be normalised into a valid project name, a
+  source with no compose definition.
+- `404` — no such stack directory.
+- `409` — a stack of that name already exists (retry with `replace`), or the remote
+  rejected a non-fast-forward push (retry with `force`, or publish from a branch
+  that descends from the remote's).
+- `410` — the `import_id` expired or was already committed; re-run the preview.
+- `500` — everything else, including rejections raised deep in the engine whose
+  message does not match `writeStackError`'s rules: an archive entry that escapes
+  the destination, a clone timeout, and a base compose file that fails validation.
+  (A remote that cannot be read answers `404`, because its message contains "not
+  found".) A push that found nothing to commit is *not* an error — it answers
+  `200 {"status":"unchanged"}`. The engine's own message is always the response
+  body, so read it rather than the code.
 
 ---
 
@@ -804,8 +1133,10 @@ All errors return JSON:
 Common status codes:
 - `400` -- Bad request (invalid input)
 - `401` -- Unauthorized (missing or invalid token)
-- `403` -- Forbidden (insufficient permissions, or `/metrics` from a non-loopback caller without `X-Master-Key`)
+- `403` -- Forbidden (insufficient permissions, a licence-gated feature on a plan that lacks it, or `/metrics` from a non-loopback caller without `X-Master-Key`). A licence gate answers `{"error":"...","license_required":true,"feature":"<code>"}`.
 - `404` -- Not found
+- `409` -- Conflict (a stack of that name already exists; stack import commit)
+- `410` -- Gone (a stack import preview expired or was already committed)
 - `429` -- Rate limited (`POST /auth/login`, per source IP; response carries `Retry-After: 30`)
 - `500` -- Internal server error
 - `502` -- Bad gateway (agent unreachable)

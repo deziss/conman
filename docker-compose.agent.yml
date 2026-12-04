@@ -50,8 +50,16 @@ services:
       - COLLECT_VOLUMES=true
       - COLLECT_METRICS=true
       - COLLECT_EVENTS=true
+
+      # Allow-list of directories a client may import a stack from (path-list
+      # separated: ':' here, ';' on Windows). Left empty, only the agent's own
+      # stack storage root is importable, which is the safe default.
+      - CONMAN_IMPORT_ROOTS=${CONMAN_IMPORT_ROOTS:-}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      # Managed compose stack files (imports, edits). Without this the agent
+      # writes them to the container layer and they are lost on recreate.
+      - conman_agent_stacks:/var/lib/conman
       - conman_agent_data:/var/lib/conman-agent
     ports:
       - "9090:9090"    # Scrape endpoint
@@ -71,6 +79,7 @@ services:
 
 volumes:
   conman_agent_data:
+  conman_agent_stacks:
 
 networks:
   cm-agent-net:

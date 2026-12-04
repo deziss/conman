@@ -13,6 +13,8 @@ import {
     ClipboardDocumentIcon,
     CheckIcon,
     FolderIcon,
+    ArrowDownTrayIcon,
+    ArrowUpTrayIcon,
     AdjustmentsHorizontalIcon
 } from '@heroicons/react/24/solid';
 import { useHost } from '../contexts/HostContext';
@@ -22,6 +24,8 @@ import { UpgradePrompt } from '../components/ui/UpgradePrompt';
 import { useSettings } from '../contexts/SettingsContext';
 import { GlassCard } from '../components/ui/GlassCard';
 import { StackConfigEditorModal } from '../components/stacks/StackConfigEditorModal';
+import { ImportStackModal } from '../components/stacks/ImportStackModal';
+import { ExportStackModal } from '../components/stacks/ExportStackModal';
 import clsx from 'clsx';
 
 interface Stack {
@@ -51,6 +55,8 @@ export const Stacks = () => {
     const [loading, setLoading] = useState(true);
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editingStackName, setEditingStackName] = useState<string | null>(null);
+    const [isImportOpen, setIsImportOpen] = useState(false);
+    const [exportingStackName, setExportingStackName] = useState<string | null>(null);
     
     // View mode: 'grid' | 'table'
     const [viewMode, setViewMode] = useState<'grid' | 'table'>(() => {
@@ -275,6 +281,15 @@ export const Stacks = () => {
                         </span>
                     )}
                     <button
+                        onClick={() => currentHost && setIsImportOpen(true)}
+                        disabled={!currentHost}
+                        title={currentHost ? 'Import a stack from a zip, folder or git repository' : 'Select a host first'}
+                        className="inline-flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-semibold px-3.5 py-1.5 rounded-lg transition-colors border border-slate-200 dark:border-slate-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                        <ArrowUpTrayIcon className="w-4 h-4" />
+                        <span>Import</span>
+                    </button>
+                    <button
                         onClick={() => setIsModalOpen(true)}
                         className="inline-flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-semibold px-3.5 py-1.5 rounded-lg transition-colors shadow-md shadow-indigo-500/20"
                     >
@@ -469,6 +484,13 @@ export const Stacks = () => {
                                             <AdjustmentsHorizontalIcon className="w-4 h-4" />
                                         </button>
                                         <button 
+                                            onClick={() => setExportingStackName(stack.Name)} 
+                                            title="Export (zip download or git push)" 
+                                            className="p-1.5 text-slate-400 hover:text-violet-400 hover:bg-violet-50 dark:hover:bg-violet-500/10 rounded-md transition-colors"
+                                        >
+                                            <ArrowDownTrayIcon className="w-4 h-4" />
+                                        </button>
+                                        <button 
                                             onClick={() => handleDelete(stack.Name)} 
                                             title="Remove (Compose Down)" 
                                             className="p-1.5 text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10 rounded-md transition-colors"
@@ -587,6 +609,13 @@ export const Stacks = () => {
                                                         <AdjustmentsHorizontalIcon className="w-3.5 h-3.5" />
                                                     </button>
                                                     <button 
+                                                        onClick={() => setExportingStackName(stack.Name)} 
+                                                        title="Export (zip download or git push)" 
+                                                        className="p-1.5 text-slate-400 hover:text-violet-400 hover:bg-violet-50 dark:hover:bg-violet-500/10 rounded-md transition-colors"
+                                                    >
+                                                        <ArrowDownTrayIcon className="w-3.5 h-3.5" />
+                                                    </button>
+                                                    <button 
                                                         onClick={() => handleDelete(stack.Name)} 
                                                         title="Remove (Compose Down)" 
                                                         className="p-1.5 text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10 rounded-md transition-colors"
@@ -696,6 +725,26 @@ export const Stacks = () => {
                     stackName={editingStackName}
                     onClose={() => setEditingStackName(null)}
                     onReconciled={fetchStacks}
+                />
+            )}
+
+            {/* Import: zip archive, on-host folder, or git repository */}
+            {isImportOpen && currentHost && (
+                <ImportStackModal
+                    isOpen={isImportOpen}
+                    hostId={currentHost.id}
+                    onClose={() => setIsImportOpen(false)}
+                    onImported={fetchStacks}
+                />
+            )}
+
+            {/* Export: zip download or push to a git remote */}
+            {exportingStackName && currentHost && (
+                <ExportStackModal
+                    isOpen={!!exportingStackName}
+                    hostId={currentHost.id}
+                    stackName={exportingStackName}
+                    onClose={() => setExportingStackName(null)}
                 />
             )}
         </div>

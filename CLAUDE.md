@@ -43,6 +43,20 @@ The frontend primarily uses agent-based API endpoints (`/api/v1/agents/{id}/...`
 - The backend `GetAgent*` handlers in `agents.go` must transform/enrich data before returning to the frontend
 - See `GetAgentImages` and `GetAgentContainers` for examples of merging metrics and computing status
 
+### Stack Import / Export: preview, then commit
+Import is deliberately two calls (`agent/internal/agent/api_import_export.go`): a preview endpoint stages and describes a source and returns `{import_id, preview, expires_in}`, and `POST /api/stacks/import/commit` is the only call that writes to managed storage. Do not collapse them — the dry run is the feature.
+
+- Preview ids live in `StagingStore` (in-memory, 30-minute TTL, 32 max). An agent restart clears them, so a commit can legitimately fail with `410 Gone`; the client re-runs the preview rather than the code persisting staging state.
+- `CommitImport` re-roots the tree at the **base compose file's own directory** (Docker resolves relative build contexts/`env_file`/volumes against the base file, not the project root) and always writes it as `docker-compose.yml`. Files above that directory are reported in `ImportResult.OutsideSourceRoot`, never relocated. Replacing a stack is staged through `<dir>.replacing` with rollback, so a mid-way failure leaves the working stack intact.
+- Sources: `.zip` upload (extension checked, `tar` unsupported), on-host directory, git clone. `CONMAN_IMPORT_ROOTS` (a `filepath.SplitList` list) gates directory imports **and** `file://` git URLs in both directions — `CloneTo` and `PushDir` both call `validateLocalGitURL`, because a `file://` push is a write into a repository on the agent's host. Unset means *only the agent's stack storage root*, not "anything on the host". Never widen that default.
+- All untrusted paths go through `SafeRelativePath`/`ResolveContained` **before** any syscall, and archive entries are validated before extraction. Symlink/special-file members are refused, not sanitised. Junk paths are skipped via `IsJunkPath` — note `dist/` and `vendor/` map to `false` on purpose, they are real build inputs.
+- git is go-git, which implements `http(s)://`, `ssh://` and `git://` in pure Go. **`file://` shells out to the real `git` binary**, which is why the agent's runtime image installs `git` next to `docker-cli` — do not drop it from the Dockerfile without expecting `file://` import/export to fail with `exec: "git": executable file not found in $PATH`. Unit tests cannot catch that, because the developer's machine has git. `CloneTo` is shallow/single-branch and deletes `.git`; `PushDir` commits in a scratch clone so the live stack directory never gains a `.git`, keeps remote history, and creates a `ref` (branch) that does not exist yet. ssh host keys are **not** verified (no interactive way to confirm a fingerprint) — that is a known caveat, not an oversight.
+- Credentials (`GitAuth`) exist only for the duration of one request: they are zeroed right after the clone, never persisted, never returned, and `GitAuth.String()`/`redactURL` keep them out of logs and out of `.conman.import.json`. Do not add them to a stored model.
+- Export excludes `.env` unless the caller asks (`EnvExportExclude` default, `Names` = generated `.env.example`, `Include` = verbatim), and the git export filters the tree *before* copying it. `IsInternalStackFile` (`safepath.go`) is the single definition of agent bookkeeping — `*.bak`, `*.tmp`, `.conman.spec.json`, `.conman.import.json` — and **every** path out of a stack directory must consult it: `exportedFileNames` (zip), `replaceWorkingTree` (git) and `copyStackTree` (replace). `CreateStackBackup` snapshots `.env` as `.env.bak` before deploys, so missing one of these filters publishes the previous secrets while looking compliant. These stay excluded even under `Include`; `.env.production`/`.env.example` are real `env_file:` inputs and must survive.
+- Errors that a client must react to are sentinels matched with `errors.Is` in `writeStackError`, not substrings: `ErrRefNotFound`/`ErrInvalidGitURL` → `400`, `ErrNonFastForward` → `409`. A push with no changes is a *success*: `stack.ErrNothingToPush` becomes `200 {"status":"unchanged","commit":""}`, never a 5xx.
+- Staging trees must never outlive their entry. `stagingEntry.remove()` deletes `cleanupRoot` (which for a git preview is the temp root holding the whole clone), not just `dir`, and `NewStagingStore` sweeps older-than-TTL `conman-stack-stage-*` / `conman-stack-git-*` from `TMPDIR` at startup because the registry is in-memory.
+- On the server side all seven operations are proxied under `/api/v1/agents/{id}/stacks/...` in `agent_proxy.go`, registered in `agents.go` on `stacks:write`.
+
 ### Authentication
 - JWT-based auth via `POST /api/v1/auth/login` with `{"username": "...", "password": "..."}`
 - Agent auth via PSK token (`X-Agent-Token` header)
@@ -67,13 +81,25 @@ The frontend primarily uses agent-based API endpoints (`/api/v1/agents/{id}/...`
 ### Agent (`agent/`)
 - `cmd/agent/` - Entry point
 - `internal/agent/api.go` - Agent HTTP API handlers
+- `internal/agent/api_import_export.go` - Stack import/export handlers (`/api/stacks/import/*`, `/api/stacks/export/*`), `writeStackError` status mapping, `importRoots()` (`CONMAN_IMPORT_ROOTS`)
 - `internal/agent/collector.go` - Collects containers, images, networks, volumes from runtime
+- `internal/stack/` - Managed stack storage and the import/export engine:
+  - `storage.go` - `Storage{BaseDir}` (stacks live under `CONMAN_DATA_DIR/stacks`), `ValidStackName`, registry
+  - `safepath.go` - Import limits (`MaxArchiveEntries`/`MaxArchiveFileBytes`/`MaxArchiveTotalBytes`/`MaxArchiveRatio`), junk filtering (`IsJunkPath`), internal bookkeeping (`IsInternalStackFile`), `IsComposeFileName`, `NormalizeProjectName`, `SafeRelativePath`, `EnsureContained`, `ResolveContained`
+  - `importer.go` - `ImportFile`/`ImportPreview`/`ImportOptions`/`ImportResult`, `stageFromZip`, `stageFromDir`, `commonRoot`, `composeCandidates`, `buildPreview`, `ComposeServiceNames`
+  - `import_commit.go` - `(*Storage).CommitImport`, `ImportMeta` + `.conman.import.json` (`ImportMetaFileName`, `WriteImportMeta`, `ReadImportMeta`)
+  - `gitrepo.go` - go-git (`file://` needs the `git` binary the agent image installs): `GitAuth`, `ValidateGitURL`, `ValidatePrivateKey`, `CloneTo`, `PushDir`, `DefaultGitTimeout`, sentinels `ErrNothingToPush`/`ErrNonFastForward`/`ErrRefNotFound`/`ErrInvalidGitURL`
+  - `staging_store.go` - `StagingStore` preview registry, `StagingTTL` = 30 min, `stagingEntry.remove()` + `sweepOrphans()` so clone roots cannot leak
+  - `source.go` - Exported `Source` façade: `StageZip`/`StageDirectory`/`LoadStaged`/`Preview`
+  - `export.go` - `ExportOptions`, `EnvExportExclude|Names|Include`, `WriteExportArchive`, `SummarizeExport`, `RenderEnvExample`, `exportedFileNames` (applies `IsInternalStackFile`)
+  - `reconciler.go` - Zero-downtime convergence, `CreateStackBackup` (snapshots `.env` → `.env.bak`, which is why export must filter `*.bak`)
 - `internal/runtime/runtime.go` - Runtime interface (abstraction over Docker/Podman/containerd)
 - `internal/runtime/docker.go` - Docker/Podman implementation
 
 ### Frontend (`frontend/`)
 - `src/pages/` - Page components (Containers, Images, Networks, Volumes, Stacks, Dashboard, etc.)
 - `src/components/` - Reusable components (InspectModal, Terminal, FileBrowser, etc.)
+- `src/components/stacks/` - `StackConfigEditorModal`, `ImportStackModal` (zip / folder / git tabs → preview → deploy), `ExportStackModal` (zip download or git push, with the environment policy and its secrets confirmation)
 - `src/contexts/` - React contexts (Auth, Host, Theme, Settings, Cache)
 - `src/services/api.ts` - Axios HTTP client
 - `src/layouts/DashboardLayout.tsx` - Main layout with sidebar
@@ -134,6 +160,11 @@ r.Group(func(r chi.Router) {
     r.Use(middleware.RequireFeature("stacks"))
     // stacks routes...
 })
+// The api package cannot import middleware (import cycle), so handlers take the
+// injector as an optional trailing argument. Pass it to every handler that owns
+// a feature-gated route group — stack, scanner, and agent:
+stackHandler.RegisterRoutes(r, mw.RequirePermission, middleware.RequireFeature)
+agentHandler.RegisterRoutes(r, mw.RequirePermission, middleware.RequireFeature)
 r.Route("/activities", func(r chi.Router) {
     r.Use(middleware.RequireFeature("audit_logs"))
     // activity log routes...
@@ -143,6 +174,8 @@ r.Route("/profile/keys", func(r chi.Router) {
     // self-service API key routes...
 })
 ```
+
+`AgentHandler.RegisterRoutes`'s `requireFeature` matters: gating only the DB-backed `/api/v1/stacks` routes left the agent-proxied `/api/v1/agents/{id}/stacks/...` group reachable on a Community licence, since the proxy reaches the same capability by another path. All three proxied stack groups now run under `stackFeature("stacks")`. Any new proxied stack route belongs in those groups — adding it outside them silently reopens the hole.
 
 ### Configuration
 

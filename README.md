@@ -43,6 +43,7 @@ A lightweight agent runs on each host and pushes its inventory and metrics to a 
 | **Live logs and terminal** | Streaming logs with search and structured parsing, plus a real `xterm.js` shell into any running container. |
 | **Images, networks, volumes** | Pull, tag, and prune images; inspect networks and IPAM config; see volume sizes and what references them. |
 | **Compose stacks & live reconfiguration** | Deploy, live-edit YAML manifests and .env files with atomic state convergence and rollback, persistent stack storage, and HMAC-signed webhooks. |
+| **Stack import and export** | Bring a stack in from a `.zip`, a folder on the host, or a git repository — previewed before anything is written — and take it back out as a zip or a git push. |
 | **Alerting** | Rules on agent heartbeat, container state, and resource thresholds, dispatched to Slack, Discord, or any webhook. |
 | **Vulnerability scanning** | On-demand and scheduled Trivy scans with CVE breakdown and severity filtering. |
 | **RBAC and audit log** | Casbin-backed roles across every resource, plus an activity log of who did what. |
@@ -194,6 +195,25 @@ RUNTIME_SOCKET_PATH=/run/containerd/containerd.sock
 CONTAINERD_NAMESPACE=k8s.io          # to see Kubernetes workloads
 ```
 
+## Moving stacks in and out
+
+A stack is a directory: a Compose file plus whatever it builds or mounts. ConMan moves those directories in and out of a host without you SSH-ing in.
+
+**Import — three sources, always previewed first.** From the Stacks page, **Import** takes a `.zip` archive, a folder already on the target host, or a git repository (any branch or tag, optionally a subdirectory of it). Submitting does not deploy. The first call stages the tree and returns a preview — every file and its size, the compose definitions it found and which one will be used, the services it declares, and warnings for anything ambiguous. You then confirm, and only that second call writes into managed storage. An import that names an existing stack is refused unless you choose to replace it, and replacing snapshots the stack you already have first.
+
+**Export — two targets, environment excluded by default.** Any stack can be downloaded as a zip or pushed to a git remote. You choose what happens to its `.env`: ship the definitions only (the default), include a `.env.example` with the key names and empty values, or copy the real values — which asks for a second confirmation and lists the exact variables that would leave the host.
+
+What this costs you in safety, and what it does not:
+
+- Archive entries are checked before extraction. Path traversal, absolute paths, drive letters, symlink and special-file members are refused, not sanitised, and a 200:1 expansion ratio is rejected as the zip bomb it is. Trees are capped at 2 000 files, 8 MiB each and 64 MiB total.
+- `.git` is never copied in or out. A clone is shallow and its repository metadata is deleted afterwards — an imported stack is a deployment, not a checkout. A push commits in a scratch clone, so the running stack never gains a `.git` even if the push fails.
+- `.env` never travels unless you ask for it, in the archive or in the git push. Neither does anything the agent keeps for itself: `*.bak` and `*.tmp` snapshots (ConMan copies `.env` to `.env.bak` before each deploy, so a backup is yesterday's secrets), `.conman.spec.json` and `.conman.import.json`. Those stay out even if you choose to include the environment — copying a backup is never what that means.
+- git credentials are accepted only on the request that needs them, are erased as soon as the clone finishes, and are never stored, returned, or written to a log.
+- Only `.zip` archives are accepted (not `tar` or `tar.gz`). Transfers go through go-git rather than a `git` you have to install, except for `file://` — a repository on the agent's own host — where the agent's image ships the `git` binary because that transport shells out to it. Either way, a `file://` repository you are cloning *or* pushing to must sit inside an allow-listed import root; see `CONMAN_IMPORT_ROOTS` in [Configuration](docs/CONFIGURATION.md#stack-import-and-export).
+- Pushing a stack whose files already match the remote is a success, not an error: it reports `unchanged` and the UI says the repo is up to date. Pushing to a branch that does not exist on the remote creates it.
+
+Import and export are part of the licensed `stacks` feature (Pro and above).
+
 ## Editions
 
 Conman is free and open source under the AGPL-3.0. Some features are gated behind a license key sold through [Licencia](https://licencia.deziss.com).
@@ -283,6 +303,7 @@ conman/
     internal/
       agent/               # core loop, pusher, buffer, local API
       runtime/             # ContainerRuntime interface + Docker/Podman/containerd
+      stack/               # stack storage, import/export engine, go-git clone & push
       log/ retry/
   frontend/                # React 19 + TypeScript SPA
     src/pages/ components/ services/ contexts/

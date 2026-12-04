@@ -350,6 +350,72 @@ func (h *AgentHandler) ProxyUpdateStackConfig(w http.ResponseWriter, r *http.Req
 	}
 }
 
+// -- Stack import / export proxies --
+//
+// Bodies and query strings pass straight through: an archive upload is a
+// multipart stream and an archive download is a zip, neither of which the
+// dashboard needs to inspect. git credentials are forwarded verbatim and are not
+// stored by the server, so nothing on this side can leak them.
+
+// ProxyImportStackArchive forwards a zip upload for preview.
+func (h *AgentHandler) ProxyImportStackArchive(w http.ResponseWriter, r *http.Request) {
+	h.proxyRequest(w, r, "POST", "/api/stacks/import/archive")
+}
+
+// ProxyImportStackDirectory forwards a local-directory preview request.
+func (h *AgentHandler) ProxyImportStackDirectory(w http.ResponseWriter, r *http.Request) {
+	agentID := chi.URLParam(r, "id")
+	user := getUserEmail(r)
+	if h.Activity != nil {
+		go h.Activity.RecordActivity(agentID, "", "stack", "import-previewed", "info", "", "", "user:"+user, "user", fmt.Sprintf("User %s previewed a directory import", user), "", "", nil, time.Now())
+	}
+	h.proxyRequest(w, r, "POST", "/api/stacks/import/directory")
+}
+
+// ProxyImportStackGit forwards a git-clone preview request.
+func (h *AgentHandler) ProxyImportStackGit(w http.ResponseWriter, r *http.Request) {
+	agentID := chi.URLParam(r, "id")
+	user := getUserEmail(r)
+	if h.Activity != nil {
+		go h.Activity.RecordActivity(agentID, "", "stack", "import-previewed", "info", "", "", "user:"+user, "user", fmt.Sprintf("User %s previewed a git import", user), "", "", nil, time.Now())
+	}
+	h.proxyRequest(w, r, "POST", "/api/stacks/import/git")
+}
+
+// ProxyCommitStackImport installs a previously previewed import.
+func (h *AgentHandler) ProxyCommitStackImport(w http.ResponseWriter, r *http.Request) {
+	agentID := chi.URLParam(r, "id")
+	user := getUserEmail(r)
+	h.proxyRequest(w, r, "POST", "/api/stacks/import/commit")
+	if h.Activity != nil {
+		go h.Activity.RecordActivity(agentID, "", "stack", "imported", "info", "", "", "user:"+user, "user", fmt.Sprintf("User %s imported a stack", user), "", "", nil, time.Now())
+	}
+}
+
+// ProxyExportStackArchive streams a stack back as a zip download.
+func (h *AgentHandler) ProxyExportStackArchive(w http.ResponseWriter, r *http.Request) {
+	stackName := chi.URLParam(r, "stackName")
+	path := fmt.Sprintf("/api/stacks/export/archive?name=%s", url.QueryEscape(stackName))
+	h.proxyRequest(w, r, "GET", path)
+}
+
+// ProxyExportStackSummary describes a prospective export.
+func (h *AgentHandler) ProxyExportStackSummary(w http.ResponseWriter, r *http.Request) {
+	stackName := chi.URLParam(r, "stackName")
+	path := fmt.Sprintf("/api/stacks/export/summary?name=%s", url.QueryEscape(stackName))
+	h.proxyRequest(w, r, "GET", path)
+}
+
+// ProxyExportStackGit pushes a stack directory to a git remote.
+func (h *AgentHandler) ProxyExportStackGit(w http.ResponseWriter, r *http.Request) {
+	agentID := chi.URLParam(r, "id")
+	user := getUserEmail(r)
+	h.proxyRequest(w, r, "POST", "/api/stacks/export/git")
+	if h.Activity != nil {
+		go h.Activity.RecordActivity(agentID, "", "stack", "exported", "info", "", "", "user:"+user, "user", fmt.Sprintf("User %s pushed a stack to a git remote", user), "", "", nil, time.Now())
+	}
+}
+
 func (h *AgentHandler) ProxyAdoptContainerToStack(w http.ResponseWriter, r *http.Request) {
 	containerID := chi.URLParam(r, "containerId")
 	agentID := chi.URLParam(r, "id")

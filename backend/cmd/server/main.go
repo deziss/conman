@@ -350,7 +350,7 @@ func main() {
 			stackHandler.RegisterRoutes(r, mw.RequirePermission, middleware.RequireFeature)
 
 			// Agent Management (Multi-Host)
-			agentHandler.RegisterRoutes(r, mw.RequirePermission)
+			agentHandler.RegisterRoutes(r, mw.RequirePermission, middleware.RequireFeature)
 
 			// Activity Log (Full-System Events, OOM Kills, User Audit) — Enterprise feature
 			// The trail records logins (with IPs), API-key lifecycle and config

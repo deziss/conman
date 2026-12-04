@@ -22,8 +22,11 @@ RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w -X conman-agent/internal/b
 # Final stage - minimal image with shell
 FROM alpine:latest
 
-# Install dependencies for shell and network tools, and Docker CLI/Compose
-RUN apk add --no-cache ca-certificates curl bash iproute2 docker-cli docker-cli-compose
+# Install dependencies for shell and network tools, Docker CLI/Compose, and git.
+# go-git handles http(s)/ssh entirely in Go, but its file:// transport drives the
+# real `git upload-pack`/`receive-pack`, so importing from or pushing to a
+# repository on the host needs the binary - exactly as compose needs docker-cli.
+RUN apk add --no-cache ca-certificates curl bash iproute2 docker-cli docker-cli-compose git
 
 # Copy the binary
 

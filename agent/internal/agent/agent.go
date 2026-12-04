@@ -25,6 +25,7 @@ type Agent struct {
 	runtime      runtime.ContainerRuntime
 	httpServer   *http.Server
 	stackStore   *stack.Storage
+	staging      *stack.StagingStore
 	serverPinsMu sync.Mutex
 	serverPins   *serverAddressPins
 
@@ -92,6 +93,7 @@ func New(cfg *Config) (*Agent, error) {
 		stopCh:     make(chan struct{}),
 		buffer:     NewReportBuffer(),
 		stackStore: stack.NewStorage(""),
+		staging:    stack.NewStagingStore(),
 	}, nil
 }
 
@@ -332,6 +334,19 @@ func (a *Agent) scrapeHandler() http.Handler {
 	mux.HandleFunc("/api/stacks/restart", a.handleRestartStack)
 	mux.HandleFunc("/api/stacks/remove", a.handleRemoveStack)
 	mux.HandleFunc("/api/stacks/config", a.handleStackConfig)
+
+	// Import: preview (no writes) then commit (managed write). Keeping them
+	// separate is what lets an operator see what a repo or archive contains
+	// before anything is deployed.
+	mux.HandleFunc("/api/stacks/import/archive", a.handleImportArchivePreview)
+	mux.HandleFunc("/api/stacks/import/directory", a.handleImportDirectoryPreview)
+	mux.HandleFunc("/api/stacks/import/git", a.handleImportGitPreview)
+	mux.HandleFunc("/api/stacks/import/commit", a.handleImportCommit)
+
+	// Export.
+	mux.HandleFunc("/api/stacks/export/archive", a.handleExportArchive)
+	mux.HandleFunc("/api/stacks/export/summary", a.handleExportArchiveSummary)
+	mux.HandleFunc("/api/stacks/export/git", a.handleExportGit)
 
 	mux.HandleFunc("/api/system/df", a.handleSystemDF)
 	mux.HandleFunc("/api/system/prune", a.handleSystemPrune)

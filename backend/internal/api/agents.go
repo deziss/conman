@@ -387,7 +387,18 @@ func (h *AgentHandler) updateGauges() {
 // requirePermission is injected from main.go (mw.RequirePermission) — the api
 // package cannot import the middleware package directly (import cycle: the
 // middleware package imports api for api.ErrorJSON).
-func (h *AgentHandler) RegisterRoutes(r chi.Router, requirePermission func(obj, act string) func(http.Handler) http.Handler) {
+//
+// requireFeature is optional and mirrors the signature used by the stack and
+// scanner handlers. It closes a real gap: the DB-backed /api/v1/stacks routes are
+// licence-gated on "stacks", but the agent-proxied /api/v1/agents/{id}/stacks
+// routes reach the same capability by another path, so without this a Community
+// licence could drive stacks through the proxy while the UI hid the page.
+func (h *AgentHandler) RegisterRoutes(r chi.Router, requirePermission func(obj, act string) func(http.Handler) http.Handler, requireFeature ...func(string) func(http.Handler) http.Handler) {
+	stackFeature := func(string) func(http.Handler) http.Handler { return func(next http.Handler) http.Handler { return next } }
+	if len(requireFeature) > 0 && requireFeature[0] != nil {
+		stackFeature = requireFeature[0]
+	}
+
 	// Agent lifecycle
 	r.Group(func(r chi.Router) {
 		r.Use(requirePermission("agents", "read"))
@@ -485,15 +496,18 @@ func (h *AgentHandler) RegisterRoutes(r chi.Router, requirePermission func(obj, 
 
 	// Stacks (per-host, proxied via agent) — read
 	r.Group(func(r chi.Router) {
+		r.Use(stackFeature("stacks"))
 		r.Use(requirePermission("stacks", "read"))
 		r.Get("/agents/{id}/stacks", h.ProxyListStacks)
 	})
 	r.Group(func(r chi.Router) {
+		r.Use(stackFeature("stacks"))
 		r.Use(requirePermission("stacks_secrets", "read"))
 		r.Get("/agents/{id}/stacks/{stackName}/config", h.ProxyGetStackConfig)
 	})
 	// Stacks (write)
 	r.Group(func(r chi.Router) {
+		r.Use(stackFeature("stacks"))
 		r.Use(requirePermission("stacks", "write"))
 		r.Post("/agents/{id}/stacks", h.ProxyCreateStack)
 		r.Post("/agents/{id}/stacks/{stackName}/up", h.ProxyUpStack)
@@ -501,6 +515,18 @@ func (h *AgentHandler) RegisterRoutes(r chi.Router, requirePermission func(obj, 
 		r.Delete("/agents/{id}/stacks/{stackName}", h.ProxyRemoveStack)
 		r.Post("/agents/{id}/stacks/{stackName}/config", h.ProxyUpdateStackConfig)
 		r.Put("/agents/{id}/stacks/{stackName}/config", h.ProxyUpdateStackConfig)
+
+		// Import. Previewing writes nothing, but it reads arbitrary caller-supplied
+		// sources (an archive, a directory, a remote repository) and an archive
+		// download can carry secrets, so both sides sit on stacks:write rather than
+		// stacks:read.
+		r.Post("/agents/{id}/stacks/import/archive", h.ProxyImportStackArchive)
+		r.Post("/agents/{id}/stacks/import/directory", h.ProxyImportStackDirectory)
+		r.Post("/agents/{id}/stacks/import/git", h.ProxyImportStackGit)
+		r.Post("/agents/{id}/stacks/import/commit", h.ProxyCommitStackImport)
+		r.Get("/agents/{id}/stacks/{stackName}/export/summary", h.ProxyExportStackSummary)
+		r.Get("/agents/{id}/stacks/{stackName}/export/archive", h.ProxyExportStackArchive)
+		r.Post("/agents/{id}/stacks/{stackName}/export/git", h.ProxyExportStackGit)
 	})
 
 	// System-wide destructive prune — gate on containers:write (coarsest bucket available)

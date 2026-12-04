@@ -58,6 +58,8 @@ host=localhost port=5432 user=conman password=secret dbname=conman sslmode=disab
 - Access logs no longer record query strings, so JWTs passed as `?token=` on WebSocket handshakes cannot land in logs or a log aggregator.
 - Alert webhook and Com0 egress goes through a client that refuses link-local, cloud-metadata, multicast and unspecified addresses and never follows redirects; image-registry lookups are restricted to public registry addresses, so neither feature can be pointed at the server's own network or an IMDS endpoint.
 - Every agent `/api/*` route and `/prom/metrics` requires the agent token in `X-Agent-Token` (or a `Bearer` header). These endpoints were previously unauthenticated, so any upgrade of a reachable agent means its scrape port stops answering callers that do not present `CONMAN_SERVER_TOKEN`.
+- Stack import can read the agent's filesystem, so it is allow-listed: `CONMAN_IMPORT_ROOTS` limits which directories a client may import from and which `file://` git repositories it may clone **or push** to. Unset, only the agent's own stack storage root qualifies and `file://` is effectively refused. Set it to the narrowest set of directories you actually import from — see [Stack Import and Export](#stack-import-and-export).
+- Archive and git imports never carry `.git`, symlink entries, or an environment file unless explicitly requested, and stack export excludes `.env` under its default policy. git credentials are accepted per request only, erased immediately after the clone, and kept out of logs, responses and the `.conman.import.json` provenance sidecar.
 - Authorization is enforced per route group via Casbin, including `/stacks`, `/environments`, `/license`, `/alerts/*` and `/scanner/*`. A role needs an explicit `<object>:<action>` grant; `viewer` is read-only and has no `stacks_secrets` grant, so anything that read stack `.env` through the ordinary stack endpoints must call `GET /stacks/{id}/environment` with `stacks_secrets:read`.
 - The audit trail (`GET /activities`, `GET /activities/stats`) needs the Enterprise `audit_logs` feature *and* the `activities:read` permission, which the bootstrap policy grants to `admin` only — `viewer`, `operator` and API-key callers get `403` even on an Enterprise license. The trail records logins with source IPs, API-key lifecycle and configuration changes, so it is not readable by the roles that used to see it. Grant `activities:read` to a role in the Casbin policy table to open it up.
 - `AGENT_SCRAPE_ALLOWLIST` matches hostnames and IPs exactly; a CIDR entry authorizes *addresses*, never names. A hostname is permitted only if it appears verbatim, so a CIDR-only allowlist no longer admits every hostname at registration time (the resolved addresses are still checked against the prefix when the server dials them).
@@ -150,6 +152,7 @@ works; the table below is the reference for the variables themselves.
 | `AGENT_TRUSTED_ORIGINS` | *(empty)* | Comma-separated browser origins allowed to open this agent's WebSocket endpoints (e.g. `https://conman.example`). Without it, only the listener's own origin is accepted, which blocks cross-site WebSocket hijacking from a page the operator happens to visit |
 | `CONMAN_TRIVY_IMAGE` | *(empty)* | Trivy image used for agent-side scans. Must be pinned as `name@sha256:<64-hex-digest>`; unpinned or empty makes scanning fail closed rather than pull a mutable tag, because that image runs with the Docker socket mounted |
 | `CONMAN_DATA_DIR` | `/var/lib/conman` (or `~/.config/conman`) | Persistent host directory for stacks, specs, and state storage |
+| `CONMAN_IMPORT_ROOTS` | *(empty — stack storage root only)* | Path list of directories stack import may read from, and the allow-list for `file://` git repositories used as clone **or** push targets. Unset means only the agent's own stack storage root is importable. See [Stack Import and Export](#stack-import-and-export). |
 
 ### Runtime Settings
 
@@ -195,6 +198,185 @@ works; the table below is the reference for the variables themselves.
 |----------|---------|-------------|
 | `PUSH_ENABLED` | `true` | Enable push mode (send reports to server) |
 | `PUSH_BATCH_SIZE` | `100` | Maximum metrics per push batch |
+
+---
+
+## Stack Import and Export
+
+Stack import (`.zip`, on-host folder, or git repository) and export (zip
+download, or push to a git remote) run on the **agent**, so the knobs below are
+agent-side even though the dashboard drives them through the server. The routes
+are in [API Reference — Import and export](API.md#import-and-export).
+
+### `CONMAN_IMPORT_ROOTS`
+
+```bash
+# Linux / containers — colon separated
+CONMAN_IMPORT_ROOTS=/srv/deployments:/opt/stacks
+
+# Windows — semicolon separated
+CONMAN_IMPORT_ROOTS=D:\deployments;D:\stacks
+```
+
+The directories a client may import **from**, and the allow-list for `file://`
+git repositories — both cloned **and** pushed to. Split with `filepath.SplitList`,
+so the separator is `:` on Linux/containers and `;` on Windows — a `:`-joined list
+pasted into a Windows agent parses as one bogus path. Each entry is made absolute
+and symlinks are resolved, so an entry cannot be a link out of the intended tree.
+
+| Setting | Effect |
+|---|---|
+| **Unset, or blank/whitespace** (default) | Only the agent's own stack storage root (`$CONMAN_DATA_DIR/stacks`, `/var/lib/conman/stacks` as root, `~/.config/conman/stacks` otherwise) is importable, and it is the only root a `file://` clone or push target may sit inside. Directory import from anywhere else fails with *"outside the allowed import roots"*. |
+| **Set to a path list** | Those roots, **plus nothing implicit** — add the stack storage root too if you want "duplicate this stack" to keep working. |
+| **Set to separators only** (e.g. `;;`) | Refused at request time as `CONMAN_IMPORT_ROOTS is set but contains no usable path`, rather than silently falling back to "everything". |
+
+The default is deliberately not "anything on this host": directory import with
+no allow-list is a way to copy `/etc` into a stack and then download the stack
+back out. The storage root is trusted by default because the agent wrote it
+itself, which is what lets an existing stack be re-imported with zero
+configuration.
+
+The same roots gate `file://` git repositories in **both** directions: a `file://`
+URL to clone, and a `file://` URL to push to, must resolve inside one of them
+(`"file:// repository %s is outside the allowed import roots"`). Since an
+unconfigured agent still passes its own stack storage root, an unset
+`CONMAN_IMPORT_ROOTS` means a `file://` remote has to live inside
+`.../conman/stacks` to be reachable at all; the engine refuses `file://` outright
+(`"file:// repositories are disabled; only http(s), ssh and git URLs are accepted"`)
+when it is handed no roots. Everything else about git URLs is independent of this
+variable — `http(s)://`, `ssh://`, `git://` and scp-style `git@host:org/repo.git`
+are always available and always subject to the agent's own egress rules.
+
+### Export environment policies
+
+Chosen per export (`env=` on the archive endpoints, `include_env` on the git
+push). The default is the most conservative because an export is something
+operators email around, attach to tickets and push to repositories.
+
+| Policy | `.env` | `.env.example` | Use |
+|---|---|---|---|
+| `exclude` (default) | Omitted | Generated with the key names and empty values | Sharing a definition |
+| `names` | Omitted | Generated with the key names and empty values | Documenting what a stack needs |
+| `include` | Copied verbatim | Left as in the source | Migration, when the values must travel |
+
+`exclude` and `names` produce the same archive today — `names` exists so a caller
+can state the intent — and both drop comments from the source `.env` when
+generating the example, since a comment line can itself carry a value.
+`GET .../export/summary` returns `env_keys` (names only, never values) under any
+policy, which is how the dashboard lists exactly what an `include` would carry
+before confirming it.
+
+Also excluded from every export — **including `include`** — is the agent's own
+bookkeeping, classified by `IsInternalStackFile` in `agent/internal/stack/safepath.go`:
+
+| Excluded | Why |
+|---|---|
+| `.conman.spec.json` | Stores a config hash that is meaningless on another host, and is rewritten by the config editor on every edit |
+| `.conman.import.json` | Provenance of *this* host's import (source URL, ref, commit); a private internal record, not part of the stack |
+| `*.bak` | Snapshots taken before deploys and replaces — which includes `.env.bak`, a **copy of the previous `.env`**. Shipping it would leak the secret through the very policy written to stop that |
+| `*.tmp` | Partial writes |
+| Symlinks, `.git`, `node_modules` and other junk paths, `<name>.replacing` | Not part of the definition, or scratch from an interrupted replace |
+
+`include` copies the *current* `.env` verbatim; it deliberately does not revive the
+backups, because "include the environment" never means "include every secret this
+stack has ever had". `.env.production`, `.env.local` and `.env.example` are **kept**
+under every policy — they are real `env_file:` inputs a stack needs to run.
+
+### Import limits
+
+Not configurable, and deliberately small — a stack definition is a handful of
+YAML files and a `.env`, so anything approaching these numbers is a mistake or an
+attack:
+
+| Limit | Value |
+|---|---|
+| Entries per archive | 2 000 |
+| One extracted file | 8 MiB |
+| Total extracted tree | 64 MiB |
+| Declared-vs-compressed ratio | 200:1 (a zip bomb, rejected before extraction) |
+| Archive upload body | 80 MiB |
+| Concurrent pending previews | 32 (`"too many pending imports"`) |
+
+Symlink, device and FIFO archive members are refused rather than sanitised, and
+the size caps are re-applied to bytes actually read so a lying header cannot buy
+extra disk. Junk paths (`.git`, `node_modules`, `__pycache__`, `.venv`, `venv`,
+`.idea`, `.vscode`, `.next`, `.terraform`, `.pytest_cache`, `.mypy_cache`,
+`.ruff_cache`, `.DS_Store`, `Thumbs.db`, `desktop.ini`) are skipped; `dist/` and
+`vendor/` are **kept**, because for some stacks they are genuine build inputs.
+
+### Preview expiry
+
+A preview is a real extracted tree held under its `import_id` for **30 minutes**
+(`StagingTTL`), swept every 5 minutes, and consuming one of the 32 available
+slots. Committing consumes it. The registry is in-memory, so **an agent restart
+invalidates every outstanding preview** — committing then returns `410 Gone` and
+the preview must be re-run. Nothing sensitive is persisted to make that
+impossible.
+
+Because the bookkeeping is in-memory while the tree is on disk, the trees cannot
+be left behind: dropping or expiring an entry removes everything under its
+temporary root (for a git preview that root is the clone, not just the extracted
+subdirectory), and `NewStagingStore` sweeps leftover `conman-stack-stage-*` and
+`conman-stack-git-*` directories older than `StagingTTL` when the agent starts, so
+a crash or an upgrade cannot leave a stack's files — possibly its `.env` — in
+`/tmp` forever. Trees newer than that are left alone, since another process may
+hold a preview that is still commitable.
+
+### git behaviour and caveats
+
+Cloning and pushing are done by go-git (`agent/internal/stack/gitrepo.go`), which
+implements the `http(s)://`, `ssh://` and `git://` transports in pure Go. The one
+exception is `file://`: that transport shells out to the real git binary, so the
+agent runtime image installs `git` alongside the `docker-cli` it already needs. If
+you build your own minimal agent image without it, `file://` imports and pushes
+fail with `exec: "git": executable file not found in $PATH` — every other scheme
+still works. Practical consequences:
+
+- **Clones are shallow.** The HTTP API always clones at depth 1, single branch,
+  submodules not fetched; `CloneTo`'s depth option is capped at 50 for
+  programmatic callers. `.git` is deleted from the result: an imported stack is a
+  deployment, not a checkout, and carrying history in would put it in the build
+  context and in every backup.
+- **A `ref` is tried as a branch, then as a tag.** A ref that matches neither
+  fails naming the ref, rather than silently importing the default branch.
+- **Pushes never touch the live stack directory.** The commit is built in a
+  scratch clone, so a failed push cannot leave the running stack holding a
+  `.git` tree. Existing remote history is kept and one commit is added; an empty
+  remote gets an initial commit, and so does a branch that does not exist yet, so
+  pushing to `ref=release/v1` creates that branch (like `git push -u origin`). A
+  stack whose files already match the remote is not an error: the endpoint answers
+  `200 {"status":"unchanged","commit":""}` and the dashboard says there was nothing
+  to publish. A rejected non-fast-forward is reported (`409`) instead of
+  overwritten unless `force` is set; because the commit is built on a fresh clone
+  of the branch, that only happens if something pushed in between.
+- **A push publishes the filtered tree.** `.env`, `*.bak`, `*.tmp`,
+  `.conman.spec.json` and `.conman.import.json` are removed before the copy under
+  every policy, and the same filter removes them from the remote on the next
+  publish. With `include_env` you are publishing the live `.env` to that remote —
+  and git history is permanent, so a secret pushed once stays there.
+- **Every git operation is bounded by a 120-second timeout**
+  (`DefaultGitTimeout`). A timed-out clone returns promptly but the underlying
+  goroutine cannot be cancelled; it is left writing into a deleted directory.
+- **`file://` is allow-listed for clone *and* push.** `CONMAN_IMPORT_ROOTS`
+  restricts which `file://` repositories may be cloned **and** which may be used
+  as a push target — `PushDir` runs the same check as `CloneTo`, because pushing
+  to an arbitrary host path would overwrite a repository the operator never
+  agreed to publish. Since an unconfigured agent only supplies its own stack
+  storage root, there is no "any path this user can reach" fallback in either
+  direction.
+- **ssh host keys are not verified.** `ssh://` remotes authenticate with your
+  key and the channel stays encrypted, but there is no host-key pinning and no
+  known_hosts: a containerised agent has no interactive way to confirm a
+  fingerprint on first contact, so an on-path attacker could impersonate the git
+  host. **Prefer `https://` with a scoped, short-lived token.** If you must use
+  ssh, restrict the key to the single repository you intend to reach.
+- **Credentials are per-request and ephemeral.** `username`/`password` (http
+  basic or token — an empty username becomes `git`, which is what GitHub, GitLab
+  and Gitea expect for token auth) or `private_key`/`passphrase` (ssh) are read
+  from the request body, cleared as soon as the clone returns, never stored,
+  never echoed back, and kept out of logs and provenance by `GitAuth.String()`
+  and URL redaction. A URL with credentials embedded in it is rejected outright.
+  DSA keys are refused; use ed25519 or RSA.
 
 ---
 

@@ -84,6 +84,10 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - /tmp/conman-stacks:/tmp/conman-stacks
+      # Managed compose stack files live here (ResolveStorageDir -> /var/lib/conman
+      # when the agent runs as root). Without a mount, every imported or edited
+      # stack disappears when the container is recreated.
+      - conman_stack_data:/var/lib/conman
       - conman_agent_data:/var/lib/conman-agent
     environment:
       - AGENT_ID=local-agent
@@ -99,6 +103,10 @@ services:
       - SCRAPE_BIND_ADDRESS=0.0.0.0
       - SCRAPE_ALLOW_INSECURE_PLAINTEXT=true
       - ADVERTISED_ADDRESS=conman-local-agent
+      # Directories an import may read (path-list separated). Empty keeps the
+      # default: only the agent's own stack storage root is importable, so
+      # "duplicate this stack" works while arbitrary host paths stay unreachable.
+      - CONMAN_IMPORT_ROOTS=${CONMAN_IMPORT_ROOTS:-}
     depends_on:
       conman-server:
         condition: service_started
@@ -129,6 +137,7 @@ services:
 volumes:
   conman_data:
   conman_agent_data:
+  conman_stack_data:
   conman_pgdata:
 
 networks:
