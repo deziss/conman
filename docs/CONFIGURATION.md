@@ -76,7 +76,17 @@ ConMan buys its paid tiers from [Licencia](https://licencia.deziss.com). The ser
 - An unknown-but-paid slug is treated as the highest capability tier, with the plan's features and limits doing the restricting. Renaming a plan in Licencia must never silently downgrade someone who is paying.
 - An absent numeric limit means *unlimited*, not zero. Licencia omits null limits from its response, so the Enterprise plan legitimately arrives with no `max_hosts` key at all.
 
-Feature codes enforced today: `stacks`, `alerts`, `multi_host`, `update_check`, `trivy`, `com0_alerts`, `api`, `rbac`, `sso`, `audit_logs`, `air_gapped`. `health_recovery` is reserved and enforced by nothing yet, so it must not be sold until the auto-heal evaluator exists. The authoritative list is `AllFeatureCodes` in [models/license.go](../backend/internal/models/license.go) and `licencia/conman-features.json`, which is the import payload for the Licencia app.
+Feature codes enforced today: `stacks`, `trivy`, `com0_alerts`, `api`, `rbac`, `audit_logs`, `update_check`. Concretely: `stacks` gates the stack routes and the agent-side stack endpoints, `trivy` the scanner routes, `api` the API-key-scoped surface, `audit_logs` the activity log, `update_check` `POST /images/{id}/check-update`, `rbac` the non-admin role checks in `middleware.RequirePermission`, and `com0_alerts` the Com0 delivery path in `internal/api/alerts.go`.
+
+Codes that are **not** enforced by anything, and must not be sold as gates:
+
+- `alerts` — webhook alert rules and channels work on every tier. Community gets them (see the README edition table); `com0_alerts` is the gated part.
+- `multi_host` — the host count is enforced through the `max_hosts` limit, not this flag. Granting the flag changes nothing.
+- `air_gapped` — no route or code path reads it, and it is *false* on Community and Pro while offline operation demonstrably works on all tiers (see [SECURITY.md](SECURITY.md#egress-exactly-what-talks-to-what)). Treat offline capability as a property of the software, not an entitlement.
+- `health_recovery` — reserved; no auto-heal evaluator exists.
+- `sso` — reserved; no OIDC/SAML/Keycloak login exists.
+
+`health_recovery`, `sso` and `air_gapped` stay in `AllFeatureCodes` so the codes remain stable, and all three are accepted from a plan as harmless metadata, but none may appear in `DefaultFeatures` or in a plan's sellable benefits: charging for an entitlement that gates nothing is a refund waiting to happen. If you want `air_gapped` to mean something, either gate the license-validation call on it or drop it from the storefront. The authoritative list is `AllFeatureCodes` in [models/license.go](../backend/internal/models/license.go) and `licencia/conman-features.json`, which is the import payload for the Licencia app.
 
 Limits enforced today: `max_hosts` only, checked when an agent registers or a host is added (`LicenseState.CanAddHost`). `max_users` and the `com0_messages` allowance ship on the plans as **commercial metadata the dashboard displays**, not enforcement: ConMan does not refuse the fourth user on Community and does not stop Com0 at 100 messages. Either enforce them or keep them out of the marketing copy - do not imply a hard wall that is not there.
 

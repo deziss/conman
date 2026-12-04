@@ -129,9 +129,9 @@ if h.License != nil && !h.License.CanAddHost() {
 }
 ```
 
-- Community tier: max 1 host
+- Community tier: max 1 host. This is a deliberate commercial decision, not an oversight: multi-host is the product, so the free tier is a permanent single-host install rather than a trial. Changing it means editing `DefaultMaxHosts` in `internal/models/license.go` **and** the published `community` plan in Licencia (`licencia/conman-plans.json`) — a published plan's `max_hosts` overrides the built-in default.
 - Pro tier: max 10 hosts
-- Enterprise: unlimited
+- Enterprise: unlimited (`max_hosts` omitted, which is how Licencia encodes unlimited)
 
 Existing agents (already registered) are unaffected by tier changes. The limit only applies when registering a new agent.
 

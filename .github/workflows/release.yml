@@ -25,15 +25,62 @@ on:
         default: '1.4.0'
 
 permissions:
-  contents: read
+  contents: write
   packages: write
 
 env:
   REGISTRY: ghcr.io
 
 jobs:
+  # A tag is a statement that the code is shippable, so the tests have to agree
+  # before anything is published. Without this gate `git tag -push` would publish
+  # container images and packages from a tree that `go test` rejects, and the
+  # image digest is the thing users cannot easily tell apart later.
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache: true
+          cache-dependency-path: |
+            backend/go.sum
+            agent/go.sum
+
+      - name: Backend vet + test
+        working-directory: backend
+        run: |
+          go vet ./...
+          go test ./...
+
+      - name: Agent vet + test
+        working-directory: agent
+        run: |
+          go vet ./...
+          go test ./...
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # Mirrors ci.yml exactly (--legacy-peer-deps and npx, not `npm test --`),
+      # so the release gate can only fail for the same reason CI would fail,
+      # never for a difference in how the two workflows invoke the tools.
+      - name: Dashboard type-check + test
+        working-directory: frontend
+        run: |
+          npm ci --legacy-peer-deps
+          npx tsc -b
+          npx vitest run
+
   images:
     name: Build & push ${{ matrix.image }}
+    needs: test
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -133,3 +180,70 @@ jobs:
             fi
           done
           echo "::warning::could not set package visibility for $PACKAGE; set it manually on the package page"
+
+  # INSTALLATION.md tells Debian/RHEL users to `dpkg -i` a package, so a release
+  # with no .deb/.rpm attached ships instructions that cannot be followed. The
+  # server binary uses CGO SQLite, hence the explicit gcc.
+  # Packages are amd64 only: packaging/nfpm-*.yaml pins `arch: amd64`, and the
+  # docs say so. Publishing an arm64 package would need those configs to become
+  # per-architecture first.
+  packages:
+    name: Packages
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache: true
+          cache-dependency-path: |
+            backend/go.sum
+            agent/go.sum
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # Prebuilt binary, pinned. `go install ...@latest` pulls nfpm 2.49, which
+      # requires Go >= 1.27 while this repo builds on Go 1.24 — and a release job
+      # that compiles a tool from HEAD is not reproducible anyway.
+      - name: Install nfpm
+        run: |
+          curl -fsSL \
+            https://github.com/goreleaser/nfpm/releases/download/v2.49.0/nfpm_2.49.0_Linux_x86_64.tar.gz \
+            -o /tmp/nfpm.tar.gz
+          tar -xzf /tmp/nfpm.tar.gz -C /usr/local/bin nfpm
+          nfpm --version
+
+      - name: Build packages
+        env:
+          VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc
+          VERSION="${VERSION#v}" ./packaging/build-packages.sh
+          ls -l dist/*.deb dist/*.rpm
+
+      # Releases on this repo are hand-authored with written release notes, so
+      # this must never overwrite them: it uploads assets only. If the tag has no
+      # release object yet (`git push --tags` alone does not create one), a *draft*
+      # is created so the assets are not lost and a human writes the notes before
+      # publishing — silently publishing an empty-notes release would be worse.
+      - name: Attach packages to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event_name == 'workflow_dispatch' && format('v{0}', inputs.version) || github.ref_name }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.deb dist/*.rpm --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            echo "::warning::no release exists for $TAG; creating a draft so the packages are not lost"
+            gh release create "$TAG" dist/*.deb dist/*.rpm \
+              --repo "$GITHUB_REPOSITORY" --draft \
+              --title "$TAG" \
+              --notes "Automated build. Replace these notes with the CHANGELOG entry for $TAG before publishing."
+          fi

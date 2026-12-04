@@ -50,8 +50,7 @@ SyslogIdentifier=conman-agent
 #                             storage directory. Rootless Podman is a headline use
 #                             case, so the directive stays off rather than being a
 #                             trap for the next person.
-#   PrivateTmp=true         - would be safe now that TMPDIR is pinned above, but
-#                              `docker compose` build contexts and staged imports
+#   PrivateTmp=true         - `docker compose` build contexts and staged imports
 #                              can reference host /tmp bind mounts, which a
 #                              private /tmp would silently change.
 #   PrivateDevices=true      - hides device nodes some runtimes stat at startup.

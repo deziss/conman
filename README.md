@@ -214,10 +214,14 @@ Install the agent on any machine you want to monitor and point it at the server:
 
 ```bash
 # On the host you want to add
-sudo dpkg -i conman-agent_1.5.0_amd64.deb      # or: rpm -i conman-agent-1.5.0-1.x86_64.rpm
+VER=$(curl -fsSL https://api.github.com/repos/deziss/conman/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
+curl -fsSLO "https://github.com/deziss/conman/releases/download/v${VER}/conman-agent_${VER}_amd64.deb"
+sudo dpkg -i "conman-agent_${VER}_amd64.deb"   # rpm: conman-agent-${VER}-1.x86_64.rpm
 sudo vi /etc/conman-agent/agent.env            # set CONMAN_SERVER_URL and CONMAN_SERVER_TOKEN
 sudo systemctl enable --now conman-agent
 ```
+
+`.deb`/`.rpm` files are attached starting with the next release tagged (tags up to `v1.5.0` shipped container images only) and are amd64 only; on arm64, or on a release with no packages attached, run the `ghcr.io/deziss/conman-agent` image instead. Full details in [Installation](docs/INSTALLATION.md#agent-installation).
 
 `CONMAN_SERVER_TOKEN` must match the server's `AGENT_TOKEN` (at least 32 characters). Add the agent's advertised hostname/IP to `AGENT_SCRAPE_ALLOWLIST`. Use HTTPS for remote agents; the simple Compose setup opts into HTTP only for its private local network. The agent detects the container runtime by itself; set `RUNTIME_TYPE` only if you want to force one. It shows up in the dashboard within a few seconds.
 
@@ -230,17 +234,22 @@ Before putting an agent on a network you do not control, read [Agent security co
 
 ```bash
 # Debian / Ubuntu
-sudo dpkg -i conman-server_1.5.0_amd64.deb
+VER=$(curl -fsSL https://api.github.com/repos/deziss/conman/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
+curl -fsSLO "https://github.com/deziss/conman/releases/download/v${VER}/conman-server_${VER}_amd64.deb"
+sudo dpkg -i "conman-server_${VER}_amd64.deb"
 sudo vi /etc/conman/server.env        # Installer generates SECRET_KEY/MASTER_API_KEY; set ADMIN_PASSWORD for a fresh DB and AGENT_TOKEN for agents
 sudo systemctl enable --now conman-server
 
 # RHEL / Fedora
-sudo rpm -i conman-server-1.5.0-1.x86_64.rpm
+curl -fsSLO "https://github.com/deziss/conman/releases/download/v${VER}/conman-server-${VER}-1.x86_64.rpm"
+sudo rpm -i "conman-server-${VER}-1.x86_64.rpm"
 sudo vi /etc/conman/server.env        # Installer generates SECRET_KEY/MASTER_API_KEY; set ADMIN_PASSWORD for a fresh DB and AGENT_TOKEN for agents
 sudo systemctl enable --now conman-server
 ```
 
 The postinstall script generates real random secrets into `/etc/conman/server.env` on a fresh install and never overwrites a file you have already customized.
+
+Packages are amd64 only, and tags up to `v1.5.0` shipped container images without `.deb`/`.rpm` files — if the download 404s, use [`ghcr.io/deziss/conman-server`](https://ghcr.io/deziss/conman-server) or run `packaging/build-packages.sh` yourself.
 
 </details>
 
@@ -332,15 +341,19 @@ Conman is free and open source under the AGPL-3.0. Some features are gated behin
 | Com0 delivery (WhatsApp, SMS, Email, Push, ...) | ✅ | ✅ | ✅ |
 | Compose stacks | — | ✅ | ✅ |
 | Image update checking | — | ✅ | ✅ |
-| Multi-host fleet | — | ✅ | ✅ |
+| Multi-host fleet (2+ hosts) | — | ✅ | ✅ |
 | Self-service API keys | — | ✅ | ✅ |
 | Multi-role RBAC | — | — | ✅ |
 | Audit log | — | — | ✅ |
-| Air-gapped operation | — | — | ✅ |
+| Runs with no network at all | ✅ | ✅ | ✅ |
 
 Without a license key, Conman runs in Community mode: a single host, and the admin role has full access.
 
+Every row above is a limit ConMan actually enforces. The last one is ✅ for all three editions because it is a property of the software, not an entitlement: nothing in the server requires the internet, and `docker run --network none` works today (see [Security](docs/SECURITY.md#egress-exactly-what-talks-to-what)). The reserved entitlement code `air_gapped` gates no route, so no edition is sold as "offline-capable" — offline capability is not a paid feature.
+
 SSO is not implemented yet, so it is deliberately absent from the table, and so is `health_recovery` (no auto-heal evaluator). Both are reserved entitlement codes that enforce nothing today, so no plan sells them. The host count is enforced; the user and Com0 message allowances on the published plans are billing metadata the dashboard shows, not hard walls.
+
+**Why the free tier is one host.** It is the honest reading of what the product is for: a single machine never needed ConMan, so multi-host *is* the product, and giving it away removes the only reason to ever pay. What Community does give you is the entire day-to-day surface on that host — logs, exec terminal, file browser, images, networks, volumes, alert rules, webhook and Com0 delivery, and Trivy scanning — with no account, no phone-home, and no time limit. It is a permanent single-host install, not a trial. If that trade is wrong for you, the gate is one constant away: `DefaultMaxHosts` in `backend/internal/models/license.go` plus the `community` plan in Licencia. Both must move together, since a published plan overrides the built-in default.
 
 ### Licensing, in plain terms
 

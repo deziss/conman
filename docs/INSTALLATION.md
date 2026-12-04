@@ -13,8 +13,9 @@
 The `.deb`/`.rpm` packages below are built for **amd64 only**. On arm64 hosts
 (Raspberry Pi, Apple Silicon VMs, most ARM VPSes) install the container image
 instead — `ghcr.io/deziss/conman-server` and `ghcr.io/deziss/conman-agent` are
-built for `linux/amd64` and `linux/arm64` by the release workflow from `v1.6.0`
-onward. Releases up to `v1.5.0` published `amd64` only; check what a tag actually
+built for `linux/amd64` and `linux/arm64` by the release workflow, starting with
+the first release tagged after `v1.5.0`. Releases up to `v1.5.0` published
+`amd64` only; check what a tag actually
 contains with:
 
 ```bash
@@ -25,9 +26,23 @@ docker buildx imagetools inspect ghcr.io/deziss/conman-server:latest | grep -i a
 
 ### Using .deb Package (Debian, Ubuntu)
 
+Fetch the newest published package instead of copying a version number out of
+these docs — hardcoded examples drift behind every release, and a stale filename
+is a 404 you have to debug:
+
 ```bash
-sudo dpkg -i conman-server_1.0.0_amd64.deb
+VER=$(curl -fsSL https://api.github.com/repos/deziss/conman/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
+curl -fsSLO "https://github.com/deziss/conman/releases/download/v${VER}/conman-server_${VER}_amd64.deb"
+sudo dpkg -i "conman-server_${VER}_amd64.deb"
 ```
+
+> **Availability.** Releases up to and including `v1.5.0` attached no
+> `.deb`/`.rpm` files at all — the release workflow only built container
+> images. The packaging job was added after `v1.5.0`, so the first release that
+> carries packages is the next one tagged. If `curl` returns 404, either use the
+> container image or
+> build the package locally with [`packaging/build-packages.sh`](../packaging/build-packages.sh).
+> Packages are **amd64 only** (see the architecture note above).
 
 This installs:
 - `/usr/bin/conman-server` -- server binary
@@ -42,8 +57,11 @@ A `conman` system user is created automatically.
 
 ### Using .rpm Package (RHEL, Fedora, CentOS)
 
+Same `VER` lookup as above, then:
+
 ```bash
-sudo rpm -i conman-server-1.0.0-1.x86_64.rpm
+curl -fsSLO "https://github.com/deziss/conman/releases/download/v${VER}/conman-server-${VER}-1.x86_64.rpm"
+sudo rpm -i "conman-server-${VER}-1.x86_64.rpm"
 ```
 
 Same file layout as the .deb package.
@@ -123,8 +141,11 @@ sudo firewall-cmd --reload
 
 ### Using .deb Package
 
+Using the same `VER` lookup as the [server section](#using-deb-package-debian-ubuntu):
+
 ```bash
-sudo dpkg -i conman-agent_1.0.0_amd64.deb
+curl -fsSLO "https://github.com/deziss/conman/releases/download/v${VER}/conman-agent_${VER}_amd64.deb"
+sudo dpkg -i "conman-agent_${VER}_amd64.deb"
 ```
 
 This installs:
@@ -136,7 +157,8 @@ This installs:
 ### Using .rpm Package
 
 ```bash
-sudo rpm -i conman-agent-1.0.0-1.x86_64.rpm
+curl -fsSLO "https://github.com/deziss/conman/releases/download/v${VER}/conman-agent-${VER}-1.x86_64.rpm"
+sudo rpm -i "conman-agent-${VER}-1.x86_64.rpm"
 ```
 
 ### Post-Install Configuration

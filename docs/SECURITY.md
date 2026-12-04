@@ -250,18 +250,21 @@ What the code does about it:
 
 ### Where the packaging falls short (do not claim otherwise)
 
-- `packaging/systemd/conman-agent.service` sets **`User=root`** with **no
-  `ProtectSystem`/`ProtectHome`/`NoNewPrivileges`/`ProtectKernelTunables`/
-  `PrivateTmp` directives**. The agent runs as a plain root systemd unit.
+- `packaging/systemd/conman-agent.service` runs as **`User=root`**. It is now
+  hardened (`NoNewPrivileges`, `ProtectSystem=strict` with an explicit
+  `ReadWritePaths`, `RestrictAddressFamilies`, `RestrictSUIDSGID`,
+  `RestrictRealtime`, `LockPersonality`) and verifies clean under
+  `systemd-analyze verify`, but hardening a root process is containment, not
+  least privilege. The unit file lists the stronger directives that were
+  considered and rejected, each with the reason.
 - **There is no rootless or dedicated-user mode today.** Rootless Podman *workloads*
   are supported (the agent talks to `/run/user/<uid>/podman/podman.sock`), which is
   not the same as the agent itself being unprivileged.
 - The agent image has **no `USER` directive**, so the container runs as root.
 
-A hardened unit is a small, honest change and is on the roadmap; until it lands,
-document the agent as **root-equivalent on its host** and scope its token and
-network access accordingly. Do not describe the agent as "least-privilege" or
-"unprivileged".
+Do not describe the agent as "least-privilege" or "unprivileged" — it is
+root-equivalent on its host, and its token and network access should be scoped
+on that assumption.
 
 ---
 
@@ -382,8 +385,9 @@ Stated plainly, with the honest phrasing to use publicly:
 | Podman in CLI mode (`RUNTIME_USE_CLI=true`) | **Severely degraded, not a fallback equal to the socket**: `ListContainers`, `InspectContainer`, `ListImages`, `ListNetworks`, `ListVolumes` are unimplemented and error out, so the dashboard comes up empty. Logs, exec, file browse, per-container stats, disk usage and events return `ErrNotSupported`. Start/stop/restart/kill/remove/pull work | "Use the Podman API socket; CLI mode only reaches a host that cannot expose a socket, and shows no inventory" |
 | Image update checks | Implemented for Docker only. Podman (both modes) and raw containerd return `HasUpdate: false` unconditionally | "Registry update checks on Docker hosts; the others honestly report no data rather than guessing" |
 | Trivy DB in air-gapped mode | Requires out-of-band seeding | "Offline scanning supported with a mirrored DB bundle" (`CONMAN_TRIVY_OFFLINE`) |
-| Multi-arch `.deb`/`.rpm` packages | `packaging/nfpm-*.yaml` pin `arch: amd64` and `build-packages.sh` builds no `GOARCH` variant, and packaging is not run by CI | "ARM installs use the container image; the .deb/.rpm is amd64-only" |
+| Multi-arch `.deb`/`.rpm` packages | `packaging/nfpm-*.yaml` pin `arch: amd64` and `build-packages.sh` builds no `GOARCH` variant. CI packages them per release, but only for amd64 | "ARM installs use the container image; the .deb/.rpm is amd64-only" |
 | Container image signing | No Cosign/Sigstore signature; provenance + SBOM attestations are attached, signatures are not | "Verify the digest and its provenance attestation; there is no signature to verify yet" |
+| Independent security audit | None has been performed. The hardening recorded in `CHANGELOG.md` is self-review plus tests, not third-party assurance | "No external audit yet. Tests and a written threat model exist; an audit does not" |
 
 The `containerd` row matters most for positioning: raw `containerd` is currently a
 **monitoring** story, not a management story. Marketing it as full parity would be
@@ -423,6 +427,18 @@ Until it changes, do not describe the agent as permissively licensed.
   `packaging/nfpm-agent.yaml` both pin `arch: amd64`, and
   `packaging/build-packages.sh` builds a single `GOARCH`. On ARM hosts use the
   container image, which *is* multi-arch (next bullet).
+- **Releases attach packages starting with the next tag.** Releases up to and
+  including `v1.5.0` attached no `.deb`/`.rpm` files at all — the release
+  workflow built only container images, while `INSTALLATION.md` told Debian and
+  RHEL users to `dpkg -i` a package that was never published. A `packages` job
+  now builds them and uploads them to the release (creating a *draft* release if
+  the tag has no release object, so hand-authored release notes are never
+  overwritten). If a tag predates this change, the download is a 404 and the
+  container image is the supported path.
+- **Releases are gated on tests.** `release.yml` runs a `test` job (backend and
+  agent `go vet` + `go test`, dashboard `tsc -b` + `vitest`) and both `images`
+  and `packages` declare `needs: test`. Pushing a tag can no longer publish an
+  image or package from a tree that `go test` rejects.
 - **Multi-architecture images, as of the next release.** `release.yml` now builds
   both images for `linux/amd64` and `linux/arm64`, so an ARM host (Raspberry Pi,
   Apple Silicon VM, most small self-hosted boxes) pulls a native image rather
