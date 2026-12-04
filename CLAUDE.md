@@ -96,6 +96,15 @@ Import is deliberately two calls (`agent/internal/agent/api_import_export.go`): 
 - `internal/runtime/runtime.go` - Runtime interface (abstraction over Docker/Podman/containerd)
 - `internal/runtime/docker.go` - Docker/Podman implementation
 
+**Runtime capability is not uniform, and the docs must not imply it is.** Verified by reading the providers:
+
+- **Docker** — full support.
+- **Podman** — full support *over its API socket* (the default; `NewPodmanProvider(socket, false)` delegates to `DockerProvider`). With `RUNTIME_USE_CLI=true` it is a degraded last resort: `ListContainers`, `InspectContainer`, `ListImages`, `ListNetworks`, `ListVolumes` return "not yet implemented" errors, so the dashboard renders empty, and logs / exec / file ops / per-container stats / disk usage / events return `ErrNotSupported`. Only start/stop/restart/kill/remove/pull/network-create work.
+- **containerd** — monitor-only. `ContainerStart`, `ContainerRestart`, `ContainerLogs`, `ContainerStatsStream`, `ExecInteractive`, `ListContainerFiles`, `DownloadContainerFile`, network inspect/create/remove/connect, `InspectVolume`/`RemoveVolume` and `SystemDiskUsage` all return `ErrNotSupported`; `ListNetworks`/`ListVolumes` return empty slices; compose requires `nerdctl`. Event subscription and inventory do work.
+- **Image update checks** are implemented for Docker only. Podman (both modes) and containerd return `HasUpdate: false` unconditionally.
+
+`README.md` carries the per-operation matrix and `docs/SECURITY.md` the limitations table — keep all three in sync when the runtime layer changes. The air-gapped/multi-runtime positioning depends on these being accurate, not aspirational.
+
 ### Frontend (`frontend/`)
 - `src/pages/` - Page components (Containers, Images, Networks, Volumes, Stacks, Dashboard, etc.)
 - `src/components/` - Reusable components (InspectModal, Terminal, FileBrowser, etc.)

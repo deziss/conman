@@ -1,0 +1,419 @@
+# Security and trust
+
+This document states what ConMan **actually does**, read from the code — not what
+a deployment guide would like to be true. Every claim here has a file reference.
+Where a control is missing, it says so, because an infra engineer deciding whether
+to attach a root Docker socket to an agent needs the gaps as much as the features.
+
+If you find a mismatch between this document and the code, that is a bug: report
+it (see [Reporting a vulnerability](#reporting-a-vulnerability)).
+
+**Contents** · [Threat model](#threat-model) · [Network topology](#network-topology-and-who-dials-whom) · [Authentication](#authentication) · [Authorization](#authorization-rbac) · [Egress: exactly what talks to what](#egress-exactly-what-talks-to-what) · [Secrets at rest](#secrets-at-rest) · [Docker socket privilege](#the-docker-socket-and-privilege) · [Audit log](#audit-log) · [Hardening defaults](#hardening-and-safe-by-default-behaviour) · [Scanning offline](#scanning-without-a-network) · [Known limitations](#known-limitations-read-first) · [Licence](#licence) · [SBOM and verification](#build-provenance-and-verification)
+
+---
+
+## Threat model
+
+What ConMan is designed against:
+
+- **A malicious or corrupt agent** cannot escalate: agent routes accept only the
+  shared agent token, are separately gated, and the server never trusts an agent's
+  reported inventory as an authorization input.
+- **A stolen or leaked stack `.env`** is contained: `.env` travels nowhere by
+  default and the secrets API is separately permissioned.
+- **A caller who can reach the server's port but has no credential** gets login,
+  version and health only. Everything else is 401.
+- **Directory traversal / archive bombs / SSRF / argv injection** are treated as
+  expected attacker behaviour, not accidents, and have specific defences (below).
+
+What ConMan is **not** designed against:
+
+- **A compromised host.** An agent runs with enough privilege to control its
+  container runtime. If that host is root-compromised, treat the agent token, its
+  cached licence lease and its stack files as exposed. The server must not treat
+  agent trust as equal to host trust.
+- **A malicious container image.** ConMan manages containers; it does not
+  sandbox them.
+- **Traffic analysis or supply-chain compromise** of the base images.
+  [Build provenance](#build-provenance-and-verification) lists what is and is not
+  signed today.
+
+---
+
+## Network topology and who dials whom
+
+The **agent dials the server**; the server does not open connections to agents in
+the push path. Agents register, heartbeat, and push inventory and metrics over
+HTTP (`agent/internal/agent/pusher.go`), and the server can additionally *scrape*
+an agent's Prometheus listener when it is allow-listed.
+
+### Transport: what to say honestly
+
+| Claim | Reality |
+|---|---|
+| Mutual TLS (client certificates) | **Not implemented.** There is no `ClientAuth`/`ClientCAs` configuration anywhere in the codebase. Do not advertise mTLS. |
+| Server-side TLS | **The ConMan server does not terminate TLS.** `backend/cmd/server/main.go` calls `ListenAndServe()` only. Put a TLS-terminating reverse proxy (or the bundled Kong in `docker-compose.scaled.yml`) in front of it for anything beyond loopback. |
+| Agent scrape listener TLS | **Yes.** Serving the scrape/API listener on a non-loopback address requires `AGENT_TLS_CERT` and `AGENT_TLS_KEY`, validated to be a matching pair at startup; the listener then serves HTTPS (`agent/internal/agent/security.go`, `validateScrapeListener`). Loopback may run plain HTTP for development. |
+| Agent → server transport security | **TLS required for non-loopback.** `CONMAN_SERVER_URL` must be HTTPS unless the host is loopback; `CONMAN_ALLOW_INSECURE_TRANSPORT=true` relaxes this *only* to private/loopback/link-local addresses and never to a resolved public or metadata address (`agent/internal/agent/security.go`). Do not enable it in production. |
+| Credential in the transport | Shared bearer/PSK token: `X-Agent-Token` (a `Bearer` header is also accepted), compared with `subtle.ConstantTimeCompare` (`agent/internal/agent/security.go`). It is a PSK, **not** a certificate — revocation means rotating the token on both sides. |
+
+Because both ends use a shared token rather than certificates, an attacker who
+reads the agent→server channel and knows the token *is* an agent. That is why
+HTTPS is mandatory off-loopback rather than recommended, and why DNS/TLS identity
+is checked before the token is ever sent.
+
+### SSRF and DNS-rebinding defences
+
+All server-initiated outbound calls go through one guarded transport
+(`backend/internal/service`, `NewOutboundHTTPClient`):
+
+- `DialContext` is replaced by a policy dialer, so the **resolved address**, not
+  the URL string, decides whether a connection is allowed.
+- `CheckRedirect` returns `http.ErrUseLastResponse` — **redirects are never
+  followed**, so a hostile endpoint cannot bounce a credentialed request into an
+  internal network.
+
+On the agent side, when insecure HTTP is explicitly opted into for a private
+server, the first fully validated private address is **pinned per hostname and
+port** for the agent's lifetime; a later DNS answer that drops the pinned address
+fails closed. That closes the classic rebinding swap (`good.internal → 127.0.0.1`
+after validation).
+
+---
+
+## Authentication
+
+| Surface | Credential | Notes |
+|---|---|---|
+| Human session | JWT, HS256, 24 h expiry, signed with `SECRET_KEY` (`backend/internal/api/auth.go`) | Rotate `SECRET_KEY` to invalidate all sessions. |
+| Programmatic | Scoped API keys with optional expiry; `X-API-Key` | Full key shown **once** at creation; only a prefix is stored/displayed afterwards (`backend/internal/api/user.go`). |
+| Break-glass admin | `X-Master-Key` = `MASTER_API_KEY` | Constant-time compared. Grants admin. Keep it out of images and CI logs. |
+| Agent | `X-Agent-Token` = server's `AGENT_TOKEN` | ≥ 32 chars enforced; registration and proxying are **disabled** rather than defaulted when unset. |
+| Stack webhooks | HMAC-SHA256 over the payload with the stack's secret | Timed/compared server-side (`backend/internal/api/stacks.go`). |
+| com0 delivery callbacks | HMAC-SHA256 with `COM0_WEBHOOK_SECRET` | Endpoint is **not mounted at all** when the secret is empty, so there is no anonymous "marked delivered" sink. |
+
+**No insecure defaults.** `SECRET_KEY`, `MASTER_API_KEY` and `AGENT_TOKEN` have no
+usable default in the shipped templates: `.env.example` leaves them blank and
+startup fails closed. The historical placeholder `your-secret-key-here` is present
+in the code specifically so it can be *detected and refused*
+(`agent/internal/agent/security.go`), not accepted.
+
+There is **no default password**. `ADMIN_PASSWORD` is required only to create the
+first administrator in an empty database and is never reapplied on restart.
+
+### Brute force and abuse
+
+- `/api/v1/auth/login` is behind a per-client-IP token bucket: 0.5 req/s, burst 10
+  (`middleware.NewRateLimiter(0.5, 10)` in `backend/cmd/server/main.go`). The
+  limiter map is bounded and refuses *new* keys rather than growing without limit.
+- Login burns a bcrypt comparison against a fixed dummy hash when the user does not
+  exist, so response timing does not reveal valid accounts.
+- Password policy is enforced on creation (minimum length, character classes, and
+  within bcrypt's 72-byte limit).
+
+### Not implemented
+
+- **No OIDC / SAML / LDAP / social login.** Authentication is local accounts, API
+  keys and the master key only. `models/license.go` reserves an `sso` feature code;
+  the comment beside it states plainly that no OIDC/SAML/Keycloak login exists, and
+  it must not be sold until it does. **Do not advertise SSO.** This is the single
+  most-requested enterprise gap.
+- **No security response headers are set by the Go server** (no
+  `Content-Security-Policy`, `X-Frame-Options`, `Strict-Transport-Security`,
+  `X-Content-Type-Options`). If you terminate TLS at a proxy, add them there;
+  until then, do not claim HSTS or CSP.
+- **No CSRF token.** Browser auth is a bearer `Authorization` header rather than a
+  cookie, which is why cookie-based CSRF does not apply — but that also means a
+  cross-origin *script* with a token in scope can act. Keep `CORS_ORIGINS` minimal;
+  it defaults to localhost origins only.
+
+---
+
+## Authorization (RBAC)
+
+Authorization is Casbin-backed and enforced **per route group**, so a hidden UI
+page is never the only control (`backend/internal/api/agents.go` wraps the whole
+agent-proxied stack group, for example).
+
+Two honest caveats:
+
+- **Multi-role RBAC is licence-gated.** Only the `admin` role exists on Community
+  and Pro; `middleware.RequireRole` returns 403 for every other role with an
+  explicit "requires an Enterprise license" message (`backend/internal/api/auth.go`).
+  Say "single implicit admin role out of the box; multi-role on Enterprise", not
+  "RBAC included".
+- **Feature gating is real but must be kept honest.** Codes enforced today:
+  `stacks`, `alerts`, `multi_host`, `update_check`, `trivy`, `com0_alerts`, `api`,
+  `rbac`, `audit_logs`, `air_gapped`. `health_recovery` and `sso` are reserved and
+  enforced by nothing usable yet. `docs/CONFIGURATION.md` records the authoritative
+  list; keep this document and `licencia/conman-features.json` in step with it.
+
+Sensitive reads are deliberately separated: `stacks_secrets:read` is required for
+stack environment values, and the audit trail requires
+`admin`/`audit_logs` rather than being visible to API-key holders and viewers.
+
+---
+
+## Egress: exactly what talks to what
+
+Every hardcoded remote host in the Go code, enumerated:
+
+| Destination | When it is contacted | Opt-out |
+|---|---|---|
+| `com0.deziss.com` | **Only if `COM0_API_KEY` is set.** `com0.NewClient` refuses an empty API key, so with no key there is no client and no dial. `COM0_API_URL` defaults to this host. | `COM0_API_URL` + no `COM0_API_KEY` = never dialled |
+| `licencia.deziss.com` | Licence validation, **only if `LICENCIA_URL` is set** (`buildClient` returns nil when it is empty). The hardcoded URL is a fallback for the *plans catalogue* request, and that request additionally requires `LICENCIA_API_KEY`; without it the bundled catalogue is served and no call is made (`backend/internal/api/license.go`, `fetchLivePlans`). | `LICENCIA_URL=` and no `LICENCIA_API_KEY` = offline mode |
+| `registry-1.docker.io`, `ghcr.io`, `quay.io`, `auth.docker.io` | Image update checks ("is there a newer tag?") — `backend/internal/service/registry.go`. This is a registry query for *your* images, not a ConMan beacon. | Licence feature `update_check` (Community-off); or no egress |
+| The image registry of whatever you scan/pull | Normal runtime pull behaviour | n/a |
+| Trivy database CDN | Only on a **non-offline** scan (see below) | `CONMAN_TRIVY_OFFLINE=true` |
+
+**There is no product analytics, crash reporting, "phone home" or usage
+telemetry.** Nothing is sent to Deziss unless you configure a licence or
+notification integration, and both are explicit credentials you mint.
+
+To verify this yourself rather than trusting this table, run the server with no
+egress and confirm it starts and operates:
+
+```bash
+# Start the server with the network disabled; it must come up and serve.
+docker run --rm --network none \
+  -e SECRET_KEY="$(openssl rand -hex 32)" \
+  -e MASTER_API_KEY="$(openssl rand -hex 32)" \
+  -e ADMIN_PASSWORD="$(openssl rand -base64 24)" \
+  -e AGENT_TOKEN="$(openssl rand -hex 32)" \
+  ghcr.io/deziss/conman-server:latest
+```
+
+With `LICENCIA_URL` unset, licensing runs from a previously verified signed lease
+("offline lease") rather than reaching out. An air-gapped installation is a
+supported configuration, not a degraded one.
+
+---
+
+## Secrets at rest
+
+| Data | Storage |
+|---|---|
+| User passwords | bcrypt (`backend/internal/api/user.go`). |
+| API keys | Stored server-side; the plaintext is returned once at creation and only a short prefix is kept for display. |
+| Agent token, `SECRET_KEY`, `MASTER_API_KEY` | Environment only; never written to the database. |
+| Stack `.env` files | **Plaintext on disk**, under the agent's stack storage root, because `docker compose` requires a readable env file. This is real, unavoidable, and must be disclosed. Protect it with filesystem permissions: the directory is `0700`-style root-owned under `/var/lib/conman`. |
+| Database (SQLite default) | Plaintext file. It contains stack environments, alert channels and users. Postgres is supported for shared/production deployments; `docker-compose.scaled.yml` refuses to start without `POSTGRES_PASSWORD`. |
+| git credentials for import/export | **Never persisted.** Accepted per request, zeroed as soon as the clone returns, scrubbed from logs and from the provenance sidecar by `GitAuth.String()`/`redactURL`, and a URL with embedded credentials is rejected outright. |
+
+Ordinary environment/stack list responses omit stored tokens, and environment
+*values* need the separate `stacks_secrets:read` permission.
+
+### Export cannot leak the environment by accident
+
+`.env` is excluded from every zip and git export unless explicitly requested, and
+when requested, the UI names the exact variables before confirming. Because ConMan
+snapshots `.env` → `.env.bak` before each deploy, the exclusion list also covers
+`*.bak`, `*.tmp`, `.conman.spec.json` and `.conman.import.json` — those stay
+excluded **even under explicit include**, because publishing an old secret is never
+the intent (`IsInternalStackFile`, `agent/internal/stack/safepath.go`). Git history
+is permanent, so an export filter that leaks once leaks forever.
+
+---
+
+## The Docker socket and privilege
+
+The socket is the sharpest edge in the product, so it gets its own section.
+
+**Anyone who can write to the Docker socket is root on that host.** That is a
+property of Docker, not of ConMan, and ConMan does not pretend otherwise.
+
+What the code does about it:
+
+- The standalone compose file mounts the socket **read-only**
+  (`/var/run/docker.sock:/var/run/docker.sock:ro`, `docker-compose.agent.yml`).
+  The simple local-agent Compose file mounts it read-write, because that agent
+  also *deploys* stacks.
+- The Trivy sidecar mounts the socket, so **the Trivy image must be
+  digest-pinned**. `CONMAN_TRIVY_IMAGE` is validated to be `name@sha256:<64 hex>`;
+  unpinned or empty makes scanning fail closed rather than pull a mutable tag
+  (`validateTrivyImageReference`). Its RPC listener binds the container's own
+  loopback (`127.0.0.1:4954`), not `0.0.0.0`, because a socket-backed RPC exposed
+  to the network is a remote root.
+- The agent refuses to bind the scrape/API listener on a public, unspecified or
+  link-local address without a valid TLS pair. Public listeners stay fail-closed.
+- The agent's own `/api/*` surface, `/prom/metrics` and WebSocket routes all
+  require the token; `/health` alone is unauthenticated and returns only liveness.
+
+### Where the packaging falls short (do not claim otherwise)
+
+- `packaging/systemd/conman-agent.service` sets **`User=root`** with **no
+  `ProtectSystem`/`ProtectHome`/`NoNewPrivileges`/`ProtectKernelTunables`/
+  `PrivateTmp` directives**. The agent runs as a plain root systemd unit.
+- **There is no rootless or dedicated-user mode today.** Rootless Podman *workloads*
+  are supported (the agent talks to `/run/user/<uid>/podman/podman.sock`), which is
+  not the same as the agent itself being unprivileged.
+- The agent image has **no `USER` directive**, so the container runs as root.
+
+A hardened unit is a small, honest change and is on the roadmap; until it lands,
+document the agent as **root-equivalent on its host** and scope its token and
+network access accordingly. Do not describe the agent as "least-privilege" or
+"unprivileged".
+
+---
+
+## Audit log
+
+`Activity` records actor, actor type (`user`/`system`/`engine`/`external`), entity
+type, action, severity, target, details, exit code and timestamp
+(`backend/internal/models/models.go`), including logins with source IP and API-key
+lifecycle events.
+
+Be precise about what it is **not**: it is an application-level activity trail in
+the primary database, **not** an append-only, hash-chained, tamper-evident audit
+log. There is no signing, no WORM store and no export/sign attestation. An
+operator with database write access can alter or delete rows. If your compliance
+boundary requires tamper evidence, ship the rows to external append-only storage.
+Read access is restricted (`admin` plus the `audit_logs` feature) so at least the
+trail is not casually visible or writable by ordinary API roles.
+
+---
+
+## Hardening and safe-by-default behaviour
+
+These are the defaults that hold today, worth listing in evaluation material:
+
+- **Fail-closed startup**: refuses to boot without strong `SECRET_KEY` /
+  `MASTER_API_KEY` / `AGENT_TOKEN`; no default administrator password.
+- **Constant-time comparison** for agent tokens and the master key.
+- **Redirects never followed** on any server-initiated HTTP call; address-policy
+  dialing instead of URL-string checks.
+- **Import path safety before any syscall**: absolute paths, drive letters, `..`
+  segments, embedded NULs and backslash-smuggled separators are rejected;
+  containment is checked against *resolved* roots so the root itself cannot be a
+  symlink; archive entries are validated **before** extraction and symlink/device/
+  FIFO members are refused, not sanitised.
+- **Archive limits**: 2 000 entries, 8 MiB per file, 64 MiB total, 200:1 declared
+  expansion ratio — re-checked against bytes *actually read*, so a lying header
+  cannot buy extra disk.
+- **`CONMAN_IMPORT_ROOTS`** gates directory imports *and* `file://` git remotes in
+  both directions. Unset means only the agent's own stack storage root, never
+  "anything on this host" — otherwise directory import becomes a way to copy
+  `/etc` into a stack and download it.
+- **argv injection guards**: image references are validated against the OCI
+  character set before reaching `exec.Command`, so a reference cannot become a
+  Trivy flag; `ps` operands are allow-listed to option-free forms.
+- **WebSocket origin pinning**: cross-origin sockets are refused unless the exact
+  origin is in `AGENT_TRUSTED_ORIGINS`, which blocks cross-site WebSocket hijacking
+  from a page an operator happens to have open.
+- **Licensing responses are cryptographically verified** (RFC 9421 response
+  signature + signed offline lease) with verification **on by default**; an
+  unsigned `{"valid":true}` is rejected, because that is exactly what a
+  man-in-the-middle would send. Disabling it logs a warning.
+- **Prometheus `/metrics` requires loopback or the master key** unless you
+  explicitly set `METRICS_PUBLIC=true`.
+- **CORS defaults to localhost origins only.**
+
+---
+
+## Scanning without a network
+
+Trivy downloads its vulnerability database before its first scan, so on a host with
+no egress every scan failed after burning the whole timeout. That is fixed:
+
+```bash
+CONMAN_TRIVY_OFFLINE=true
+```
+
+With it set (server and agent), scans add
+`--skip-db-update --skip-java-db-update --offline-scan`, the long-lived Trivy
+server container adds `--skip-update`, and nothing is fetched. The database must be
+seeded into the `conman-trivy-cache` volume out of band, e.g. from a connected
+staging host:
+
+```bash
+# Connected host: populate the cache, then export it.
+docker run --rm -v conman-trivy-cache:/root/.cache \
+  aquasec/trivy@sha256:<digest> image --download-db-only
+docker run --rm -v conman-trivy-cache:/cache -v "$PWD":/out alpine \
+  tar -czf /out/trivy-db.tar.gz -C /cache .
+
+# Air-gapped host: import it into the same volume name.
+docker run --rm -v conman-trivy-cache:/cache -v "$PWD":/in alpine \
+  tar -xzf /in/trivy-db.tar.gz -C /cache
+```
+
+Schedule the transfer on whatever media your policy allows. Offline mode is
+deliberately opt-in: silently scanning against a stale database without saying so
+would be worse than failing, so the flag also means accepting that findings age at
+the rate you refresh the bundle.
+
+---
+
+## Known limitations (read first)
+
+Stated plainly, with the honest phrasing to use publicly:
+
+| Area | Status | Say this instead |
+|---|---|---|
+| mTLS between agent and server | Not implemented | "TLS with a pinned shared token; certificate-based mutual auth is on the roadmap" |
+| Server TLS termination | Not built in | "Terminates at your reverse proxy / bundled Kong" |
+| OIDC / SAML / LDAP | Not implemented | "Local accounts + scoped API keys; SSO is planned" |
+| Multi-role RBAC off Enterprise | 403 for non-admin | "Single admin role on Community/Pro" |
+| Security headers (CSP/HSTS/…) | Not set by the app | "Set at your proxy today" |
+| Agent runs as root, no systemd hardening | `User=root`, no isolation directives | "Agent is root-equivalent on its host; scoped token + network ACLs" |
+| Audit log tamper evidence | None | "Application-level trail; export for WORM retention" |
+| Raw `containerd` write path | **Read-only for lifecycle**: `ContainerStart`, `ContainerRestart`, `ContainerLogs`, `ContainerStatsStream`, `ExecInteractive`, `ListContainerFiles`, `DownloadContainerFile`, volume/network inspection, `SystemDiskUsage` all return `ErrNotSupported`; `ListNetworks`/`ListVolumes` return empty; compose needs `nerdctl` | "Inventory and monitoring on raw containerd; start/stop/logs/exec are Docker and Podman only today" |
+| Podman in CLI mode (`RUNTIME_USE_CLI=true`) | **Severely degraded, not a fallback equal to the socket**: `ListContainers`, `InspectContainer`, `ListImages`, `ListNetworks`, `ListVolumes` are unimplemented and error out, so the dashboard comes up empty. Logs, exec, file browse, per-container stats, disk usage and events return `ErrNotSupported`. Start/stop/restart/kill/remove/pull work | "Use the Podman API socket; CLI mode only reaches a host that cannot expose a socket, and shows no inventory" |
+| Image update checks | Implemented for Docker only. Podman (both modes) and raw containerd return `HasUpdate: false` unconditionally | "Registry update checks on Docker hosts; the others honestly report no data rather than guessing" |
+| Trivy DB in air-gapped mode | Requires out-of-band seeding | "Offline scanning supported with a mirrored DB bundle" (`CONMAN_TRIVY_OFFLINE`) |
+| Container image signing / SBOM / provenance | Not produced in CI today | "Verify digests from the release page; signing is planned" |
+
+The `containerd` row matters most for positioning: raw `containerd` is currently a
+**monitoring** story, not a management story. Marketing it as full parity would be
+discovered within five minutes by the exact audience the positioning targets.
+`README.md` carries the full per-operation matrix; keep the two in sync when the
+runtime layer changes.
+
+---
+
+## Licence
+
+- **Server: AGPL-3.0-or-later.** The network clause applies: offer source for a
+  modified version you let others use over a network.
+- **Agent: AGPL-3.0-or-later today** (`packaging/nfpm-agent.yaml` declares it; there
+  is no separate agent licence file).
+
+**The open question worth deciding deliberately:** the agent runs on customer
+production hosts, sometimes inside a larger proprietary system, and AGPL's network
+clause is the term legal review is most likely to flag. Relicensing the *agent* to
+Apache-2.0 while keeping the server AGPL is a common open-core shape, and it removes
+that friction without giving up server-side protection. It requires either explicit
+contributor licence agreements or a clean history for every agent file, so it is a
+decision to make consciously with all contributors — not a `sed` on a licence header.
+Until it changes, do not describe the agent as permissively licensed.
+
+---
+
+## Build provenance and verification
+
+- Images are published to GHCR per release: `ghcr.io/deziss/conman-server`
+  (unified dashboard + API) and `ghcr.io/deziss/conman-agent`, tagged with the
+  version, `<major>.<minor>` and `latest`, built by
+  `.github/workflows/release.yml`.
+- **Pin by digest.** Every image reference ConMan itself runs is digest-pinned for
+  exactly this reason (the Trivy image is enforced, not merely recommended).
+- **Not currently produced:** Cosign signatures, SLSA provenance attestations,
+  SBOMs, and multi-architecture (`linux/arm64`) builds — the release workflow
+  publishes the builder's native architecture only. If you need ARM64 or verified
+  provenance, say so before adopting; both are straightforward CI additions and are
+  tracked as gaps, not as existing features.
+
+---
+
+## Reporting a vulnerability
+
+Open a **private security advisory** on the repository
+(`github.com/deziss/conman` → Security → Report a vulnerability) rather than a
+public issue. Include the version (`GET /api/v1/version`, and `agent_version`
+on `GET /api/v1/agents`) and your runtime
+configuration (Docker/Podman/containerd, rootful/rootless). We aim to acknowledge
+within 3 business days and will credit reporters unless you prefer not to be named.
+
+Please do not open a public issue for anything that can escalate to a host. In
+particular: anything involving the Docker socket, the agent token, or stack
+environment files.

@@ -22,6 +22,9 @@ interface Host {
     status: string;
     mode?: string;
     runtime_type?: string;
+    /** ConMan build the agent reported at registration; absent for agents
+     *  registered before the server recorded it. */
+    agent_version?: string;
     last_heartbeat?: string;
     last_report?: string;
     containers?: any[];

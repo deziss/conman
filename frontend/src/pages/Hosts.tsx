@@ -243,6 +243,12 @@ export const Hosts = () => {
                                                 <p className="text-slate-800 dark:text-slate-300 font-medium">{host.mode || 'hybrid'}</p>
                                             </div>
                                             <div>
+                                                <p className="text-slate-500">Agent version</p>
+                                                <p className="text-slate-800 dark:text-slate-300 font-medium font-mono">
+                                                    {host.agent_version || 'unknown'}
+                                                </p>
+                                            </div>
+                                            <div>
                                                 <p className="text-slate-500">Last Report</p>
                                                 <p className="text-slate-800 dark:text-slate-300 font-medium">{formatTimeAgo(host.last_report || '')}</p>
                                             </div>

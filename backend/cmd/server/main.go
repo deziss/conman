@@ -4,6 +4,7 @@ import (
 	"conman-backend/internal/alerts"
 	"conman-backend/internal/api"
 	"conman-backend/internal/authz"
+	"conman-backend/internal/buildinfo"
 	"conman-backend/internal/config"
 	"conman-backend/internal/license"
 	"conman-backend/internal/metrics"
@@ -33,6 +34,20 @@ import (
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
+
+// handleVersion serves the public build version. An operator running an
+// air-gapped fleet needs to confirm what is deployed before authenticating,
+// and a supply-chain audit needs to match a running container to a release
+// tag. It deliberately exposes only the version: no host details, paths, or
+// runtime/driver versions.
+func handleVersion(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	json.NewEncoder(w).Encode(map[string]string{
+		"app":     buildinfo.AppName,
+		"version": buildinfo.Version,
+	})
+}
 
 func ensureInitialAdmin(db *gorm.DB, email, password string) error {
 	var existingAdmin models.User
@@ -440,6 +455,13 @@ func main() {
 			"checks": checks,
 		})
 	})
+
+	// Version endpoint (public).
+	// An operator running an air-gapped fleet needs to confirm what is actually
+	// deployed without authenticating first, and a supply-chain audit needs to
+	// match a running container against a release tag. Deliberately exposes
+	// only the build version: no host details, no paths, no runtime versions.
+	r.Get("/api/v1/version", handleVersion)
 
 	// Prometheus metrics endpoint.
 	// security: metrics expose request rates, agent/container counts and

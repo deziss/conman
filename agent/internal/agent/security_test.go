@@ -670,6 +670,33 @@ func TestValidateTrivyImageReference(t *testing.T) {
 	}
 }
 
+func TestTrivyScanArgsOffline(t *testing.T) {
+	pinned := "aquasec/trivy:0.68.2@sha256:" + strings.Repeat("a", 64)
+
+	online := strings.Join(trivyScanArgs(pinned, "nginx:1.27", false), " ")
+	if strings.Contains(online, "--offline-scan") || strings.Contains(online, "--skip-db-update") {
+		t.Fatalf("online scan must not suppress database updates: %s", online)
+	}
+	if !strings.Contains(online, pinned) || !strings.HasSuffix(online, "nginx:1.27") {
+		t.Fatalf("online scan argv wrong: %s", online)
+	}
+
+	off := strings.Join(trivyScanArgs(pinned, "nginx:1.27", true), " ")
+	for _, flag := range []string{"--offline-scan", "--skip-db-update", "--skip-java-db-update"} {
+		if !strings.Contains(off, flag) {
+			t.Errorf("offline scan missing %s: %s", flag, off)
+		}
+	}
+	// The socket mount and the pinned image must survive the refactor, and the
+	// scanned reference has to stay the last argv so it cannot be read as a flag.
+	if !strings.Contains(off, "-v /var/run/docker.sock:/var/run/docker.sock") {
+		t.Errorf("offline scan lost the socket mount: %s", off)
+	}
+	if !strings.HasSuffix(off, "nginx:1.27") {
+		t.Errorf("image reference must be last: %s", off)
+	}
+}
+
 func TestScanImageRejectsMutableTrivyImage(t *testing.T) {
 	a := &Agent{cfg: &Config{TrivyImage: "aquasec/trivy:latest"}}
 	req := httptest.NewRequest(http.MethodGet, "/api/images/scan?image=target", nil)

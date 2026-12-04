@@ -1685,12 +1685,11 @@ func (a *Agent) handleScanImage(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	var stdout, stderr bytes.Buffer
-	cmd := exec.CommandContext(ctx, "docker", "run", "--rm",
-		"-v", "/var/run/docker.sock:/var/run/docker.sock",
-		"-v", "conman-trivy-cache:/root/.cache/",
-		a.cfg.TrivyImage,
-		"image", "--format", "json", "--quiet", imageRef,
-	)
+	// An offline scan reads only the database already mounted in the cache
+	// volume. Without this a disconnected host spends the whole 3-minute
+	// window failing to download a database, which makes "scanning works
+	// air-gapped" a claim we could not make.
+	cmd := exec.CommandContext(ctx, "docker", trivyScanArgs(a.cfg.TrivyImage, imageRef, a.cfg.TrivyOffline)...)
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 

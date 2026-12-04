@@ -74,6 +74,11 @@ type Config struct {
 	// TrivyImage must be pinned by digest and is required only when image scanning is invoked.
 	TrivyImage string `json:"trivy_image"`
 
+	// TrivyOffline makes scans run from the pre-seeded vulnerability database
+	// instead of fetching one. Without it a scan on a disconnected host fails
+	// after a long timeout, because Trivy tries to download its DB first.
+	TrivyOffline bool `json:"trivy_offline"`
+
 	// containerd-specific
 	ContainerdNamespace string `json:"containerd_namespace"` // default "default"
 
@@ -115,6 +120,7 @@ func LoadConfig() (*Config, error) {
 		AdvertisedAddress:            getEnv("ADVERTISED_ADDRESS", ""),
 		TrustedOrigins:               parseCSV(getEnv("AGENT_TRUSTED_ORIGINS", "")),
 		TrivyImage:                   getEnv("CONMAN_TRIVY_IMAGE", ""),
+		TrivyOffline:                 parseBool(getEnv("CONMAN_TRIVY_OFFLINE", "false")),
 	}
 
 	// Auto-detect runtime if set to "auto" or socket path is empty

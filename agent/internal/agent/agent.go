@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"conman-agent/internal/buildinfo"
 	"conman-agent/internal/runtime"
 	"conman-agent/internal/stack"
 	"conman-agent/pkg/protocol"
@@ -400,6 +401,11 @@ func (a *Agent) healthStatusLocked() string {
 }
 
 // HTTP Handlers
+// handleHealth is deliberately minimal and is served without authentication
+// (see TestScrapeHandlerProtectsAllAPIPathsAndKeepsHealthMinimal): the scrape
+// listener can be reachable from a network segment, and an unauthenticated
+// endpoint is not where a build version belongs. Agent version travels in the
+// registration payload and is reported by the authenticated /api/info.
 func (a *Agent) handleHealth(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write([]byte("{\"status\":\"ok\"}\n"))
@@ -415,6 +421,7 @@ func (a *Agent) handleInfo(w http.ResponseWriter, r *http.Request) {
 		"agent_name": a.cfg.AgentName,
 		"host_info":  a.hostInfo,
 		"registered": a.registered,
+		"version":    buildinfo.Version,
 	})
 }
 

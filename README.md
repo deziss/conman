@@ -10,7 +10,7 @@
 [![Go](https://img.shields.io/badge/go-1.24-00ADD8?logo=go&logoColor=white)](backend/go.mod)
 [![React](https://img.shields.io/badge/react-19-61DAFB?logo=react&logoColor=black)](frontend/package.json)
 
-[Quick start](#quick-start) · [Features](#what-you-get) · [Installation](docs/INSTALLATION.md) · [Configuration](docs/CONFIGURATION.md) · [Agent security](agent/README.md) · [API](docs/API.md)
+[Quick start](#quick-start) · [Features](#what-you-get) · [Installation](docs/INSTALLATION.md) · [Configuration](docs/CONFIGURATION.md) · [Security](docs/SECURITY.md) · [Agent security](agent/README.md) · [API](docs/API.md)
 
 ![Conman dashboard showing four hosts with live CPU, memory, and disk usage](docs/images/dashboard.png)
 
@@ -28,7 +28,10 @@ A lightweight agent runs on each host and pushes its inventory and metrics to a 
 
 - Run containers on several hosts and want one view across them
 - Use Podman or containerd and can't use Docker-only tools
-- Want to self-host on your own infrastructure with no telemetry and no external dependencies
+- Want to self-host on your own infrastructure with no telemetry and no mandatory
+  external calls — the optional Deziss integrations (licensing, alerts) are inert
+  until you supply their keys, and every outbound destination is listed in
+  [Security](docs/SECURITY.md#egress-exactly-what-talks-to-what)
 - Need an audit trail and per-role permissions over who can touch production containers
 
 **It is probably not what you want if** you run a single laptop's worth of containers (`docker ps` is fine) or you need a full Kubernetes control plane (Conman monitors containerd nodes, it doesn't schedule pods).
@@ -38,7 +41,7 @@ A lightweight agent runs on each host and pushes its inventory and metrics to a 
 | | |
 |---|---|
 | **Multi-host fleet view** | Every agent reports CPU, memory, and disk in near real time. Switch hosts from one dropdown. |
-| **Three runtimes, one UI** | Agents auto-detect Docker, Podman (including rootless), or containerd (namespace-aware) at startup. |
+| **Three runtimes detected, two fully managed** | Agents auto-detect Docker, Podman (including rootless), or containerd (namespace-aware) at startup. Docker and Podman-over-its-API-socket get the full lifecycle; raw containerd is currently monitor-only — see [runtime support](#runtime-support). |
 | **Full container lifecycle** | Start, stop, restart, kill, remove, and prune. Inspect config, browse the filesystem, and upload or download files. |
 | **Live logs and terminal** | Streaming logs with search and structured parsing, plus a real `xterm.js` shell into any running container. |
 | **Images, networks, volumes** | Pull, tag, and prune images; inspect networks and IPAM config; see volume sizes and what references them. |
@@ -48,6 +51,44 @@ A lightweight agent runs on each host and pushes its inventory and metrics to a 
 | **Vulnerability scanning** | On-demand and scheduled Trivy scans with CVE breakdown and severity filtering. |
 | **RBAC and audit log** | Casbin-backed roles across every resource, plus an activity log of who did what. |
 | **Metrics and API** | Prometheus endpoint, a documented REST API, and scoped API keys with expiry. |
+
+### Runtime support
+
+The agent auto-detects the runtime on each host. What you can then do depends on
+which one it found, and pretending otherwise wastes your time, so here is the
+actual matrix, read off the runtime implementations.
+
+| | Docker | Podman (API, default) | Podman (`RUNTIME_USE_CLI=true`) | containerd |
+|---|---|---|---|---|
+| List / inspect containers | yes | yes | **no** (not implemented) | yes |
+| Host inventory and metrics | yes | yes | yes | yes |
+| Per-container live stats | yes | yes | **no** | **no** |
+| Start / stop / restart / kill / remove | yes | yes | yes | **no** |
+| Live logs | yes | yes | **no** | **no** |
+| Exec terminal | yes | yes | **no** | **no** |
+| File browse / download | yes | yes | **no** | **no** |
+| Networks | yes | yes | partial (create works, listing does not) | **no** (containerd has no built-in networking) |
+| Volumes | yes | yes | partial (create/remove work, listing does not) | **no** |
+| Compose stacks | yes | yes | yes | only with `nerdctl` installed |
+| Image update checks | yes | **no** (always "no update") | **no** | **no** |
+| Live container events | yes | yes | **no** | yes |
+
+Two things to take away:
+
+**Podman works well over its API socket and poorly in CLI mode.** The default
+path uses Podman's Docker-compatible socket (`/run/user/1000/podman/podman.sock`
+or `/run/podman/podman.sock`, both auto-detected) and gets near-complete parity.
+`RUNTIME_USE_CLI=true` is a degraded last resort: it can start, stop, restart and
+pull, but it cannot list or inspect containers, so you get an empty dashboard.
+Enable it only if the socket is genuinely unavailable. Image update checks are
+stubbed for both Podman modes.
+
+**containerd is monitor-only today.** Discovery, namespace-aware inventory,
+image listing and host metrics work; every mutating operation returns
+"not supported", and networks/volumes come back empty because containerd has no
+built-in equivalents. That answers *"what is running across my containerd
+fleet"*, which is a weaker claim than *"manage it"*. Scheduling pods is
+permanently out of scope — that is what Kubernetes is for.
 
 <details>
 <summary><strong>More screenshots</strong></summary>

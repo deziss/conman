@@ -637,6 +637,27 @@ func normalizeIP(ip net.IP) net.IP {
 	return ip
 }
 
+// trivyScanArgs builds the `docker run` argv for one image scan.
+//
+// offline adds the flags that stop Trivy fetching its vulnerability database:
+// it downloads one before the first scan, so on a host with no egress every
+// scan fails after burning the whole timeout. In offline mode Trivy reads only
+// the database already in conman-trivy-cache, seeded out of band
+// (docs/SECURITY.md). The image reference stays last and the image itself is
+// validated by the caller, so nothing here is built from user input.
+func trivyScanArgs(trivyImage, imageRef string, offline bool) []string {
+	args := []string{"run", "--rm",
+		"-v", "/var/run/docker.sock:/var/run/docker.sock",
+		"-v", "conman-trivy-cache:/root/.cache/",
+		trivyImage,
+		"image", "--format", "json", "--quiet",
+	}
+	if offline {
+		args = append(args, "--offline-scan", "--skip-db-update", "--skip-java-db-update")
+	}
+	return append(args, imageRef)
+}
+
 func validateTrivyImageReference(imageRef string) error {
 	imageRef = strings.TrimSpace(imageRef)
 	const digestPrefix = "@sha256:"

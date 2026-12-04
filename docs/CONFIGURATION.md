@@ -151,6 +151,7 @@ works; the table below is the reference for the variables themselves.
 | `SCRAPE_ALLOW_INSECURE_PLAINTEXT` | `false` | Explicit opt-in for private-network plaintext listeners; never use for public-facing deployments |
 | `AGENT_TRUSTED_ORIGINS` | *(empty)* | Comma-separated browser origins allowed to open this agent's WebSocket endpoints (e.g. `https://conman.example`). Without it, only the listener's own origin is accepted, which blocks cross-site WebSocket hijacking from a page the operator happens to visit |
 | `CONMAN_TRIVY_IMAGE` | *(empty)* | Trivy image used for agent-side scans. Must be pinned as `name@sha256:<64-hex-digest>`; unpinned or empty makes scanning fail closed rather than pull a mutable tag, because that image runs with the Docker socket mounted |
+| `CONMAN_TRIVY_OFFLINE` | `false` | Scan against the vulnerability database already in `conman-trivy-cache` and never download one. Set this on hosts with no egress, or every scan fails after burning the 3-minute timeout. Seed the database first — see [Scanning without a network](SECURITY.md#scanning-without-a-network) |
 | `CONMAN_DATA_DIR` | `/var/lib/conman` (or `~/.config/conman`) | Persistent host directory for stacks, specs, and state storage |
 | `CONMAN_IMPORT_ROOTS` | *(empty — stack storage root only)* | Path list of directories stack import may read from, and the allow-list for `file://` git repositories used as clone **or** push targets. Unset means only the agent's own stack storage root is importable. See [Stack Import and Export](#stack-import-and-export). |
 

@@ -1,8 +1,12 @@
 package main
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
+	"conman-backend/internal/buildinfo"
 	"conman-backend/internal/models"
 
 	"github.com/glebarez/sqlite"
@@ -25,6 +29,37 @@ func bootstrapTestDB(t *testing.T) *gorm.DB {
 		t.Fatal(err)
 	}
 	return db
+}
+
+func TestHandleVersionReportsBuildVersionWithoutAuth(t *testing.T) {
+	// The release smoke test and air-gapped operators both read this route
+	// before any credential exists, so it must answer anonymously and must
+	// carry the ldflags-injected version rather than a stale constant.
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/version", nil)
+	rec := httptest.NewRecorder()
+	handleVersion(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Errorf("Cache-Control = %q, want no-store", got)
+	}
+
+	var body map[string]string
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("body %q is not JSON: %v", rec.Body.String(), err)
+	}
+	if body["version"] != buildinfo.Version {
+		t.Errorf("version = %q, want %q", body["version"], buildinfo.Version)
+	}
+	if body["app"] != buildinfo.AppName {
+		t.Errorf("app = %q, want %q", body["app"], buildinfo.AppName)
+	}
+	// Only the version may be disclosed.
+	if len(body) != 2 {
+		t.Errorf("response leaked extra fields: %v", body)
+	}
 }
 
 func TestEnsureInitialAdminRequiresPasswordOnlyForEmptyDatabase(t *testing.T) {

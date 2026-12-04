@@ -82,6 +82,24 @@ timing does not reveal whether an address is registered.
 
 ## Health & Monitoring
 
+### GET /api/v1/version
+
+Build version, reachable without credentials — an air-gapped operator needs to
+confirm what is deployed before authenticating, and an audit needs to match a
+running container to a release tag. Returns `Cache-Control: no-store`.
+
+```json
+{
+    "app": "conman-server",
+    "version": "1.5.0"
+}
+```
+
+`version` is the `ldflags`-injected build version and is `dev` for an unstamped
+build. Nothing else is exposed: no host details, paths, or runtime versions.
+
+**Response: `200`**
+
 ### GET /api/v1/health
 
 Liveness check, reachable without credentials. The *reason* a subsystem is down
@@ -151,12 +169,17 @@ List all registered agents.
         },
         "status": "healthy",
         "runtime_type": "docker",
+        "agent_version": "1.5.0",
         "last_heartbeat": "2026-04-08T10:00:00Z",
         "containers": [...],
         "images": [...]
     }
 ]
 ```
+
+`agent_version` is the ConMan build the agent reported when it registered, which
+is how you inventory a fleet for an upgrade. It is omitted when empty, so agents
+registered before it was recorded show nothing until they next register.
 
 ### GET /agents/{id}
 

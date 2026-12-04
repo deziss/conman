@@ -12,6 +12,36 @@ import (
 	"gorm.io/gorm"
 )
 
+func TestTrivyImageArgsOfflineFlags(t *testing.T) {
+	online := trivyImageArgs("nginx:1.27", false)
+	joined := strings.Join(online, " ")
+	if strings.Contains(joined, "--skip-db-update") || strings.Contains(joined, "--offline-scan") {
+		t.Fatalf("online scan must not suppress database updates: %s", joined)
+	}
+	if online[len(online)-1] != "nginx:1.27" {
+		t.Fatalf("image reference must be the final argument, got %q", online[len(online)-1])
+	}
+
+	off := strings.Join(trivyImageArgs("nginx:1.27", true), " ")
+	for _, flag := range []string{"--skip-db-update", "--skip-java-db-update", "--offline-scan"} {
+		if !strings.Contains(off, flag) {
+			t.Errorf("offline scan missing %s: %s", flag, off)
+		}
+	}
+	if !strings.HasSuffix(off, "nginx:1.27") {
+		t.Errorf("offline scan must still end with the image reference: %s", off)
+	}
+
+	// With --server the client is still the process that would fetch a
+	// database, so the offline flags have to be on the client argv too.
+	srv := strings.Join(trivyImageArgs("nginx:1.27", true, "--server", "http://127.0.0.1:4954"), " ")
+	for _, want := range []string{"--server http://127.0.0.1:4954", "--offline-scan", "nginx:1.27"} {
+		if !strings.Contains(srv, want) {
+			t.Errorf("server-mode offline scan missing %q: %s", want, srv)
+		}
+	}
+}
+
 func TestTrivyImageUsesImmutableOfficialDigest(t *testing.T) {
 	const prefix = "aquasec/trivy@sha256:"
 	if !strings.HasPrefix(trivyImage, prefix) {

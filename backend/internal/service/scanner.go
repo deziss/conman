@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"conman-backend/internal/config"
 	"conman-backend/internal/models"
 	"context"
 	"encoding/json"
@@ -137,6 +138,25 @@ func ValidateImageRef(ref string) error {
 	return nil
 }
 
+// trivyImageArgs builds the `image` subcommand argv, image reference last.
+//
+// offline adds the flags that stop Trivy from fetching its vulnerability
+// database. It downloads one before the first scan, so on a host with no egress
+// every scan fails after burning the timeout - the opposite of what
+// "air-gapped scanning" has to mean. In offline mode Trivy reads only the
+// database already in conman-trivy-cache, which the operator seeds out of band
+// (docs/SECURITY.md). The flags go on the client even with `--server`, because
+// the client is the process that would otherwise reach out.
+func trivyImageArgs(imageRef string, offline bool, extra ...string) []string {
+	args := []string{"image"}
+	args = append(args, extra...)
+	args = append(args, "--format", "json", "--quiet")
+	if offline {
+		args = append(args, "--skip-db-update", "--skip-java-db-update", "--offline-scan")
+	}
+	return append(args, imageRef)
+}
+
 // ScanImage runs a Trivy scan on the specified image and saves the results
 func (s *ImageScannerService) ScanImage(ctx context.Context, imageRef, imageID string, force bool) (*models.VulnerabilityReport, error) {
 	if imageRef == "" && imageID != "" {
@@ -206,23 +226,23 @@ func (s *ImageScannerService) ScanImage(ctx context.Context, imageRef, imageID s
 	var stdout, stderr bytes.Buffer
 	var cmd *exec.Cmd
 
+	offline := config.AppConfig != nil && config.AppConfig.TrivyOffline
+
 	// Priority A1: If conman-trivy managed container is running, execute directly inside it (fastest, zero spin-up)
 	dockerPath, err := exec.LookPath("docker")
 	if err == nil && dockerPath != "" && s.IsTrivyContainerRunning(scanCtx) {
-		cmd = exec.CommandContext(scanCtx, "docker", "exec", "conman-trivy",
-			"trivy", "image", "--server", "http://127.0.0.1:4954", "--format", "json", "--quiet", imageRef,
-		)
+		args := append([]string{"exec", "conman-trivy", "trivy"}, trivyImageArgs(imageRef, offline, "--server", "http://127.0.0.1:4954")...)
+		cmd = exec.CommandContext(scanCtx, "docker", args...)
 	} else if err == nil && dockerPath != "" {
 		// Priority A2: On-demand docker container run
-		cmd = exec.CommandContext(scanCtx, "docker", "run", "--rm",
+		args := append([]string{"run", "--rm",
 			"-v", "/var/run/docker.sock:/var/run/docker.sock",
 			"-v", "conman-trivy-cache:/root/.cache/",
-			trivyImage,
-			"image", "--format", "json", "--quiet", imageRef,
-		)
+			trivyImage}, trivyImageArgs(imageRef, offline)...)
+		cmd = exec.CommandContext(scanCtx, "docker", args...)
 	} else if trivyPath, err := exec.LookPath("trivy"); err == nil && trivyPath != "" {
 		// Priority B: Native trivy CLI on host
-		cmd = exec.CommandContext(scanCtx, "trivy", "image", "--format", "json", "--quiet", imageRef)
+		cmd = exec.CommandContext(scanCtx, "trivy", trivyImageArgs(imageRef, offline)...)
 	} else {
 		err := fmt.Errorf("neither docker nor trivy CLI found on host system")
 		s.recordFailedScan(imageID, imageRef, err.Error())
@@ -460,6 +480,11 @@ func (s *ImageScannerService) StartTrivyContainer(ctx context.Context) error {
 		// the port; a 0.0.0.0 bind exposed the docker-socket-backed RPC to
 		// every container on the attached network.
 		"server", "--listen", "127.0.0.1:4954",
+	}
+	// In offline mode the server must not try to fetch a database either;
+	// `--skip-update` makes it use whatever is mounted in the cache volume.
+	if config.AppConfig != nil && config.AppConfig.TrivyOffline {
+		args = append(args, "--skip-update")
 	}
 
 	runCmd := exec.CommandContext(ctx, "docker", args...)

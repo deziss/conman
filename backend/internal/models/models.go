@@ -103,7 +103,11 @@ type Agent struct {
 	HostInfo      []byte // JSON encoded host info
 	ScrapeURL     string
 	RuntimeType   string // "docker", "podman", "containerd"
-	Tags          []byte // JSON array of string tags for fleet filtering (e.g. ["prod","us-east"])
+	// AgentVersion is the conman-agent build the host last registered with.
+	// Fleet upgrades need to answer "which hosts are still on 1.3.0", and
+	// without this the only way was to SSH into every host.
+	AgentVersion string
+	Tags         []byte // JSON array of string tags for fleet filtering (e.g. ["prod","us-east"])
 }
 
 type Stack struct {

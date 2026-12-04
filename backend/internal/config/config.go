@@ -33,6 +33,7 @@ type Config struct {
 	Com0APIKey             string   `mapstructure:"COM0_API_KEY"`
 	Com0WebhookSecret      string   `mapstructure:"COM0_WEBHOOK_SECRET"`
 	MetricsPublic          bool     `mapstructure:"METRICS_PUBLIC"` // Serve /metrics without auth (default false)
+	TrivyOffline           bool     `mapstructure:"CONMAN_TRIVY_OFFLINE"`
 }
 
 var AppConfig *Config
@@ -76,6 +77,12 @@ func LoadConfig() {
 	// sink would let anyone mark alerts as delivered.
 	viper.SetDefault("COM0_WEBHOOK_SECRET", "")
 	viper.SetDefault("METRICS_PUBLIC", false)
+	// Offline scanning: when true, Trivy reads only the vulnerability database
+	// already in its cache volume and never tries to download one. On a host
+	// with no egress the default (false) makes every scan burn the full timeout
+	// failing to fetch a database. Sync the database beforehand (see
+	// docs/SECURITY.md "Scanning without a network").
+	viper.SetDefault("CONMAN_TRIVY_OFFLINE", false)
 
 	viper.AutomaticEnv()
 

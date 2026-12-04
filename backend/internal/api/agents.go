@@ -61,23 +61,25 @@ type AgentHandler struct {
 
 // AgentState holds the current state of a registered agent
 type AgentState struct {
-	ID            string                               `json:"id"`
-	Name          string                               `json:"name"`
-	HostInfo      *protocol.HostInfo                   `json:"host_info"`
-	Stats         *protocol.SystemStats                `json:"stats,omitempty"`
-	LastHeartbeat time.Time                            `json:"last_heartbeat"`
-	LastReport    time.Time                            `json:"last_report"`
-	Status        string                               `json:"status"`
-	Mode          string                               `json:"mode"`
-	ScrapeURL     string                               `json:"scrape_url,omitempty"`
-	RuntimeType   string                               `json:"runtime_type,omitempty"`
-	Tags          []string                             `json:"tags,omitempty"`
-	Containers    []protocol.Container                 `json:"containers,omitempty"`
-	Metrics       map[string]protocol.ContainerMetrics `json:"metrics,omitempty"` // Added field
-	Images        []protocol.Image                     `json:"images,omitempty"`
-	Networks      []protocol.Network                   `json:"networks,omitempty"`
-	Volumes       []protocol.Volume                    `json:"volumes,omitempty"`
-	Events        []protocol.ContainerEvent            `json:"events,omitempty"`
+	ID            string                `json:"id"`
+	Name          string                `json:"name"`
+	HostInfo      *protocol.HostInfo    `json:"host_info"`
+	Stats         *protocol.SystemStats `json:"stats,omitempty"`
+	LastHeartbeat time.Time             `json:"last_heartbeat"`
+	LastReport    time.Time             `json:"last_report"`
+	Status        string                `json:"status"`
+	Mode          string                `json:"mode"`
+	ScrapeURL     string                `json:"scrape_url,omitempty"`
+	RuntimeType   string                `json:"runtime_type,omitempty"`
+	// AgentVersion is the build the agent reported when it registered.
+	AgentVersion string                               `json:"agent_version,omitempty"`
+	Tags         []string                             `json:"tags,omitempty"`
+	Containers   []protocol.Container                 `json:"containers,omitempty"`
+	Metrics      map[string]protocol.ContainerMetrics `json:"metrics,omitempty"` // Added field
+	Images       []protocol.Image                     `json:"images,omitempty"`
+	Networks     []protocol.Network                   `json:"networks,omitempty"`
+	Volumes      []protocol.Volume                    `json:"volumes,omitempty"`
+	Events       []protocol.ContainerEvent            `json:"events,omitempty"`
 }
 
 // AgentImageResponse is the API response for images with computed usage status.
@@ -394,7 +396,9 @@ func (h *AgentHandler) updateGauges() {
 // routes reach the same capability by another path, so without this a Community
 // licence could drive stacks through the proxy while the UI hid the page.
 func (h *AgentHandler) RegisterRoutes(r chi.Router, requirePermission func(obj, act string) func(http.Handler) http.Handler, requireFeature ...func(string) func(http.Handler) http.Handler) {
-	stackFeature := func(string) func(http.Handler) http.Handler { return func(next http.Handler) http.Handler { return next } }
+	stackFeature := func(string) func(http.Handler) http.Handler {
+		return func(next http.Handler) http.Handler { return next }
+	}
 	if len(requireFeature) > 0 && requireFeature[0] != nil {
 		stackFeature = requireFeature[0]
 	}
@@ -572,6 +576,7 @@ func (h *AgentHandler) Register(w http.ResponseWriter, r *http.Request) {
 		LastHeartbeat: time.Now(),
 		Mode:          reg.Mode,
 		RuntimeType:   reg.RuntimeType,
+		AgentVersion:  reg.Version,
 		HostInfo:      hostInfoJSON,
 		ScrapeURL:     reg.ScrapeURL,
 		Approved:      true, // Auto-approve for now
@@ -587,6 +592,7 @@ func (h *AgentHandler) Register(w http.ResponseWriter, r *http.Request) {
 		existing.ScrapeURL = dbAgent.ScrapeURL
 		existing.Mode = dbAgent.Mode
 		existing.RuntimeType = dbAgent.RuntimeType
+		existing.AgentVersion = dbAgent.AgentVersion
 		h.DB.Save(&existing)
 	} else if reg.Mode == "local" || reg.AgentID == "local-agent" {
 		// If this is a local agent, check if an auto-detected placeholder agent exists and adopt it
@@ -600,6 +606,7 @@ func (h *AgentHandler) Register(w http.ResponseWriter, r *http.Request) {
 			placeholder.ScrapeURL = dbAgent.ScrapeURL
 			placeholder.Mode = dbAgent.Mode
 			placeholder.RuntimeType = dbAgent.RuntimeType
+			placeholder.AgentVersion = dbAgent.AgentVersion
 			h.DB.Save(&placeholder)
 		} else {
 			if h.License != nil && !h.License.CanAddHost() {
@@ -624,6 +631,7 @@ func (h *AgentHandler) Register(w http.ResponseWriter, r *http.Request) {
 				placeholder.ScrapeURL = dbAgent.ScrapeURL
 				placeholder.Mode = dbAgent.Mode
 				placeholder.RuntimeType = dbAgent.RuntimeType
+				placeholder.AgentVersion = dbAgent.AgentVersion
 				h.DB.Save(&placeholder)
 			} else {
 				state := h.License.GetState()
@@ -645,6 +653,7 @@ func (h *AgentHandler) Register(w http.ResponseWriter, r *http.Request) {
 		Status:        "healthy",
 		Mode:          reg.Mode,
 		RuntimeType:   reg.RuntimeType,
+		AgentVersion:  reg.Version,
 		ScrapeURL:     reg.ScrapeURL,
 		Events:        make([]protocol.ContainerEvent, 0),
 	}
@@ -684,6 +693,7 @@ func (h *AgentHandler) RegisterLocalAgent(reg protocol.AgentRegistration) {
 		LastHeartbeat: time.Now(),
 		Mode:          reg.Mode,
 		RuntimeType:   reg.RuntimeType,
+		AgentVersion:  reg.Version,
 		HostInfo:      hostInfoJSON,
 		Approved:      true,
 	}
