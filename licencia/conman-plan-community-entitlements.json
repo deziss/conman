@@ -29,6 +29,18 @@
       "booleanValue": false
     },
     {
+      "featureKey": "volume_sizes",
+      "booleanValue": false
+    },
+    {
+      "featureKey": "file_download",
+      "booleanValue": false
+    },
+    {
+      "featureKey": "live_tuning",
+      "booleanValue": false
+    },
+    {
       "featureKey": "api",
       "booleanValue": false
     },

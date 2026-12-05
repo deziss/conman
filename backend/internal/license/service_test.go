@@ -17,20 +17,24 @@ func TestDefaultFeatures(t *testing.T) {
 		wantMiss []string
 	}{
 		{
-			tier:     models.TierCommunity,
-			wantHas:  []string{"alerts"},
-			wantMiss: []string{"stacks", "multi_host", "update_check", "api", "rbac", "sso", "audit_logs"},
+			tier: models.TierCommunity,
+			wantHas: []string{"alerts"},
+			wantMiss: []string{"stacks", "multi_host", "update_check", "api", "rbac", "sso", "audit_logs",
+				// volume size reporting, container file downloads and live
+				// resource tuning are paid-only capabilities.
+				"volume_sizes", "file_download", "live_tuning"},
 		},
 		{
 			tier:     models.TierPro,
-			wantHas:  []string{"stacks", "alerts", "multi_host", "update_check", "api"},
+			wantHas:  []string{"stacks", "alerts", "multi_host", "update_check", "api", "volume_sizes", "file_download", "live_tuning"},
 			wantMiss: []string{"rbac", "sso", "audit_logs"},
 		},
 		{
 			// sso and health_recovery are reserved: no login provider and no
 			// auto-heal evaluator exist, so no tier may claim them.
-			tier:     models.TierEnterprise,
-			wantHas:  []string{"stacks", "alerts", "multi_host", "update_check", "api", "rbac", "audit_logs", "air_gapped"},
+			tier: models.TierEnterprise,
+			wantHas: []string{"stacks", "alerts", "multi_host", "update_check", "api", "rbac", "audit_logs", "air_gapped",
+				"volume_sizes", "file_download", "live_tuning"},
 			wantMiss: []string{"sso", "health_recovery"},
 		},
 	}

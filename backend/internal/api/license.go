@@ -285,9 +285,10 @@ func planCatalogue(licenciaURL string) []PlanInfo {
 			BillingCycle:    "MONTHLY",
 			MaxHosts:        10,
 			Popular:         true,
-			Features:        []string{"stacks", "alerts", "multi_host", "update_check", "api", "com0_alerts", "trivy"},
+			Features:        []string{"stacks", "alerts", "multi_host", "update_check", "api", "com0_alerts", "trivy", "volume_sizes", "file_download", "live_tuning"},
 			Benefits: []string{
 				"Up to 10 Remote Host Nodes & Fleet Agents (mTLS)",
+				"Volume Size Reporting, File Downloads & Live Resource Tuning",
 				"Docker Compose Stack Orchestration & In-Browser Editor",
 				"Automatic Image Vulnerability & Update Checking",
 				"Multi-channel Com0 Alerts (WhatsApp, SMS, Email, Push)",
@@ -309,9 +310,10 @@ func planCatalogue(licenciaURL string) []PlanInfo {
 			BillingCycle:    "MONTHLY",
 			MaxHosts:        -1, // Unlimited
 			Popular:         false,
-			Features:        []string{"stacks", "alerts", "multi_host", "update_check", "api", "rbac", "audit_logs", "com0_alerts", "trivy", "air_gapped"},
+			Features:        []string{"stacks", "alerts", "multi_host", "update_check", "api", "rbac", "audit_logs", "com0_alerts", "trivy", "air_gapped", "volume_sizes", "file_download", "live_tuning"},
 			Benefits: []string{
 				"Unlimited Host Nodes & Distributed Fleets",
+				"Volume Size Reporting, File Downloads & Live Resource Tuning",
 				"Granular Role-Based Access Control (RBAC)",
 				"Tamper-Evident Security Audit Logs & Compliance Export",
 				"Air-gapped & Offline Licencia Key Provisioning",

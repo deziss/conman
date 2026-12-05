@@ -12,6 +12,7 @@ import api from '../services/api';
 import { clsx } from 'clsx';
 import { toast } from 'react-hot-toast';
 import { useHost } from '../contexts/HostContext';
+import { useLicense } from '../contexts/LicenseContext';
 import { formatFileSize } from '../utils/format';
 
 interface FileEntry {
@@ -35,7 +36,11 @@ export const FileBrowser = ({ containerId, agentId }: FileBrowserProps) => {
     const [isDragOver, setIsDragOver] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const { currentHost } = useHost();
-    
+    // File downloads are a paid entitlement (`file_download`); the route is
+    // licence-gated server-side, so Community users get no button at all.
+    const { hasFeature } = useLicense();
+    const canDownload = hasFeature('file_download');
+
     // Allow prop override, otherwise use context
     const targetAgentId = agentId || currentHost?.id;
 
@@ -261,7 +266,7 @@ export const FileBrowser = ({ containerId, agentId }: FileBrowserProps) => {
                                     {file.mod_time || '-'}
                                 </div>
                                 <div className="col-span-2 flex justify-end">
-                                    {!file.is_dir && (
+                                    {!file.is_dir && canDownload && (
                                         <button
                                             onClick={(e) => {
                                                 e.stopPropagation();

@@ -70,6 +70,33 @@
       "resetCycle": "NONE"
     },
     {
+      "key": "volume_sizes",
+      "name": "Volume Size Reporting",
+      "description": "Compute on-disk size per Docker volume (du/inspect scan) and show a SIZE column on the Volumes page.",
+      "type": "BOOLEAN",
+      "aggregationType": "SUM",
+      "unitLabel": null,
+      "resetCycle": "NONE"
+    },
+    {
+      "key": "file_download",
+      "name": "Container File Downloads",
+      "description": "Download files out of a running container from the in-browser file explorer.",
+      "type": "BOOLEAN",
+      "aggregationType": "SUM",
+      "unitLabel": null,
+      "resetCycle": "NONE"
+    },
+    {
+      "key": "live_tuning",
+      "name": "Live Resource Tuning",
+      "description": "Adjust CPU/memory limits of a running container from the Resource Limits card without recreating it.",
+      "type": "BOOLEAN",
+      "aggregationType": "SUM",
+      "unitLabel": null,
+      "resetCycle": "NONE"
+    },
+    {
       "key": "api",
       "name": "Programmatic API Access",
       "description": "Use the Conman REST API with master keys for automation and CI integration beyond the dashboard UI.",

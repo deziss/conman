@@ -406,6 +406,9 @@ func (h *AgentHandler) RegisterRoutes(r chi.Router, requirePermission func(obj, 
 	if len(requireFeature) > 0 && requireFeature[0] != nil {
 		stackFeature = requireFeature[0]
 	}
+	// featureGate is the same middleware as stackFeature, named for uses
+	// outside stacks (volume_sizes, file_download, live_tuning).
+	featureGate := stackFeature
 
 	// Agent lifecycle
 	r.Group(func(r chi.Router) {
@@ -426,7 +429,10 @@ func (h *AgentHandler) RegisterRoutes(r chi.Router, requirePermission func(obj, 
 		r.Get("/agents/{id}/containers", h.GetAgentContainers)
 		r.Get("/agents/{id}/containers/{containerId}", h.ProxyInspectContainer)
 		r.Get("/agents/{id}/containers/{containerId}/files", h.ProxyListContainerFiles)
-		r.Get("/agents/{id}/containers/{containerId}/files/download", h.ProxyDownloadFile)
+		// File downloads are a paid capability (file_download); the UI hides
+		// the button on Community, and the route refuses here so the
+		// proxy is not a bypass.
+		r.Get("/agents/{id}/containers/{containerId}/files/download", featureGate("file_download")(http.HandlerFunc(h.ProxyDownloadFile)).ServeHTTP)
 		r.Get("/agents/{id}/containers/{containerId}/logs", h.ProxyStreamLogs)
 		r.Get("/agents/{id}/containers/{containerId}/stats", h.ProxyStreamStats)
 		r.Get("/agents/{id}/containers/{containerId}/top", h.ProxyContainerTop)
@@ -441,7 +447,7 @@ func (h *AgentHandler) RegisterRoutes(r chi.Router, requirePermission func(obj, 
 		r.Use(requirePermission("containers", "write"))
 		r.Get("/agents/{id}/containers/{containerId}/exec", h.ProxyStreamExec)
 		r.Post("/agents/{id}/containers/{containerId}/files/upload", h.ProxyUploadFile)
-		r.Post("/agents/{id}/containers/{containerId}/update", h.ProxyUpdateContainer)
+		r.Post("/agents/{id}/containers/{containerId}/update", featureGate("live_tuning")(http.HandlerFunc(h.ProxyUpdateContainer)).ServeHTTP)
 		r.Post("/agents/{id}/containers/{containerId}/start", h.ProxyStartContainer)
 		r.Post("/agents/{id}/containers/{containerId}/stop", h.ProxyStopContainer)
 		r.Post("/agents/{id}/containers/{containerId}/restart", h.ProxyRestartContainer)
@@ -459,7 +465,10 @@ func (h *AgentHandler) RegisterRoutes(r chi.Router, requirePermission func(obj, 
 		r.Get("/agents/{id}/images/{imageId}", h.ProxyInspectImage)
 		r.Get("/agents/{id}/images/{imageId}/vulnerabilities", h.ProxyGetImageVulnerabilities)
 		r.Get("/hosts/{id}/images", h.GetHostImages)
-		r.Get("/agents/{id}/system/df", h.ProxySystemDF)
+		// Volume sizes are a paid capability (volume_sizes); gating the route
+		// means Community licences never trigger the expensive du/inspect
+		// scan on the agent at all.
+		r.Get("/agents/{id}/system/df", featureGate("volume_sizes")(http.HandlerFunc(h.ProxySystemDF)).ServeHTTP)
 	})
 	// Images (write)
 	r.Group(func(r chi.Router) {

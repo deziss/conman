@@ -126,6 +126,13 @@ export const TIER_COLORS: Record<LicenseTier, string> = {
   enterprise: 'text-copper bg-copper/10 border-copper/20',
 };
 
+/** Just the label colour, for places a bordered chip would be too loud (sidebar footer). */
+export const TIER_TEXT_COLOR: Record<LicenseTier, string> = {
+  community: 'text-ink-muted',
+  pro: 'text-ice',
+  enterprise: 'text-copper',
+};
+
 export const FEATURE_LABELS: Record<string, string> = {
   stacks: 'Stack Management',
   alerts: 'Alert System',
@@ -134,6 +141,9 @@ export const FEATURE_LABELS: Record<string, string> = {
   trivy: 'Trivy Vulnerability Scanner',
   com0_alerts: 'Com0 Multi-Channel Alerts',
   health_recovery: 'Container Health Auto-Recovery',
+  volume_sizes: 'Volume Size Reporting',
+  file_download: 'Container File Downloads',
+  live_tuning: 'Live Resource Tuning',
   api: 'Self-Service API Keys',
   rbac: 'Role-Based Access Control',
   sso: 'Single Sign-On',
@@ -154,6 +164,9 @@ export const ALL_FEATURES = [
   'trivy',
   'com0_alerts',
   'health_recovery',
+  'volume_sizes',
+  'file_download',
+  'live_tuning',
   'api',
   'rbac',
   'sso',

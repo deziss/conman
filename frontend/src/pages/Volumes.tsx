@@ -19,10 +19,12 @@ import { useHost } from '../contexts/HostContext';
 import { useTask } from '../contexts/TaskContext';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { Pagination } from '../components/ui/Pagination';
+import HostBadge from '../components/ui/HostBadge';
 import { Dialog, Transition } from '@headlessui/react';
 import { Fragment } from 'react';
 import { FileBrowser } from '../components/FileBrowser';
 import { useCache } from '../contexts/CacheContext';
+import { useLicense } from '../contexts/LicenseContext';
 
 interface Volume {
   name: string;
@@ -63,6 +65,13 @@ export const Volumes = () => {
   const { setCache, getCache } = useCache();
   const cacheKey = `volumes-${currentHost?.id || 'local'}`;
 
+  // Volume sizes are a paid entitlement: without `volume_sizes` we skip the
+  // /system/df request entirely (the server refuses it too) and drop the
+  // SIZE column, so Community never sees or triggers the du/inspect scan.
+  const { hasFeature } = useLicense();
+  const showSizes = hasFeature('volume_sizes');
+  const canDownload = hasFeature('file_download');
+
   const fetchVolumes = async (forceRefresh = false) => {
     // Check cache
     if (!forceRefresh) {
@@ -77,11 +86,9 @@ export const Volumes = () => {
     setLoading(true);
     try {
       if (!currentHost) return;
-      const requests = [
-          api.get(`/agents/${currentHost.id}/volumes`),
-          api.get(`/agents/${currentHost.id}/system/df`)
-      ];
-      const [volRes, dfRes] = await Promise.all(requests);
+      const volResPromise = api.get(`/agents/${currentHost.id}/volumes`);
+      const dfPromise = showSizes ? api.get(`/agents/${currentHost.id}/system/df`) : null;
+      const [volRes, dfRes] = await Promise.all([volResPromise, dfPromise]);
 
       const volumesData: Volume[] = volRes.data || [];
       // Handle casing from legacy local endpoint if needed (PascalCase -> camelCase)
@@ -332,16 +339,11 @@ export const Volumes = () => {
           Volumes
         </h2>
         <div className="flex items-center gap-3">
-             {currentHost && (
-                <span className="inline-flex items-center gap-2 text-xs px-3 py-2 rounded-lg bg-elevated text-ink-muted border border-border">
-                    <ServerStackIcon className="w-4 h-4" />
-                    {currentHost.name}
-                </span>
-            )}
+             <HostBadge name={currentHost?.name} />
 
              <button
                 onClick={() => setCreateModalOpen(true)}
-                className="inline-flex items-center gap-2 bg-copper hover:bg-copper-strong text-copper-on text-sm font-medium px-4 py-2 rounded-lg transition-colors shadow-lg shadow-copper/20"
+                className="inline-flex h-8 items-center gap-2 bg-copper hover:bg-copper-strong text-copper-on text-xs font-medium px-3.5 rounded-lg transition-colors shadow-lg shadow-copper/20"
             >
                 <PlusIcon className="w-4 h-4" />
                 Create Volume
@@ -349,14 +351,14 @@ export const Volumes = () => {
 
             <button
                 onClick={() => setConfirmPrune(true)}
-                className="inline-flex items-center gap-2 text-sm px-4 py-2 rounded-lg border border-critical/30 dark:border-critical/20 text-critical hover:bg-critical/10 dark:hover:bg-critical/10 transition-colors"
+                className="inline-flex h-8 items-center gap-2 text-xs font-medium px-3.5 rounded-lg border border-critical/30 dark:border-critical/20 text-critical hover:bg-critical/10 dark:hover:bg-critical/10 transition-colors"
             >
                 <TrashIcon className="w-4 h-4" />
                 Prune
             </button>
             <button
                 onClick={() => fetchVolumes(true)}
-                className="inline-flex items-center gap-2 text-sm px-4 py-2 rounded-lg border border-border text-ink-muted hover:bg-elevated dark:hover:bg-surface/5 transition-colors"
+                className="inline-flex h-8 items-center gap-2 text-xs font-medium px-3.5 rounded-lg border border-border text-ink-muted hover:bg-elevated dark:hover:bg-surface/5 transition-colors"
             >
                 <ArrowPathIcon className="w-4 h-4" />
                 Refresh
@@ -379,9 +381,11 @@ export const Volumes = () => {
                          <th className="px-6 py-4 cursor-pointer group hover:bg-black/5 dark:hover:bg-surface/5 transition-colors" onClick={() => handleSort('mountpoint')}>
                              <div className="flex items-center">Mountpoint <SortIcon field="mountpoint" /></div>
                         </th>
+                        {showSizes && (
                          <th className="px-6 py-4 cursor-pointer group hover:bg-black/5 dark:hover:bg-surface/5 transition-colors" onClick={() => handleSort('size')}>
                              <div className="flex items-center">Size <SortIcon field="size" /></div>
                         </th>
+                        )}
                          <th className="px-6 py-4 hidden md:table-cell">
                              <div className="flex items-center">Used By</div>
                         </th>
@@ -393,9 +397,9 @@ export const Volumes = () => {
                 </thead>
                 <tbody className="divide-y divide-border dark:divide-white/5">
                     {loading ? (
-                        <tr><td colSpan={7} className="px-6 py-8 text-center text-ink-muted animate-pulse">Loading volumes...</td></tr>
+                        <tr><td colSpan={showSizes ? 7 : 6} className="px-6 py-8 text-center text-ink-muted animate-pulse">Loading volumes...</td></tr>
                     ) : sortedVolumes.length === 0 ? (
-                        <tr><td colSpan={7} className="px-6 py-8 text-center text-ink-muted">No volumes found.</td></tr>
+                        <tr><td colSpan={showSizes ? 7 : 6} className="px-6 py-8 text-center text-ink-muted">No volumes found.</td></tr>
                     ) : (
                         paginatedVolumes.map((vol) => {
                             const isDeleting = !!deletingVolumeIds[vol.name];
@@ -418,9 +422,11 @@ export const Volumes = () => {
                                         <span className="truncate max-w-[250px]" title={vol.mountpoint}>{vol.mountpoint}</span>
                                     </div>
                                 </td>
+                                {showSizes && (
                                 <td className="px-6 py-4 font-mono text-xs text-ink-muted">
                                     {formatSize(vol.size)}
                                 </td>
+                                )}
                                 <td className="px-6 py-4 hidden md:table-cell text-xs text-ink-muted">
                                     <div className="flex flex-wrap gap-1 max-w-[200px]">
                                         {vol.usage && vol.usage.length > 0 ? vol.usage.slice(0, 3).map(u => (
@@ -443,7 +449,7 @@ export const Volumes = () => {
                                                 e.stopPropagation(); 
                                                 handleInspect(vol.name); 
                                             }}
-                                            className="p-1.5 text-ink-muted hover:bg-ice-strong dark:hover:bg-ice-strong hover:bg-ice/10 dark:hover:bg-ice/10 rounded-lg transition-colors"
+                                            className="p-1.5 text-ink-muted hover:bg-ice/10 dark:hover:bg-ice/10 rounded-lg transition-colors"
                                             title="Inspect"
                                         >
                                             <EyeIcon className="w-4 h-4" />
@@ -455,6 +461,9 @@ export const Volumes = () => {
                                         >
                                            <ServerStackIcon className="w-4 h-4" />
                                         </button>
+                                        {/* Downloads ride the file_download entitlement; the
+                                            download route refuses without it, so no button. */}
+                                        {canDownload && (
                                         <button 
                                             onClick={(e) => { e.stopPropagation(); handleDownloadVolume(vol.name); }}
                                             title="Download Volume" 
@@ -462,6 +471,7 @@ export const Volumes = () => {
                                         >
                                            <ArrowPathIcon className="w-4 h-4" />
                                         </button>
+                                        )}
                                         <button 
                                             onClick={(e) => { e.stopPropagation(); handleRemoveVolume(vol.name); }}
                                             className="p-1.5 text-ink-muted hover:text-critical/85 dark:hover:text-critical/85 hover:bg-critical/10 dark:hover:bg-critical/10 rounded-lg transition-colors"

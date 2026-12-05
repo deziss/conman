@@ -26,6 +26,9 @@
           "update_check": false,
           "com0_alerts": true,
           "health_recovery": false,
+          "volume_sizes": false,
+          "file_download": false,
+          "live_tuning": false,
           "api": false,
           "rbac": false,
           "sso": false,
@@ -61,6 +64,9 @@
           "update_check": true,
           "com0_alerts": true,
           "health_recovery": false,
+          "volume_sizes": true,
+          "file_download": true,
+          "live_tuning": true,
           "api": true,
           "rbac": false,
           "sso": false,
@@ -74,7 +80,9 @@
         "metered": {
           "com0_messages": 2000
         },
-        "softLimits": ["com0_messages"]
+        "softLimits": [
+          "com0_messages"
+        ]
       }
     },
     {
@@ -96,6 +104,9 @@
           "update_check": true,
           "com0_alerts": true,
           "health_recovery": false,
+          "volume_sizes": true,
+          "file_download": true,
+          "live_tuning": true,
           "api": true,
           "rbac": true,
           "sso": false,

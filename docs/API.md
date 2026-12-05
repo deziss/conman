@@ -22,7 +22,9 @@ parameter — but the query parameter is only honoured on requests whose
 cannot set headers on a handshake. Any other request must use the header, so
 tokens stop leaking into access logs, browser history and `Referer`. (`X-API-Key`
 and `X-Master-Key` are separate credential types, checked before the JWT path;
-`X-Master-Key` also gates `/metrics` and `/health` detail below.)
+`X-Master-Key` also gates `/metrics` and `/health` detail below.) See
+[API Keys and CI/CD Integration](API_KEYS.md) for key creation, scopes and
+pipeline setup.
 
 Authorization is enforced per route group with Casbin RBAC (`<object>:<action>`,
 e.g. `containers:read`, `stacks:write`). Secret-bearing reads use their own
@@ -32,7 +34,11 @@ only `admin` is granted it by default.
 Licence features are enforced on top of RBAC, on the agent-proxied stack routes
 (`/api/v1/agents/{id}/stacks/...`) as well as on the DB-backed `/stacks` routes,
 so a plan without the `stacks` feature cannot reach stack deployment through the
-proxy. See [Error Responses](#error-responses) for the `403` shape.
+proxy. The same applies to the paid container capabilities: `volume_sizes`
+gates both `system/df` routes, `file_download` gates container/volume file
+downloads (local and proxied), and `live_tuning` gates container limit updates
+(`POST .../containers/.../update`, local and proxied). See
+[Error Responses](#error-responses) for the `403` shape.
 
 ---
 
@@ -251,7 +257,10 @@ Remove an image on a remote agent.
 
 ### GET /agents/{id}/system/df
 
-Get disk usage information from a remote agent.
+Get disk usage information from a remote agent. Requires the `volume_sizes`
+license feature — Community gets `403 {"license_required":true,"feature":"volume_sizes"}`
+so the expensive du/inspect scan never runs on an unlicensed plan (the Volumes
+page skips this call and hides its SIZE column without the entitlement).
 
 Stack import and export are also proxied per agent — `POST
 /agents/{id}/stacks/import/...` and `/agents/{id}/stacks/{stackName}/export/...`.
@@ -296,7 +305,12 @@ List files inside a container.
 
 ### GET /docker/containers/{id}/files/download
 
-Download a file from a container.
+Download a file from a container. Requires the `file_download` license feature
+(Pro and above) on this route, its agent-proxied twin
+`GET /agents/{id}/containers/{containerId}/files/download`, and the volume
+download that rides the same proxied route; Community gets
+`403 {"license_required":true,"feature":"file_download"}`. File *upload* is not
+licence-gated — only `containers:write` RBAC applies.
 
 ---
 
@@ -1148,7 +1162,8 @@ Docker daemon information.
 
 ### GET /docker/system/df
 
-Docker disk usage.
+Docker disk usage. Requires the `volume_sizes` license feature, like its
+agent-proxied twin `GET /agents/{id}/system/df`.
 
 ### GET /docker/system/stats
 

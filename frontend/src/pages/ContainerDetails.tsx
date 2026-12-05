@@ -33,6 +33,7 @@ import api from '../services/api';
 import { toast } from 'react-hot-toast';
 import { clsx } from 'clsx';
 import { useHost } from '../contexts/HostContext';
+import { useLicense } from '../contexts/LicenseContext';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { ResourceTuningModal } from '../components/ResourceTuningModal';
 import { PortBadgeList } from '../components/ui/PortBadgeList';
@@ -282,6 +283,8 @@ export const ContainerDetails = () => {
     const wsRef = useRef<WebSocket | null>(null);
 
     const { currentHost } = useHost();
+    const { hasFeature } = useLicense();
+    const liveTuningEntitled = hasFeature('live_tuning');
 
     const handleAdoptStack = async () => {
         if (!currentHost || !container) return;
@@ -897,12 +900,22 @@ export const ContainerDetails = () => {
                                   <p className="text-xs text-ink-muted">CPU, memory, and runtime resource quotas</p>
                               </div>
                           </div>
+                          {/* Live tuning rides the live_tuning entitlement; the
+                              /update routes refuse without it, so Community gets a
+                              disabled affordance instead of the live-tuning action. */}
                           <button
                               onClick={() => setIsTuningModalOpen(true)}
-                              className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-on-accent bg-copper hover:bg-copper-strong rounded-xl transition-all shadow-md shadow-copper/20"
+                              disabled={!liveTuningEntitled}
+                              title={liveTuningEntitled ? undefined : 'Requires the live_tuning entitlement'}
+                              className={clsx(
+                                  'inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-xl transition-all',
+                                  liveTuningEntitled
+                                      ? 'text-on-accent bg-copper hover:bg-copper-strong shadow-md shadow-copper/20'
+                                      : 'text-ink-muted bg-elevated border border-border dark:border-white/5 cursor-not-allowed'
+                              )}
                           >
                               <WrenchScrewdriverIcon className="w-4 h-4" />
-                              <span>Live Resource Tuning</span>
+                              <span>Live Resource Tuning{liveTuningEntitled ? '' : ' - upgrade'}</span>
                           </button>
                       </div>
                       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">

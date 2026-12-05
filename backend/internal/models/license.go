@@ -56,7 +56,8 @@ type LicenseCache struct {
 // nothing. Accepting either from a plan is harmless metadata.
 var AllFeatureCodes = []string{
 	"trivy", "alerts", "stacks", "multi_host", "update_check", "com0_alerts",
-	"health_recovery", "api", "rbac", "sso", "audit_logs", "air_gapped",
+	"health_recovery", "volume_sizes", "file_download", "live_tuning",
+	"api", "rbac", "sso", "audit_logs", "air_gapped",
 }
 
 // DefaultFeatures returns the fallback feature set for a tier, used when no
@@ -74,9 +75,9 @@ var AllFeatureCodes = []string{
 func DefaultFeatures(tier LicenseTier) []string {
 	switch tier {
 	case TierEnterprise:
-		return []string{"stacks", "alerts", "multi_host", "update_check", "api", "com0_alerts", "trivy", "rbac", "audit_logs", "air_gapped"}
+		return []string{"stacks", "alerts", "multi_host", "update_check", "api", "com0_alerts", "trivy", "volume_sizes", "file_download", "live_tuning", "rbac", "audit_logs", "air_gapped"}
 	case TierPro:
-		return []string{"stacks", "alerts", "multi_host", "update_check", "api", "com0_alerts", "trivy"}
+		return []string{"stacks", "alerts", "multi_host", "update_check", "api", "com0_alerts", "trivy", "volume_sizes", "file_download", "live_tuning"}
 	default:
 		return []string{"alerts", "trivy", "com0_alerts"}
 	}
