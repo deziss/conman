@@ -519,7 +519,8 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                                             href="https://licencia.deziss.com" 
                                             target="_blank" 
                                             rel="noopener noreferrer"
-                                            className="hover:bg-ice-strong transition-colors flex items-center gap-1"
+                                            // boxed hover like every other inline action: tint + padding + radius
+                                            className="inline-flex items-center gap-1 rounded-md px-1.5 -mx-1.5 py-0.5 text-ink-muted hover:bg-ice/10 hover:text-ice transition-colors"
                                         >
                                             <span>Licencia Portal</span>
                                             <ArrowTopRightOnSquareIcon className="w-3 h-3" />

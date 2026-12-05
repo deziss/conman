@@ -9,7 +9,6 @@ import {
   ArrowPathIcon, 
   TrashIcon, 
   EyeIcon, 
-  ServerStackIcon, 
   DocumentTextIcon,
   ShieldCheckIcon,
   Squares2X2Icon,
@@ -34,7 +33,9 @@ import { LoadingState } from '../components/ui/LoadingState';
 import { type ActionType } from '../components/ui/SituationalBanner';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Pagination } from '../components/ui/Pagination';
+import HostBadge from '../components/ui/HostBadge';
 import clsx from 'clsx';
+import { blockTargetIce } from '../lib/ui';
 
 interface Container {
   id: string;
@@ -400,19 +401,14 @@ export const Containers = () => {
         {/* Actions & View Controls */}
         <div className="flex flex-wrap items-center gap-3">
              {/* Host Badge */}
-             {currentHost && (
-                <div className="flex items-center space-x-2 bg-elevated text-ink px-3 py-1.5 rounded-lg border border-border text-xs font-medium">
-                    <ServerStackIcon className="w-4 h-4 text-ice" />
-                    <span>{currentHost.name}</span>
-                </div>
-            )}
+             <HostBadge name={currentHost?.name} />
 
             {/* View Mode Toggle (Dockhand style) */}
-            <div className="flex items-center bg-elevated p-1 rounded-lg border border-border">
+            <div className="flex items-center h-8 bg-elevated p-1 rounded-lg border border-border">
               <button
                 onClick={() => handleViewModeChange('table')}
                 className={clsx(
-                  "p-1.5 rounded-md text-xs font-medium transition-all flex items-center gap-1.5",
+                  "h-6 px-2 rounded-md text-xs font-medium transition-all flex items-center gap-1.5",
                   viewMode === 'table'
                     ? "bg-surface text-ink shadow-sm"
                     : "text-ink-muted hover:text-ink"
@@ -425,7 +421,7 @@ export const Containers = () => {
               <button
                 onClick={() => handleViewModeChange('grid')}
                 className={clsx(
-                  "p-1.5 rounded-md text-xs font-medium transition-all flex items-center gap-1.5",
+                  "h-6 px-2 rounded-md text-xs font-medium transition-all flex items-center gap-1.5",
                   viewMode === 'grid'
                     ? "bg-surface text-ink shadow-sm"
                     : "text-ink-muted hover:text-ink"
@@ -440,7 +436,7 @@ export const Containers = () => {
             {/* Prune */}
             <button 
                 onClick={handlePrune}
-                className="flex items-center space-x-1.5 bg-critical/10 hover:bg-critical/20 text-critical border border-critical/30 dark:border-critical/20 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors"
+                className="inline-flex h-8 items-center gap-1.5 bg-critical/10 hover:bg-critical/20 text-critical border border-critical/30 dark:border-critical/20 px-3.5 rounded-lg text-xs font-medium transition-colors"
                 title="Prune stopped containers"
             >
                 <TrashIcon className="w-4 h-4" />
@@ -450,7 +446,7 @@ export const Containers = () => {
             {/* Refresh */}
             <button 
                 onClick={fetchContainers}
-                className="flex items-center space-x-1.5 bg-elevated hover:bg-border text-ink border border-border px-3 py-1.5 rounded-lg text-xs font-medium transition-colors"
+                className="inline-flex h-8 items-center gap-1.5 bg-elevated hover:bg-border text-ink border border-border px-3.5 rounded-lg text-xs font-medium transition-colors"
                 title="Refresh containers list"
             >
                 <ArrowPathIcon className={clsx("w-4 h-4", loading && "animate-spin text-ice")} />
@@ -519,11 +515,11 @@ export const Containers = () => {
                   <th className="px-4 py-3 min-w-[200px] sticky left-0 z-20 bg-elevated shadow-[2px_0_4px_-2px_rgba(0,0,0,0.15)]">Name</th>
                   <th className="px-4 py-3 min-w-[160px]">Image</th>
                   <th className="px-4 py-3">State</th>
-                  <th className="px-4 py-3 min-w-[110px] cursor-pointer select-none hover:bg-ice-strong dark:hover:bg-ice-strong transition-colors" onClick={() => toggleColumnSort('uptime')}>Uptime{sortIndicator('uptime')}</th>
-                  <th className="px-4 py-3 cursor-pointer select-none hover:bg-ice-strong dark:hover:bg-ice-strong transition-colors" onClick={() => toggleColumnSort('cpu')}>CPU{sortIndicator('cpu')}</th>
-                  <th className="px-4 py-3 cursor-pointer select-none hover:bg-ice-strong dark:hover:bg-ice-strong transition-colors" onClick={() => toggleColumnSort('memory')}>Memory{sortIndicator('memory')}</th>
-                  <th className="px-4 py-3 cursor-pointer select-none hover:bg-ice-strong dark:hover:bg-ice-strong transition-colors" onClick={() => toggleColumnSort('net_io')}>Net I/O{sortIndicator('net_io')}</th>
-                  <th className="px-4 py-3 cursor-pointer select-none hover:bg-ice-strong dark:hover:bg-ice-strong transition-colors" onClick={() => toggleColumnSort('disk_io')}>Disk I/O{sortIndicator('disk_io')}</th>
+                  <th className="px-4 py-3 min-w-[110px] cursor-pointer select-none hover:bg-ice/10 transition-colors" onClick={() => toggleColumnSort('uptime')}>Uptime{sortIndicator('uptime')}</th>
+                  <th className="px-4 py-3 cursor-pointer select-none hover:bg-ice/10 transition-colors" onClick={() => toggleColumnSort('cpu')}>CPU{sortIndicator('cpu')}</th>
+                  <th className="px-4 py-3 cursor-pointer select-none hover:bg-ice/10 transition-colors" onClick={() => toggleColumnSort('memory')}>Memory{sortIndicator('memory')}</th>
+                  <th className="px-4 py-3 cursor-pointer select-none hover:bg-ice/10 transition-colors" onClick={() => toggleColumnSort('net_io')}>Net I/O{sortIndicator('net_io')}</th>
+                  <th className="px-4 py-3 cursor-pointer select-none hover:bg-ice/10 transition-colors" onClick={() => toggleColumnSort('disk_io')}>Disk I/O{sortIndicator('disk_io')}</th>
                   <th className="px-4 py-3">IP Address</th>
                   <th className="px-4 py-3 min-w-[140px]">Ports</th>
                   <th className="px-4 py-3">Stack</th>
@@ -558,7 +554,7 @@ export const Containers = () => {
                             <div className="min-w-0">
                               <Link 
                                 to={`/containers/${container.id}`}
-                                className="font-semibold text-ink hover:bg-ice-strong dark:hover:bg-ice-strong transition-colors block truncate max-w-[190px]" 
+                                className={clsx('font-semibold text-ink block truncate max-w-[190px]', blockTargetIce)}
                                 title={container.name}
                               >
                                 {container.name}
@@ -644,12 +640,23 @@ export const Containers = () => {
                           />
                         </td>
 
-                        {/* Stack */}
-                        <td className="px-4 py-3 align-middle font-mono text-xs whitespace-nowrap">
+                        {/* Stack. The chip is clamped: an unbounded one (a project
+                            called `llm-secure-gateway`) widened the column until the
+                            chip ran under the sticky Actions cell. `max-w-*` on an
+                            inline span does nothing, so it is inline-block. */}
+                        <td className="px-4 py-3 align-middle font-mono text-xs">
                           {stackName ? (
-                            <span className="text-copper bg-copper/10 px-1.5 py-0.5 rounded border border-copper/30 dark:border-copper/20">
-                              {stackName}
-                            </span>
+                            // A block with a definite max-width, so the auto table
+                            // layout caps the column here and the chip's own
+                            // `max-w-full` has something definite to clamp against.
+                            <div className="max-w-[152px]">
+                              <span
+                                title={stackName}
+                                className="inline-block max-w-full truncate border border-copper/30 bg-copper/10 px-1.5 py-0.5 rounded align-middle text-copper dark:border-copper/20"
+                              >
+                                {stackName}
+                              </span>
+                            </div>
                           ) : (
                             <span className="text-ink-muted">-</span>
                           )}
@@ -678,7 +685,7 @@ export const Containers = () => {
                             {/* Restart */}
                             <button
                               onClick={() => handleActionClick(container.id, 'restart')}
-                              className="p-1.5 rounded-lg hover:bg-elevated dark:hover:bg-surface/10 text-ink-muted hover:bg-ice-strong transition-colors"
+                              className="p-1.5 rounded-lg hover:bg-elevated dark:hover:bg-surface/10 text-ink-muted transition-colors"
                               title="Restart Container"
                             >
                               <ArrowPathIcon className="w-4 h-4" />
@@ -705,7 +712,7 @@ export const Containers = () => {
                             {/* Inspect */}
                             <button 
                               onClick={(e) => handleInspect(container.id, e)}
-                              className="p-1.5 rounded-lg hover:bg-ice/10 text-ink-muted hover:bg-ice-strong transition-colors"
+                              className="p-1.5 rounded-lg hover:bg-ice/10 text-ink-muted transition-colors"
                               title="Inspect JSON"
                             >
                               <EyeIcon className="w-4 h-4" />
@@ -764,7 +771,7 @@ export const Containers = () => {
                           <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-1.5 flex-wrap">
                                   <Link to={'/containers/' + container.id} className="min-w-0">
-                                      <h3 className="font-semibold text-base text-ink group-hover:bg-ice-strong dark:group-hover:bg-ice-strong transition-colors cursor-pointer truncate max-w-[160px] sm:max-w-[190px]" title={container.name}>
+                                      <h3 className="font-semibold text-base text-ink group-hover:text-ice transition-colors cursor-pointer truncate max-w-[160px] sm:max-w-[190px]" title={container.name}>
                                           {container.name}
                                       </h3>
                                   </Link>

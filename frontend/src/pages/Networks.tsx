@@ -13,7 +13,6 @@ import {
     LinkIcon,
     ClipboardDocumentIcon
 } from '@heroicons/react/24/solid';
-import { ServerStackIcon } from '@heroicons/react/24/outline';
 import api from '../services/api';
 import { toast } from 'react-hot-toast';
 import { InspectModal } from '../components/InspectModal';
@@ -21,6 +20,7 @@ import { useHost } from '../contexts/HostContext';
 import { useTask } from '../contexts/TaskContext';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { Pagination } from '../components/ui/Pagination';
+import HostBadge from '../components/ui/HostBadge';
 import { Dialog, Transition } from '@headlessui/react';
 import { Fragment } from 'react';
 
@@ -288,16 +288,11 @@ export const Networks = () => {
           Networks
         </h2>
         <div className="flex items-center gap-3">
-             {currentHost && (
-                 <span className="inline-flex items-center gap-2 text-xs px-3 py-2 rounded-lg bg-elevated text-ink-muted border border-border">
-                     <ServerStackIcon className="w-4 h-4" />
-                     {currentHost.name}
-                 </span>
-             )}
+             <HostBadge name={currentHost?.name} />
 
              <button
                 onClick={() => setCreateModalOpen(true)}
-                className="inline-flex items-center gap-2 bg-copper hover:bg-copper-strong text-copper-on text-sm font-medium px-4 py-2 rounded-lg transition-colors shadow-lg shadow-copper/20"
+                className="inline-flex h-8 items-center gap-2 bg-copper hover:bg-copper-strong text-copper-on text-xs font-medium px-3.5 rounded-lg transition-colors shadow-lg shadow-copper/20"
             >
                 <PlusIcon className="w-4 h-4" />
                 Create Network
@@ -305,14 +300,14 @@ export const Networks = () => {
 
             <button
                 onClick={() => setConfirmPrune(true)}
-                className="inline-flex items-center gap-2 text-sm px-4 py-2 rounded-lg border border-critical/30 dark:border-critical/20 text-critical hover:bg-critical/10 dark:hover:bg-critical/10 transition-colors"
+                className="inline-flex h-8 items-center gap-2 text-xs font-medium px-3.5 rounded-lg border border-critical/30 dark:border-critical/20 text-critical hover:bg-critical/10 dark:hover:bg-critical/10 transition-colors"
             >
                 <TrashIcon className="w-4 h-4" />
                 Prune
             </button>
             <button
                 onClick={fetchNetworks}
-                className="inline-flex items-center gap-2 text-sm px-4 py-2 rounded-lg border border-border text-ink-muted hover:bg-elevated dark:hover:bg-surface/5 transition-colors"
+                className="inline-flex h-8 items-center gap-2 text-xs font-medium px-3.5 rounded-lg border border-border text-ink-muted hover:bg-elevated dark:hover:bg-surface/5 transition-colors"
             >
                 <ArrowPathIcon className="w-4 h-4" />
                 Refresh
@@ -398,7 +393,7 @@ export const Networks = () => {
                                         </button>
                                         <button 
                                             onClick={(e) => { e.stopPropagation(); handleInspect(net.id); }}
-                                            className="p-1.5 text-ink-muted hover:bg-ice-strong dark:hover:bg-ice-strong hover:bg-ice/10 dark:hover:bg-ice/10 rounded-lg transition-colors"
+                                            className="p-1.5 text-ink-muted hover:bg-ice/10 dark:hover:bg-ice/10 rounded-lg transition-colors"
                                             title="Inspect"
                                         >
                                             <EyeIcon className="w-4 h-4" />

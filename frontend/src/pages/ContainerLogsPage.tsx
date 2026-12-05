@@ -3,6 +3,7 @@ import { ContainerLogs } from '../components/ContainerLogs';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { ChevronLeftIcon } from '@heroicons/react/24/solid';
 import { useHost } from '../contexts/HostContext';
+import HostBadge from '../components/ui/HostBadge';
 
 export const ContainerLogsPage = () => {
     const { id } = useParams<{ id: string }>();
@@ -20,9 +21,7 @@ export const ContainerLogsPage = () => {
                     Logs: <span className="text-ice">{id.substring(0, 12)}</span>
                  </h2>
                  {currentHost && (
-                     <span className="text-xs px-2.5 py-1 rounded-md bg-elevated text-ink-muted font-mono border border-border">
-                         Host: {currentHost.name}
-                     </span>
+                     <HostBadge name={currentHost.name} />
                  )}
             </div>
             

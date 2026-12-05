@@ -253,7 +253,7 @@ export const LicenseSettings = () => {
         <h3 className="text-lg font-semibold text-ink mb-4">License Key</h3>
 
         {license.license_key_masked && (
-          <div className="flex items-center justify-between mb-4 p-3 bg-elevated/50 rounded-lg">
+          <div className="flex items-center justify-between min-h-[44px] mb-4 px-4 py-3 bg-elevated/50 rounded-lg">
             <span className="font-mono text-sm text-ink-muted">{license.license_key_masked}</span>
             <button
               onClick={handleDeactivate}
@@ -270,12 +270,12 @@ export const LicenseSettings = () => {
             value={keyInput}
             onChange={(e) => setKeyInput(e.target.value)}
             placeholder="Enter license key..."
-            className="flex-1 bg-elevated/50 border border-border/50 text-ink placeholder:text-ink-muted/60 rounded-lg px-4 py-2 text-sm focus:ring-2 focus:ring-ice focus:border-ice outline-none transition-all font-mono"
+            className="flex-1 min-h-9 bg-elevated/50 border border-border/50 text-ink placeholder:text-ink-muted/60 rounded-lg px-4 py-2 text-sm focus:ring-2 focus:ring-ice focus:border-ice outline-none transition-all font-mono"
           />
           <button
             type="submit"
             disabled={activating || !keyInput.trim()}
-            className="px-5 py-2 bg-copper hover:bg-copper-strong disabled:opacity-50 disabled:cursor-not-allowed text-on-accent text-sm font-medium rounded-lg transition-colors shadow-lg shadow-copper/20"
+            className="h-9 px-4 bg-copper hover:bg-copper-strong disabled:opacity-50 disabled:cursor-not-allowed text-on-accent text-sm font-medium rounded-lg transition-colors shadow-lg shadow-copper/20"
           >
             {activating ? 'Activating...' : 'Activate'}
           </button>
@@ -298,7 +298,7 @@ export const LicenseSettings = () => {
           <button
             onClick={handleValidate}
             disabled={validating}
-            className="inline-flex items-center gap-2 text-sm px-4 py-2 rounded-lg border border-border text-ink-muted hover:bg-elevated dark:hover:bg-surface/5 transition-colors"
+            className="inline-flex items-center gap-2 text-sm h-9 px-4 rounded-lg border border-border text-ink-muted hover:bg-elevated dark:hover:bg-surface/5 transition-colors"
           >
             <ArrowPathIcon className={`w-4 h-4 ${validating ? 'animate-spin' : ''}`} />
             Re-validate
@@ -324,7 +324,7 @@ export const LicenseSettings = () => {
           </div>
           <button
             onClick={() => setIsSubscriptionModalOpen(true)}
-            className="px-4 py-2 text-xs font-bold text-on-accent bg-copper hover:bg-copper-strong rounded-xl shadow-md transition-all shrink-0 self-start sm:self-center flex items-center gap-1.5"
+            className="h-9 px-4 text-xs font-bold text-on-accent bg-copper hover:bg-copper-strong rounded-xl shadow-md transition-all shrink-0 self-start sm:self-center flex items-center gap-1.5"
           >
             <SparklesIcon className="w-4 h-4" />
             <span>View All Plans & Benefits</span>

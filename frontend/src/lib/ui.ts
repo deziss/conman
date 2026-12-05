@@ -97,3 +97,43 @@ export const quietAction = clsx(
   'inline-flex items-center gap-1 text-xs text-ink-muted transition-colors hover:text-ice',
   focusRing,
 );
+
+/**
+ * Hoverable inline target: a text link or a section-header action ("Manage →").
+ *
+ * These used to be a bare twelve-percent tint on an unboxed inline element, which
+ * painted a tight rectangle around the glyphs with square corners — it reads as
+ * a text-selection artifact, not as a control. The fill needs the same things
+ * every other hover surface in the app has: inset padding and the small-control
+ * radius. `-mx` gives the tint its padding without moving the text off the
+ * alignment of the row it sits in.
+ */
+export const inlineTarget =
+  'inline-flex items-center gap-1 rounded-md px-1.5 -mx-1.5 py-0.5 transition-colors duration-150';
+
+/** The ice pair of the inline hover tint. One alpha everywhere: /10. */
+export const inlineTargetIce = clsx(inlineTarget, 'hover:bg-ice/10');
+
+/** Copper pair, for the places where copper already owns the link. */
+export const inlineTargetCopper = clsx(inlineTarget, 'hover:bg-copper/10');
+
+/**
+ * Inline link with the standard hover box. `arrow` adds the small forward nudge
+ * that tells you the action leaves the page; the caller adds `group`.
+ */
+export const inlineAction = (opts: { tone?: 'ice' | 'copper' } = {}): string =>
+  opts.tone === 'copper'
+    ? clsx(inlineTargetCopper, 'text-copper')
+    : clsx(inlineTargetIce, 'text-ice');
+
+/** The arrow inside an `inlineAction`; put `group` on the parent. */
+export const actionArrow =
+  'transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none';
+
+/**
+ * Same hover box for a link that must stay a *block* to truncate (a container
+ * name in a table cell). `inline-flex` and `text-overflow: ellipsis` do not
+ * coexist, so this variant keeps `block` and inherits the rest of the recipe.
+ */
+export const blockTargetIce =
+  'block rounded-md px-1.5 -mx-1.5 py-0.5 transition-colors duration-150 hover:bg-ice/10';

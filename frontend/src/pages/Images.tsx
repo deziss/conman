@@ -5,7 +5,6 @@ import {
   ArrowDownTrayIcon, 
   TrashIcon, 
   EyeIcon, 
-  ServerStackIcon, 
   ArrowPathIcon,
   CheckCircleIcon,
   ArrowUpCircleIcon,
@@ -30,6 +29,8 @@ import { SituationalBanner } from '../components/ui/SituationalBanner';
 import { Link } from 'react-router-dom';
 import clsx from 'clsx';
 import { Pagination } from '../components/ui/Pagination';
+import HostBadge from '../components/ui/HostBadge';
+import { inlineTargetIce } from '../lib/ui';
 
 interface Image {
   id: string;
@@ -496,19 +497,14 @@ export const Images = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          {currentHost && (
-            <span className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-elevated text-ink border border-border font-medium">
-              <ServerStackIcon className="w-4 h-4 text-info" />
-              {currentHost.name}
-            </span>
-          )}
+          <HostBadge name={currentHost?.name} />
 
           {/* View Mode Toggle */}
-          <div className="flex items-center bg-elevated p-1 rounded-lg border border-border">
+          <div className="flex items-center h-8 bg-elevated p-1 rounded-lg border border-border">
             <button
               onClick={() => handleViewModeChange('table')}
               className={clsx(
-                "p-1.5 rounded-md text-xs font-medium transition-all flex items-center gap-1.5",
+                "h-6 px-2 rounded-md text-xs font-medium transition-all flex items-center gap-1.5",
                 viewMode === 'table'
                   ? "bg-surface text-ink shadow-sm"
                   : "text-ink-muted hover:text-ink"
@@ -521,7 +517,7 @@ export const Images = () => {
             <button
               onClick={() => handleViewModeChange('grid')}
               className={clsx(
-                "p-1.5 rounded-md text-xs font-medium transition-all flex items-center gap-1.5",
+                "h-6 px-2 rounded-md text-xs font-medium transition-all flex items-center gap-1.5",
                 viewMode === 'grid'
                   ? "bg-surface text-ink shadow-sm"
                   : "text-ink-muted hover:text-ink"
@@ -536,7 +532,7 @@ export const Images = () => {
           <button
             onClick={checkAllUpdates}
             disabled={checkingAll}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-elevated hover:bg-border text-ink border border-border transition-colors disabled:opacity-50"
+            className="inline-flex h-8 items-center gap-1.5 px-3.5 rounded-lg text-xs font-medium bg-elevated hover:bg-border text-ink border border-border transition-colors disabled:opacity-50"
             title="Check all images for newer tags"
           >
             <ArrowPathIcon className={clsx("w-3.5 h-3.5", checkingAll && "animate-spin text-info")} />
@@ -546,7 +542,7 @@ export const Images = () => {
           <button
             onClick={() => setConfirmPrune(true)}
             disabled={isPruning}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-critical/10 hover:bg-critical/20 text-critical border border-critical/30 dark:border-critical/20 transition-colors disabled:opacity-50"
+            className="inline-flex h-8 items-center gap-1.5 px-3.5 rounded-lg text-xs font-medium bg-critical/10 hover:bg-critical/20 text-critical border border-critical/30 dark:border-critical/20 transition-colors disabled:opacity-50"
           >
             <TrashIcon className="w-3.5 h-3.5" />
             <span>Prune Unused</span>
@@ -622,10 +618,10 @@ export const Images = () => {
                 <tr>
                   <th className="px-4 py-3 min-w-[220px] sticky left-0 z-20 bg-elevated shadow-[2px_0_4px_-2px_rgba(0,0,0,0.15)]">Repository & Tag</th>
                   <th className="px-4 py-3 min-w-[130px]">Image ID</th>
-                  <th className="px-4 py-3 cursor-pointer select-none hover:bg-ice-strong dark:hover:bg-ice-strong transition-colors" onClick={() => toggleColumnSort('size')}>Size{sortIndicator('size')}</th>
-                  <th className="px-4 py-3 cursor-pointer select-none hover:bg-ice-strong dark:hover:bg-ice-strong transition-colors" onClick={() => toggleColumnSort('status')}>Status{sortIndicator('status')}</th>
-                  <th className="px-4 py-3 cursor-pointer select-none hover:bg-ice-strong dark:hover:bg-ice-strong transition-colors" onClick={() => toggleColumnSort('created')}>Created{sortIndicator('created')}</th>
-                  <th className="px-4 py-3 min-w-[140px] cursor-pointer select-none hover:bg-ice-strong dark:hover:bg-ice-strong transition-colors" onClick={() => toggleColumnSort('update_status')}>Update Status{sortIndicator('update_status')}</th>
+                  <th className="px-4 py-3 cursor-pointer select-none hover:bg-ice/10 transition-colors" onClick={() => toggleColumnSort('size')}>Size{sortIndicator('size')}</th>
+                  <th className="px-4 py-3 cursor-pointer select-none hover:bg-ice/10 transition-colors" onClick={() => toggleColumnSort('status')}>Status{sortIndicator('status')}</th>
+                  <th className="px-4 py-3 cursor-pointer select-none hover:bg-ice/10 transition-colors" onClick={() => toggleColumnSort('created')}>Created{sortIndicator('created')}</th>
+                  <th className="px-4 py-3 min-w-[140px] cursor-pointer select-none hover:bg-ice/10 transition-colors" onClick={() => toggleColumnSort('update_status')}>Update Status{sortIndicator('update_status')}</th>
                   <th className="px-4 py-3 text-right sticky right-0 z-20 bg-elevated shadow-[-2px_0_4px_-2px_rgba(0,0,0,0.15)]">Actions</th>
                 </tr>
               </thead>
@@ -740,7 +736,7 @@ export const Images = () => {
                             {/* Security Scan & Details */}
                             <Link
                               to={`/images/${encodeURIComponent(img.id)}`}
-                              className="p-1.5 rounded-lg hover:bg-elevated dark:hover:bg-surface/10 text-ink-muted hover:bg-ice-strong transition-colors inline-flex items-center"
+                              className="p-1.5 rounded-lg hover:bg-elevated dark:hover:bg-surface/10 text-ink-muted transition-colors inline-flex items-center"
                               title="Security Scan & Details"
                             >
                               <ShieldCheckIcon className="w-3.5 h-3.5" />
@@ -750,7 +746,7 @@ export const Images = () => {
                             <button
                               onClick={() => handleInspect(img.id)}
                               disabled={isDeleting}
-                              className={clsx("p-1.5 rounded-lg hover:bg-elevated dark:hover:bg-surface/10 text-ink-muted hover:bg-ice-strong transition-colors", isDeleting && "opacity-40 cursor-not-allowed")}
+                              className={clsx("p-1.5 rounded-lg hover:bg-elevated dark:hover:bg-surface/10 text-ink-muted transition-colors", isDeleting && "opacity-40 cursor-not-allowed")}
                               title="Inspect JSON"
                             >
                               <EyeIcon className="w-3.5 h-3.5" />
@@ -832,7 +828,7 @@ export const Images = () => {
                             <div className="min-w-0">
                                 <div className="flex items-center gap-1.5 flex-wrap">
                                     <h4 className="font-semibold text-sm text-ink truncate" title={img.repo_tags && img.repo_tags[0]}>
-                                        <Link to={`/images/${encodeURIComponent(img.id)}`} className="hover:bg-ice-strong transition-colors">
+                                        <Link to={`/images/${encodeURIComponent(img.id)}`} className={inlineTargetIce}>
                                             {img.repo_tags && img.repo_tags.length > 0 ? img.repo_tags[0].split(':')[0] : '<none>'}
                                         </Link>
                                     </h4>

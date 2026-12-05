@@ -629,14 +629,14 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
             {/* Scroll buttons */}
             <button 
                 onClick={scrollToTop} 
-                className="p-1.5 text-ink-muted hover:bg-ice-strong dark:hover:bg-ice-strong hover:bg-elevated dark:hover:bg-ice/10 rounded transition-colors"
+                className="p-1.5 text-ink-muted hover:bg-elevated dark:hover:bg-ice/10 rounded transition-colors"
                 title="Scroll to Top"
             >
                 <ChevronDoubleUpIcon className="w-4 h-4" />
             </button>
             <button 
                 onClick={scrollToBottom} 
-                className="p-1.5 text-ink-muted hover:bg-ice-strong dark:hover:bg-ice-strong hover:bg-elevated dark:hover:bg-ice/10 rounded transition-colors"
+                className="p-1.5 text-ink-muted hover:bg-elevated dark:hover:bg-ice/10 rounded transition-colors"
                 title="Scroll to Bottom"
             >
                 <ChevronDoubleDownIcon className="w-4 h-4" />

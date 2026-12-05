@@ -49,13 +49,11 @@ export const Profile = () => {
 
     return (
         <div className="space-y-6 animate-fade-in">
-             <div className="flex justify-between items-center bg-surface/50 p-6 rounded-2xl border border-border/50 dark:border-white/5 backdrop-blur-xl shadow-sm">
-                <div>
-                    <h1 className="text-2xl font-bold text-ink">
-                    My Profile & API Keys
-                    </h1>
-                    <p className="text-ink-muted mt-1">Manage your access keys for programmatic access</p>
-                </div>
+             {/* Same header pattern as Hosts: plain title left, actions right. */}
+             <div className="flex items-center justify-between">
+                <h2 className="text-3xl font-bold tracking-tight text-ink">
+                    My Profile &amp; API Keys
+                </h2>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

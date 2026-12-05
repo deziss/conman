@@ -27,7 +27,10 @@
     "src/tokens.test.ts",
     "src/gradients.test.ts",
     "src/focus.test.ts",
+    "src/accent-hover.test.ts",
     "src/license-gating.test.ts",
+    "src/lib/sidebar.test.ts",
+    "src/lib/hover.test.ts",
     "src/stackTimeouts.test.ts",
     "src/lib/themeBootstrap.test.ts"
   ]

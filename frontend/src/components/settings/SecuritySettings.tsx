@@ -177,7 +177,7 @@ export const SecuritySettings: React.FC = () => {
                     <button
                         onClick={fetchTrivyStatus}
                         disabled={loadingStatus}
-                        className="p-1.5 text-ink-muted hover:bg-ice-strong rounded-lg transition-colors"
+                        className="p-1.5 text-ink-muted hover:bg-ice/10 rounded-lg transition-colors"
                         title="Refresh Status"
                     >
                         <ArrowPathIcon className={`w-4 h-4 ${loadingStatus ? 'animate-spin' : ''}`} />
@@ -223,7 +223,7 @@ export const SecuritySettings: React.FC = () => {
                 </h3>
 
                 <div className="divide-y divide-border">
-                    <div className="flex items-center justify-between py-3.5">
+                    <div className="flex items-center justify-between min-h-[44px] py-3.5">
                         <div>
                             <p className="text-sm font-medium text-ink">Default Severity Filter</p>
                             <p className="text-xs text-ink-muted">Filter image vulnerability cards by severity grade</p>
@@ -234,7 +234,7 @@ export const SecuritySettings: React.FC = () => {
                                 onChange={(val: any) => updateSettings({ trivySeverityThreshold: val })}
                             >
                                 <div className="relative">
-                                    <Listbox.Button className="relative w-full cursor-default rounded-lg bg-elevated py-2 pl-3 pr-8 text-left text-xs font-medium focus:outline-none focus:ring-2 focus:ring-ice">
+                                    <Listbox.Button className="relative w-full cursor-default rounded-lg bg-elevated min-h-9 py-2 pl-3 pr-8 text-left text-xs font-medium focus:outline-none focus:ring-2 focus:ring-ice">
                                         <span className="block truncate text-ink">
                                             {SEVERITY_OPTIONS.find(o => o.value === (trivySeverityThreshold || 'ALL'))?.name}
                                         </span>
@@ -273,7 +273,7 @@ export const SecuritySettings: React.FC = () => {
                         </div>
                     </div>
 
-                    <div className="py-3.5 flex items-center justify-between">
+                    <div className="py-3.5 flex items-center justify-between min-h-[44px]">
                         <div>
                             <p className="text-sm font-medium text-ink">Engine Provider</p>
                             <p className="text-xs text-ink-muted">Aqua Security Trivy (Managed Container: conman-trivy)</p>

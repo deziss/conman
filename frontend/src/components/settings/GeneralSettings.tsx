@@ -57,7 +57,7 @@ export const GeneralSettings = () => {
                     </button>
                 </div>
 
-                <div className="flex items-center justify-between py-4 border-t border-border">
+                <div className="flex items-center justify-between min-h-[44px] py-4 border-t border-border">
                      <div>
                         <p className="text-sm font-medium text-ink">Animation Effects</p>
                         <p className="text-xs text-ink-muted">Enable transitions and glass motion effects</p>
@@ -71,7 +71,7 @@ export const GeneralSettings = () => {
                     </Switch>
                 </div>
 
-                <div className="flex items-center justify-between py-4 border-t border-border">
+                <div className="flex items-center justify-between min-h-[44px] py-4 border-t border-border">
                      <div>
                         <p className="text-sm font-medium text-ink">Compact Density</p>
                         <p className="text-xs text-ink-muted">Reduce spacing for denser data display</p>
@@ -89,7 +89,7 @@ export const GeneralSettings = () => {
             <GlassCard className="p-6">
                 <h3 className="text-lg font-medium text-ink mb-4">System</h3>
                 
-                <div className="flex items-center justify-between py-2">
+                <div className="flex items-center justify-between min-h-[44px] py-2">
                     <div>
                          <p className="text-sm font-medium text-ink">Auto-Refresh Interval</p>
                          <p className="text-xs text-ink-muted">How often to fetch new data</p>
@@ -97,7 +97,7 @@ export const GeneralSettings = () => {
                     <div className="w-48">
                         <Listbox value={refreshInterval} onChange={(val) => updateSettings({ refreshInterval: val })}>
                             <div className="relative mt-1">
-                                <Listbox.Button className="relative w-full cursor-default rounded-lg bg-elevated py-2 pl-3 pr-10 text-left sm:text-sm focus:outline-none focus:ring-2 focus:ring-ice">
+                                <Listbox.Button className="relative w-full cursor-default rounded-lg bg-elevated min-h-9 py-2 pl-3 pr-10 text-left text-sm sm:text-sm focus:outline-none focus:ring-2 focus:ring-ice">
                                     <span className="block truncate text-ink">{REFRESH_OPTIONS.find(o => o.value === refreshInterval)?.name || 'Custom'}</span>
                                     <span className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-2">
                                         <ChevronUpDownIcon className="h-5 w-5 text-ink-muted" aria-hidden="true" />
@@ -130,7 +130,7 @@ export const GeneralSettings = () => {
                     </div>
                 </div>
 
-                 <div className="flex items-center justify-between py-4 border-t border-border mt-4">
+                 <div className="flex items-center justify-between min-h-[44px] py-4 border-t border-border mt-4">
                      <div>
                         <p className="text-sm font-medium text-ink">Show Timestamps</p>
                         <p className="text-xs text-ink-muted">Display last updated timestamps on dashboards</p>

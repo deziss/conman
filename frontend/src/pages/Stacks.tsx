@@ -23,6 +23,7 @@ import { useLicense } from '../contexts/LicenseContext';
 import { UpgradePrompt } from '../components/ui/UpgradePrompt';
 import { useSettings } from '../contexts/SettingsContext';
 import { GlassCard } from '../components/ui/GlassCard';
+import HostBadge from '../components/ui/HostBadge';
 import { StackConfigEditorModal } from '../components/stacks/StackConfigEditorModal';
 import { ImportStackModal } from '../components/stacks/ImportStackModal';
 import { ExportStackModal } from '../components/stacks/ExportStackModal';
@@ -275,23 +276,19 @@ export const Stacks = () => {
                 </div>
 
                 <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
-                    {currentHost && (
-                        <span className="inline-flex items-center text-xs px-2.5 py-1.5 rounded-lg bg-elevated/80 text-ink-muted border border-border/60 font-mono">
-                            Host: {currentHost.name}
-                        </span>
-                    )}
+                    <HostBadge name={currentHost?.name} />
                     <button
                         onClick={() => currentHost && setIsImportOpen(true)}
                         disabled={!currentHost}
                         title={currentHost ? 'Import a stack from a zip, folder or git repository' : 'Select a host first'}
-                        className="inline-flex items-center gap-1.5 bg-elevated hover:bg-border text-ink text-xs sm:text-sm font-semibold px-3.5 py-1.5 rounded-lg transition-colors border border-border disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="inline-flex h-8 items-center gap-1.5 bg-elevated hover:bg-border text-ink text-xs font-medium px-3.5 rounded-lg transition-colors border border-border disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                         <ArrowUpTrayIcon className="w-4 h-4" />
                         <span>Import</span>
                     </button>
                     <button
                         onClick={() => setIsModalOpen(true)}
-                        className="inline-flex items-center gap-1.5 bg-copper hover:bg-copper-strong text-copper-on text-xs sm:text-sm font-semibold px-3.5 py-1.5 rounded-lg transition-colors shadow-md shadow-copper/20"
+                        className="inline-flex h-8 items-center gap-1.5 bg-copper hover:bg-copper-strong text-copper-on text-xs font-medium px-3.5 rounded-lg transition-colors shadow-md shadow-copper/20"
                     >
                         <PlusIcon className="w-4 h-4" />
                         <span>New Stack</span>
@@ -467,7 +464,7 @@ export const Stacks = () => {
                                                 onClick={() => handleRestart(stack.Name)} 
                                                 disabled={isActionRunning}
                                                 title="Restart Stack" 
-                                                className="p-1.5 text-ink-muted hover:bg-ice-strong hover:bg-ice/10 dark:hover:bg-ice/10 rounded-md transition-colors disabled:opacity-40 disabled:hover:text-ink-muted disabled:hover:bg-transparent"
+                                                className="p-1.5 text-ink-muted hover:bg-ice/10 dark:hover:bg-ice/10 rounded-md transition-colors disabled:opacity-40 disabled:hover:text-ink-muted disabled:hover:bg-transparent"
                                             >
                                                 {runningAction === 'restart' ? (
                                                     <ArrowPathIcon className="w-4 h-4 animate-spin text-ice" />
@@ -486,7 +483,7 @@ export const Stacks = () => {
                                         <button 
                                             onClick={() => setExportingStackName(stack.Name)} 
                                             title="Export (zip download or git push)" 
-                                            className="p-1.5 text-ink-muted hover:bg-copper-strong hover:bg-copper/10 dark:hover:bg-copper/10 rounded-md transition-colors"
+                                            className="p-1.5 text-ink-muted hover:bg-copper/10 dark:hover:bg-copper/10 rounded-md transition-colors"
                                         >
                                             <ArrowDownTrayIcon className="w-4 h-4" />
                                         </button>
@@ -592,7 +589,7 @@ export const Stacks = () => {
                                                             onClick={() => handleRestart(stack.Name)} 
                                                             disabled={isActionRunning}
                                                             title="Restart Stack" 
-                                                            className="p-1.5 text-ink-muted hover:bg-ice-strong hover:bg-ice/10 dark:hover:bg-ice/10 rounded-md transition-colors disabled:opacity-40 disabled:hover:text-ink-muted disabled:hover:bg-transparent"
+                                                            className="p-1.5 text-ink-muted hover:bg-ice/10 dark:hover:bg-ice/10 rounded-md transition-colors disabled:opacity-40 disabled:hover:text-ink-muted disabled:hover:bg-transparent"
                                                         >
                                                             {runningAction === 'restart' ? (
                                                                 <ArrowPathIcon className="w-3.5 h-3.5 animate-spin text-ice" />
@@ -611,7 +608,7 @@ export const Stacks = () => {
                                                     <button 
                                                         onClick={() => setExportingStackName(stack.Name)} 
                                                         title="Export (zip download or git push)" 
-                                                        className="p-1.5 text-ink-muted hover:bg-copper-strong hover:bg-copper/10 dark:hover:bg-copper/10 rounded-md transition-colors"
+                                                        className="p-1.5 text-ink-muted hover:bg-copper/10 dark:hover:bg-copper/10 rounded-md transition-colors"
                                                     >
                                                         <ArrowDownTrayIcon className="w-3.5 h-3.5" />
                                                     </button>

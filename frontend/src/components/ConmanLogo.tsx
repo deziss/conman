@@ -78,10 +78,7 @@ export const ConmanLogo: React.FC<ConmanLogoProps> = ({
       </svg>
 
       {showText && (
-        <span className="font-bold font-mono tracking-tighter text-2xl flex items-center">
-          <span className="text-ink">CON</span>
-          <span className="text-copper">MAN</span>
-        </span>
+        <span className="font-bold font-mono tracking-tighter text-2xl text-copper">CONMAN</span>
       )}
     </div>
   );

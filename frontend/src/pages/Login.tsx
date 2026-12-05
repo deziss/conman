@@ -32,7 +32,9 @@ export const Login = () => {
   return (
     <div className="min-h-screen flex items-center justify-center bg-elevated bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-border via-border to-border dark:to-black transition-colors duration-300">
       <GlassCard className="w-full max-w-md p-8 bg-surface/80 border border-border shadow-2xl">
-        <h2 className="text-3xl font-extrabold text-center mb-6 text-transparent bg-clip-text bg-gradient-to-r from-ice to-copper tracking-tight">
+        {/* Same wordmark recipe as the sidebar: copper is the token the sheet
+            assigns to the brand, and a gradient headline is not the brand. */}
+        <h2 className="font-mono text-3xl font-bold text-center mb-6 tracking-tighter text-copper">
           CONMAN
         </h2>
         

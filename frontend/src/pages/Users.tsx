@@ -69,18 +69,16 @@ export const Users = () => {
 
     return (
         <div className="space-y-6 animate-fade-in">
-             <div className="flex justify-between items-center bg-surface/50 p-6 rounded-2xl border border-border/50 dark:border-white/5 backdrop-blur-xl shadow-sm">
-                <div>
-                    <h1 className="text-2xl font-bold text-ink">
+             {/* Same header pattern as Hosts: plain title left, actions right. */}
+             <div className="flex items-center justify-between">
+                <h2 className="text-3xl font-bold tracking-tight text-ink">
                     User Management
-                    </h1>
-                    <p className="text-ink-muted mt-1">Manage system users and their roles</p>
-                </div>
-                <button 
+                </h2>
+                <button
                   onClick={openCreateModal}
-                  className="px-4 py-2 bg-copper hover:bg-copper-strong text-on-accent rounded-lg transition-colors flex items-center shadow-lg shadow-copper/20"
+                  className="inline-flex h-8 items-center gap-2 bg-copper hover:bg-copper-strong text-copper-on text-xs font-medium px-3.5 rounded-lg transition-colors shadow-lg shadow-copper/20"
                 >
-                    <PlusIcon className="w-5 h-5 mr-2" />
+                    <PlusIcon className="w-4 h-4" />
                     Create User
                 </button>
             </div>
@@ -123,7 +121,7 @@ export const Users = () => {
                                     <td className="p-4 text-right">
                                         <button 
                                             onClick={() => openEditModal(user)}
-                                            className="p-1.5 text-ink-muted hover:bg-ice-strong dark:hover:bg-ice-strong hover:bg-ice/10 dark:hover:bg-ice/10 rounded-lg transition-colors"
+                                            className="p-1.5 text-ink-muted hover:bg-ice/10 dark:hover:bg-ice/10 rounded-lg transition-colors"
                                             title="Edit User"
                                         >
                                             <PencilSquareIcon className="w-4 h-4" />

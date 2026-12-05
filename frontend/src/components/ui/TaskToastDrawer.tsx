@@ -192,7 +192,7 @@ const TaskCard = ({ task }: { task: BackgroundTask }) => {
                         </div>
                         <button
                             onClick={handleCopyLogs}
-                            className="inline-flex items-center gap-1 text-[10px] text-ink-muted hover:bg-ice-strong transition-colors bg-canvas px-2 py-0.5 rounded border border-border"
+                            className="inline-flex items-center gap-1 text-[10px] text-ink-muted hover:bg-ice/10 transition-colors bg-canvas px-2 py-0.5 rounded-md border border-border"
                         >
                             <ClipboardDocumentIcon className="w-3 h-3" />
                             <span>Copy</span>

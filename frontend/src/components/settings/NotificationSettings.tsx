@@ -259,7 +259,7 @@ export const NotificationSettings: React.FC = () => {
                     </div>
                     <button
                         onClick={() => setIsRuleModalOpen(true)}
-                        className="inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs font-semibold text-on-accent bg-copper hover:bg-copper-strong rounded-xl transition-all shadow-md shadow-copper/20 shrink-0"
+                        className="inline-flex items-center justify-center gap-2 h-9 px-4 text-sm font-semibold text-on-accent bg-copper hover:bg-copper-strong rounded-xl transition-all shadow-md shadow-copper/20 shrink-0"
                     >
                         <PlusIcon className="w-4 h-4" />
                         <span>Create Alert Rule</span>
@@ -286,7 +286,7 @@ export const NotificationSettings: React.FC = () => {
                         </button>
                     </div>
                 ) : (
-                    <div className="space-y-3">
+                    <div className="space-y-4">
                         {rules.map((rule) => {
                             const cfg = parseConfig(rule.Config);
                             return (
@@ -344,7 +344,7 @@ export const NotificationSettings: React.FC = () => {
 
             {/* NOTIFICATION CHANNELS CARD */}
             <GlassCard className="p-6">
-                <div className="flex items-center justify-between mb-4 pb-4 border-b border-border">
+                <div className="flex items-center justify-between mb-6 pb-4 border-b border-border">
                     <div className="flex items-center gap-3">
                         <div className="p-2.5 rounded-xl bg-info/10 text-info shrink-0">
                             <GlobeAltIcon className="w-6 h-6" />
@@ -360,7 +360,7 @@ export const NotificationSettings: React.FC = () => {
 
                 {/* Configured Channels List */}
                 {channels.length > 0 && (
-                    <div className="space-y-3 mb-6">
+                    <div className="space-y-4 mb-6">
                         {channels.map((ch) => {
                             const cfg = parseConfig(ch.Config);
                             // Secrets come back as the masked sentinel; only ever show the
@@ -418,7 +418,7 @@ export const NotificationSettings: React.FC = () => {
                 )}
 
                 {/* Add Channel Form */}
-                <form onSubmit={addWebhook} className="space-y-3 pt-2">
+                <form onSubmit={addWebhook} className="space-y-4 pt-2">
                     <div className="flex items-center justify-between">
                         <h4 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
                             Add Notification Channel
@@ -457,44 +457,44 @@ export const NotificationSettings: React.FC = () => {
                     )}
 
                     {channelType === 'webhook' ? (
-                        <div className="flex flex-col sm:flex-row gap-2.5">
+                        <div className="flex flex-col sm:flex-row gap-x-4 gap-y-4">
                             <input
                                 type="text"
                                 value={newWebhookName}
                                 onChange={(e) => setNewWebhookName(e.target.value)}
                                 placeholder="Channel Name (e.g. #devops-alerts)"
-                                className="sm:w-64 bg-surface/50 border border-border dark:border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-ice/50"
+                                className="sm:w-64 bg-surface/50 border border-border dark:border-white/10 rounded-xl min-h-9 px-3 py-2 text-xs text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-ice/50"
                             />
                             <input
                                 type="url"
                                 value={newWebhookUrl}
                                 onChange={(e) => setNewWebhookUrl(e.target.value)}
                                 placeholder="Webhook URL (https://hooks.slack.com/services/...)"
-                                className="flex-1 bg-surface/50 border border-border dark:border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-ice/50"
+                                className="flex-1 bg-surface/50 border border-border dark:border-white/10 rounded-xl min-h-9 px-3 py-2 text-xs text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-ice/50"
                             />
                             <button
                                 type="submit"
                                 disabled={addingChannel}
-                                className="px-5 py-2.5 text-xs font-semibold text-on-accent bg-copper hover:bg-copper-strong rounded-xl transition-all shadow-md hover:shadow-copper/20 shrink-0 flex items-center justify-center gap-1.5"
+                                className="h-9 px-4 text-sm font-semibold text-on-accent bg-copper hover:bg-copper-strong rounded-xl transition-all shadow-md hover:shadow-copper/20 shrink-0 flex items-center justify-center gap-1.5"
                             >
                                 <PlusIcon className="w-4 h-4" />
                                 <span>{addingChannel ? 'Adding...' : 'Add Webhook'}</span>
                             </button>
                         </div>
                     ) : (
-                        <div className="p-3.5 rounded-xl bg-copper/[0.03] border border-copper/20 space-y-3">
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        <div className="p-3.5 rounded-xl bg-copper/[0.03] border border-copper/20 space-y-4">
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-4">
                                 <input
                                     type="text"
                                     value={newWebhookName}
                                     onChange={(e) => setNewWebhookName(e.target.value)}
                                     placeholder="Channel Name (e.g. WhatsApp Ops)"
-                                    className="bg-surface/50 border border-border dark:border-white/10 rounded-xl px-3.5 py-2 text-xs text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-ice"
+                                    className="bg-surface/50 border border-border dark:border-white/10 rounded-xl min-h-9 px-3 py-2 text-xs text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-ice"
                                 />
                                 <select
                                     value={com0SubChannel}
                                     onChange={(e) => setCom0SubChannel(e.target.value)}
-                                    className="bg-surface/50 border border-border dark:border-white/10 rounded-xl px-3 py-2 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-ice"
+                                    className="bg-surface/50 border border-border dark:border-white/10 rounded-xl min-h-9 px-3 py-2 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-ice"
                                 >
                                     {COM0_CHANNELS.map((ch) => (
                                         <option key={ch.value} value={ch.value}>
@@ -507,16 +507,16 @@ export const NotificationSettings: React.FC = () => {
                                     value={com0Recipient}
                                     onChange={(e) => setCom0Recipient(e.target.value)}
                                     placeholder="Recipient (+15555550123 / email)"
-                                    className="bg-surface/50 border border-border dark:border-white/10 rounded-xl px-3.5 py-2 text-xs text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-ice"
+                                    className="bg-surface/50 border border-border dark:border-white/10 rounded-xl min-h-9 px-3 py-2 text-xs text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-ice"
                                 />
                             </div>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-4">
                                 <input
                                     type="url"
                                     value={com0Endpoint}
                                     onChange={(e) => setCom0Endpoint(e.target.value)}
                                     placeholder="Com0 Endpoint (http://localhost:3000)"
-                                    className="bg-surface/50 border border-border dark:border-white/10 rounded-xl px-3.5 py-2 text-xs text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-ice"
+                                    className="bg-surface/50 border border-border dark:border-white/10 rounded-xl min-h-9 px-3 py-2 text-xs text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-ice"
                                 />
                                 <div className="flex gap-2">
                                     <input
@@ -524,12 +524,12 @@ export const NotificationSettings: React.FC = () => {
                                         value={com0ApiKey}
                                         onChange={(e) => setCom0ApiKey(e.target.value)}
                                         placeholder="Com0 API Key (Optional for local)"
-                                        className="flex-1 bg-surface/50 border border-border dark:border-white/10 rounded-xl px-3.5 py-2 text-xs text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-ice"
+                                        className="flex-1 bg-surface/50 border border-border dark:border-white/10 rounded-xl min-h-9 px-3 py-2 text-xs text-ink placeholder:text-ink-muted focus:outline-none focus:ring-2 focus:ring-ice"
                                     />
                                     <button
                                         type="submit"
                                         disabled={addingChannel}
-                                        className="px-4 py-2 text-xs font-semibold text-copper-on bg-copper hover:bg-copper-strong rounded-xl transition-all shadow-md hover:shadow-copper/20 shrink-0 flex items-center justify-center gap-1.5"
+                                        className="h-9 px-4 text-sm font-semibold text-copper-on bg-copper hover:bg-copper-strong rounded-xl transition-all shadow-md hover:shadow-copper/20 shrink-0 flex items-center justify-center gap-1.5"
                                     >
                                         <PlusIcon className="w-4 h-4" />
                                         <span>{addingChannel ? 'Adding...' : 'Add Com0'}</span>
@@ -596,7 +596,7 @@ export const NotificationSettings: React.FC = () => {
                                                 onChange={(e) => setRuleName(e.target.value)}
                                                 placeholder="e.g. Production Agent Offline"
                                                 required
-                                                className="w-full bg-elevated border border-border rounded-xl px-3.5 py-2 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-ice/50"
+                                                className="w-full bg-elevated border border-border rounded-xl min-h-9 px-3 py-2 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-ice/50"
                                             />
                                         </div>
 
@@ -607,7 +607,7 @@ export const NotificationSettings: React.FC = () => {
                                             <select
                                                 value={ruleType}
                                                 onChange={(e) => setRuleType(e.target.value)}
-                                                className="w-full bg-elevated border border-border rounded-xl px-3.5 py-2 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-ice/50"
+                                                className="w-full bg-elevated border border-border rounded-xl min-h-9 px-3 py-2 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-ice/50"
                                             >
                                                 <option value="agent_offline">Host Agent Offline (Missed Heartbeats)</option>
                                                 <option value="container_stopped">Container Stopped / Exited</option>
@@ -626,7 +626,7 @@ export const NotificationSettings: React.FC = () => {
                                                     max="120"
                                                     value={timeoutMinutes}
                                                     onChange={(e) => setTimeoutMinutes(Number(e.target.value))}
-                                                    className="w-full bg-elevated border border-border rounded-xl px-3.5 py-2 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-ice/50"
+                                                    className="w-full bg-elevated border border-border rounded-xl min-h-9 px-3 py-2 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-ice/50"
                                                 />
                                                 <p className="text-[11px] text-ink-muted mt-1">
                                                     Alert will fire if an agent fails to send a heartbeat within this time window.
@@ -638,14 +638,14 @@ export const NotificationSettings: React.FC = () => {
                                             <button
                                                 type="button"
                                                 onClick={() => setIsRuleModalOpen(false)}
-                                                className="px-4 py-2 text-xs font-medium text-ink-muted hover:bg-elevated dark:hover:bg-elevated rounded-xl transition-colors"
+                                                className="h-9 px-4 text-sm font-medium text-ink-muted hover:bg-elevated dark:hover:bg-elevated rounded-xl transition-colors"
                                             >
                                                 Cancel
                                             </button>
                                             <button
                                                 type="submit"
                                                 disabled={creatingRule}
-                                                className="px-5 py-2 text-xs font-semibold text-on-accent bg-copper hover:bg-copper-strong rounded-xl shadow-md hover:shadow-copper/20 transition-all"
+                                                className="h-9 px-4 text-sm font-semibold text-on-accent bg-copper hover:bg-copper-strong rounded-xl shadow-md hover:shadow-copper/20 transition-all"
                                             >
                                                 {creatingRule ? 'Creating...' : 'Save Rule'}
                                             </button>

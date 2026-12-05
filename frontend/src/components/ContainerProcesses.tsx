@@ -26,10 +26,17 @@ interface TopResponse {
   Processes: string[][];
 }
 
+/**
+ * The agent allowlists option-free ps operands (agent/internal/agent/security.go
+ * `validatePsArgs`), so any value beginning with a dash is rejected with 400
+ * "Invalid ps_args". Empty means "let the agent choose": it tries -ef and falls
+ * back to ps's own default, which is the only portable option across busybox and
+ * procps images.
+ */
 const PS_PRESETS = [
-  { label: 'Standard (-ef)', value: '-ef' },
-  { label: 'BSD style (aux)', value: 'aux' },
-  { label: 'Detailed (-eo pid,user,pcpu,pmem,args)', value: '-eo pid,user,pcpu,pmem,args' },
+  { label: 'Default', value: '' },
+  { label: 'All processes (aux)', value: 'aux' },
+  { label: 'Environment (e)', value: 'e' },
 ];
 
 export const ContainerProcesses = ({
@@ -44,7 +51,7 @@ export const ContainerProcesses = ({
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [psArgs, setPsArgs] = useState('-ef');
+  const [psArgs, setPsArgs] = useState('');
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [refreshInterval] = useState(5000);
   const [copiedPid, setCopiedPid] = useState<string | null>(null);
@@ -59,14 +66,20 @@ export const ContainerProcesses = ({
     try {
       const { data } = await api.get<TopResponse>(
         `/agents/${agentId}/containers/${encodeURIComponent(containerId)}/top`,
-        { params: { ps_args: psArgs } }
+        // An empty value must be omitted, not sent as "ps_args="; the agent
+        // then picks -ef with a fallback, which is what works everywhere.
+        { params: psArgs ? { ps_args: psArgs } : {} }
       );
 
       setTitles(data?.Titles || []);
       setProcesses(data?.Processes || []);
     } catch (err: any) {
-      const errMsg = err.response?.data?.error || err.response?.data || err.message || 'Failed to fetch processes';
-      setError(typeof errMsg === 'object' ? JSON.stringify(errMsg) : String(errMsg));
+      const raw = err.response?.data?.error || err.response?.data || err.message || 'Failed to fetch processes';
+      let errMsg = typeof raw === 'object' ? JSON.stringify(raw) : String(raw);
+      if (err.response?.status === 400 && /ps_args/i.test(errMsg)) {
+        errMsg = `${errMsg} — "${psArgs}" is not accepted. Pick "Default", or an option-free value such as "aux".`;
+      }
+      setError(errMsg);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -227,7 +240,7 @@ export const ContainerProcesses = ({
                 value={psArgs}
                 onChange={(e) => setPsArgs(e.target.value)}
                 className="text-xs bg-surface/50 border border-border rounded-lg px-2.5 py-1.5 text-ink focus:outline-none focus:ring-2 focus:ring-ice/50"
-                title="Process arguments"
+                title='Arguments passed to ps inside the container. The agent only accepts option-free values such as "aux".'
               >
                 {PS_PRESETS.map((p) => (
                   <option key={p.value} value={p.value}>
@@ -419,7 +432,7 @@ export const ContainerProcesses = ({
               <span className="font-semibold text-ink">{processes.length}</span> total processes
             </div>
             <div className="flex items-center gap-3 font-mono text-[11px]">
-              <span>PS Args: <strong className="text-info">{psArgs}</strong></span>
+              <span>PS Args: <strong className="text-info">{psArgs || 'default'}</strong></span>
               <span>•</span>
               <span>Refreshed: {new Date().toLocaleTimeString()}</span>
             </div>

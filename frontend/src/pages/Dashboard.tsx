@@ -14,6 +14,8 @@ import toast from 'react-hot-toast';
 import { useNavigate } from 'react-router-dom';
 import { useSettings } from '../contexts/SettingsContext';
 import { useHost } from '../contexts/HostContext';
+import { clsx } from 'clsx';
+import { actionArrow, inlineAction } from '../lib/ui';
 import { AddHostModal } from '../components/AddHostModal';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 
@@ -270,7 +272,7 @@ export const Dashboard = () => {
                 </div>
                 <button
                     onClick={() => setConfirmPrune(true)}
-                    className="inline-flex items-center gap-2 text-sm px-4 py-2 rounded-lg border border-critical/30 dark:border-critical/20 text-critical hover:bg-critical/10 dark:hover:bg-critical/10 transition-colors"
+                    className="inline-flex h-8 items-center gap-2 text-xs font-medium px-3.5 rounded-lg border border-critical/30 dark:border-critical/20 text-critical hover:bg-critical/10 dark:hover:bg-critical/10 transition-colors"
                 >
                     <TrashIcon className="w-4 h-4" />
                     System Prune
@@ -283,8 +285,12 @@ export const Dashboard = () => {
                     title="Hosts"
                     subTitle="Connected agents with real-time resource monitoring"
                     actions={
-                        <button onClick={() => navigate('/hosts')} className="text-xs text-ice hover:bg-ice-strong dark:hover:bg-ice-strong font-medium flex items-center">
-                            Manage <span className="ml-1">→</span>
+                        <button
+                            onClick={() => navigate('/hosts')}
+                            className={clsx(inlineAction(), 'group text-xs font-medium')}
+                        >
+                            Manage
+                            <span aria-hidden className={actionArrow}>→</span>
                         </button>
                     }
                 />
@@ -333,9 +339,13 @@ export const Dashboard = () => {
                         title="Containers" 
                         subTitle="Recent containers"
                         actions={
-                             <button onClick={() => navigate('/containers')} className="text-xs text-ice hover:bg-ice-strong dark:hover:bg-ice-strong font-medium flex items-center">
-                                View All <span className="ml-1">→</span>
-                             </button>
+                             <button
+                                onClick={() => navigate('/containers')}
+                                className={clsx(inlineAction(), 'group text-xs font-medium')}
+                            >
+                                View All
+                                <span aria-hidden className={actionArrow}>→</span>
+                            </button>
                         }
                     />
                     <GlassCard className="p-0 overflow-hidden">
@@ -386,9 +396,13 @@ export const Dashboard = () => {
                         title="Images" 
                         subTitle="Largest images"
                         actions={
-                             <button onClick={() => navigate('/images')} className="text-xs text-copper hover:bg-copper-strong dark:hover:bg-copper-strong font-medium flex items-center">
-                                View All <span className="ml-1">→</span>
-                             </button>
+                             <button
+                                onClick={() => navigate('/images')}
+                                className={clsx(inlineAction({ tone: 'copper' }), 'group text-xs font-medium')}
+                            >
+                                View All
+                                <span aria-hidden className={actionArrow}>→</span>
+                            </button>
                         }
                     />
                     <GlassCard className="p-0 overflow-hidden">

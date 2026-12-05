@@ -1,7 +1,21 @@
-import { type ReactNode, useState, useEffect, createContext, useContext } from 'react';
+import {
+  type ReactNode,
+  useCallback,
+  useContext,
+  createContext,
+  useEffect,
+  useState,
+} from 'react';
+import { clsx } from 'clsx';
 import { Sidebar } from '../components/Sidebar';
 import { useLicense } from '../contexts/LicenseContext';
 import { ExclamationTriangleIcon } from '@heroicons/react/24/solid';
+import {
+  COLLAPSED_STORAGE_KEY,
+  COLLAPSE_BREAKPOINT_PX,
+  mainInsetClass,
+  sidebarWidthVars,
+} from '../lib/sidebar';
 
 interface SidebarContextType {
   isCollapsed: boolean;
@@ -19,47 +33,84 @@ export const useSidebar = () => {
   return context;
 };
 
-// Breakpoint below which sidebar auto-collapses to give dashboard and card grids full width
-const COLLAPSE_BREAKPOINT = 1280;
+function persistCollapse(collapsed: boolean) {
+  try {
+    window.localStorage.setItem(COLLAPSED_STORAGE_KEY, String(collapsed));
+  } catch {
+    /* private mode / storage disabled: in-memory value still applies */
+  }
+}
+
+/**
+ * A stored choice beats the viewport: someone who folds the rail on a wide
+ * screen has said what they want, and the old resize handler overwrote that on
+ * every window change, which is why the rail re-opened by itself.
+ */
+function readInitialCollapse(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const stored = window.localStorage.getItem(COLLAPSED_STORAGE_KEY);
+    if (stored === 'true') return true;
+    if (stored === 'false') return false;
+  } catch {
+    /* unreadable storage: fall through to the viewport */
+  }
+  return window.innerWidth < COLLAPSE_BREAKPOINT_PX;
+}
 
 export const DashboardLayout = ({ children }: { children: ReactNode }) => {
-  const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
-    if (typeof window !== 'undefined') {
-      return window.innerWidth < COLLAPSE_BREAKPOINT;
-    }
-    return false;
-  });
+  const [isCollapsed, setCollapsedState] = useState<boolean>(readInitialCollapse);
   const { license } = useLicense();
 
-  useEffect(() => {
-    const handleResize = () => {
-      const isNarrow = window.innerWidth < COLLAPSE_BREAKPOINT;
-      setIsCollapsed(isNarrow);
-    };
-
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
+  const setIsCollapsed = useCallback((collapsed: boolean) => {
+    persistCollapse(collapsed);
+    setCollapsedState(collapsed);
   }, []);
 
-  const toggle = () => setIsCollapsed(prev => !prev);
+  const toggle = useCallback(() => {
+    setCollapsedState((prev) => {
+      persistCollapse(!prev);
+      return !prev;
+    });
+  }, []);
+
+  // ⌘/Ctrl+B folds and unfolds the rail, the chord people already know from
+  // IDEs. Ignored while typing so it can't hijack a text field.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== 'b' || !(event.metaKey || event.ctrlKey)) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.isContentEditable) return;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      event.preventDefault();
+      toggle();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [toggle]);
 
   return (
     <SidebarContext.Provider value={{ isCollapsed, toggle, setIsCollapsed }}>
-      <div className="flex h-screen overflow-hidden">
+      <div className="flex h-screen overflow-hidden" style={sidebarWidthVars(isCollapsed)}>
         <Sidebar isCollapsed={isCollapsed} toggle={toggle} />
         <main
-          className={`flex-1 ${
-            isCollapsed ? 'ml-20' : 'ml-64'
-          } h-full overflow-y-auto p-4 sm:p-6 lg:p-8 relative scrollbar-thin scrollbar-thumb-slate-700 scrollbar-track-transparent transition-all duration-300 ease-in-out`}
+          className={clsx(
+            'thin-scroll relative h-full flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8',
+            mainInsetClass,
+          )}
         >
           {/* Glow effect at top right */}
-          <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-copper/10 rounded-full blur-[100px] -z-10 pointer-events-none" />
+          <div className="pointer-events-none absolute top-0 right-0 -z-10 h-[500px] w-[500px] rounded-full bg-copper/10 blur-[100px]" />
           {license?.grace_period && (
-            <div className="flex items-center gap-3 p-3 mb-6 bg-warning/10 border border-warning/30 rounded-xl text-sm text-warning">
-              <ExclamationTriangleIcon className="w-5 h-5 shrink-0" />
+            <div className="mb-6 flex items-center gap-3 rounded-xl border border-warning/30 bg-warning/10 p-3 text-sm text-warning">
+              <ExclamationTriangleIcon className="h-5 w-5 shrink-0" />
               <span>
                 License validation offline. Grace period active until{' '}
-                {license.grace_period_end ? new Date(license.grace_period_end).toLocaleString() : 'unknown'}.
+                {license.grace_period_end
+                  ? new Date(license.grace_period_end).toLocaleString()
+                  : 'unknown'}
+                .
               </span>
             </div>
           )}

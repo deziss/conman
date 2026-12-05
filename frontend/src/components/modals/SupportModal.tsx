@@ -105,7 +105,7 @@ export const SupportModal: React.FC<SupportModalProps> = ({ isOpen, onClose }) =
                                             <p className="text-xs font-semibold text-ink">GitHub Issue Tracker</p>
                                             <p className="text-[11px] text-ink-muted">Report a bug or crash</p>
                                         </div>
-                                        <ArrowTopRightOnSquareIcon className="w-4 h-4 text-ink-muted group-hover:bg-copper-strong transition-colors" />
+                                        <ArrowTopRightOnSquareIcon className="w-4 h-4 text-ink-muted group-hover:text-copper transition-colors" />
                                     </a>
 
                                     <a
@@ -118,7 +118,7 @@ export const SupportModal: React.FC<SupportModalProps> = ({ isOpen, onClose }) =
                                             <p className="text-xs font-semibold text-ink">Community Discussions</p>
                                             <p className="text-[11px] text-ink-muted">Ask questions & share ideas</p>
                                         </div>
-                                        <ArrowTopRightOnSquareIcon className="w-4 h-4 text-ink-muted group-hover:bg-copper-strong transition-colors" />
+                                        <ArrowTopRightOnSquareIcon className="w-4 h-4 text-ink-muted group-hover:text-copper transition-colors" />
                                     </a>
                                 </div>
 

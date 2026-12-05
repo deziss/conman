@@ -704,7 +704,7 @@ export const ImageDetailsPage = () => {
                                                             target="_blank"
                                                             rel="noopener noreferrer"
                                                             onClick={(e) => e.stopPropagation()}
-                                                            className="text-ice hover:bg-ice-strong transition-colors p-1"
+                                                            className="text-ice rounded-md p-1 hover:bg-ice/10 transition-colors"
                                                             title="Open CVE Advisory"
                                                         >
                                                             <ArrowTopRightOnSquareIcon className="w-4 h-4" />

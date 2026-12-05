@@ -164,7 +164,7 @@ export const PortBadgeList: React.FC<PortBadgeListProps> = ({
           }}
           className={clsx(
             'inline-flex items-center gap-1 rounded font-mono font-semibold transition-all cursor-pointer active:scale-95',
-            'bg-elevated/90 text-ink border border-border hover:bg-ice/10 hover:bg-ice-strong dark:hover:bg-ice-strong hover:border-ice/30',
+            'bg-elevated/90 text-ink border border-border hover:bg-ice/10 hover:border-ice/30',
             isCompact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[11px]'
           )}
           title={`Click to view all ${parsedPorts.length} ports`}

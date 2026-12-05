@@ -100,14 +100,14 @@ export const Hosts = () => {
                 <div className="flex items-center gap-3">
                     <button
                         onClick={() => setShowAddHost(true)}
-                        className="inline-flex items-center gap-2 bg-copper hover:bg-copper-strong text-copper-on text-sm font-medium px-4 py-2 rounded-lg transition-colors shadow-lg shadow-copper/20"
+                        className="inline-flex h-8 items-center gap-2 bg-copper hover:bg-copper-strong text-copper-on text-xs font-medium px-3.5 rounded-lg transition-colors shadow-lg shadow-copper/20"
                     >
                         <PlusIcon className="w-4 h-4" />
                         Add Host
                     </button>
                     <button
                         onClick={refreshHosts}
-                        className="inline-flex items-center gap-2 text-sm px-4 py-2 rounded-lg border border-border text-ink-muted hover:bg-elevated dark:hover:bg-surface/5 transition-colors"
+                        className="inline-flex h-8 items-center gap-2 text-xs font-medium px-3.5 rounded-lg border border-border text-ink-muted hover:bg-elevated dark:hover:bg-surface/5 transition-colors"
                     >
                         <ArrowPathIcon className="w-4 h-4" />
                         Refresh

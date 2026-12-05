@@ -1,4 +1,5 @@
 import { useParams, useNavigate } from 'react-router-dom';
+import { clsx } from 'clsx';
 import { useState, useEffect } from 'react';
 import { GlassCard } from '../components/ui/GlassCard';
 import { 
@@ -10,6 +11,7 @@ import {
 } from '@heroicons/react/24/outline';
 import api from '../services/api';
 import { Loading } from '../components/ui/Loading';
+import { inlineTargetIce } from '../lib/ui';
 
 // Reusing StatCard components from Dashboard (should be refactored to common later)
 const LinearProgress = ({ percent, color }: { percent: number, color: string }) => {
@@ -98,8 +100,8 @@ export const HostDetails = () => {
     return (
         <div className="space-y-6">
             <div className="flex items-center justify-between">
-                <button onClick={() => navigate('/')} className="flex items-center text-ink-muted hover:bg-ice-strong transition-colors">
-                    <ArrowLeftIcon className="w-4 h-4 mr-2" />
+                <button onClick={() => navigate('/')} className={clsx(inlineTargetIce, 'text-sm text-ink-muted hover:text-ice')}>
+                    <ArrowLeftIcon className="w-4 h-4 shrink-0" />
                     Back to Dashboard
                 </button>
             </div>

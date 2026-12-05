@@ -27,14 +27,17 @@
   "include": ["src"],
   /* Tests that read files off disk with node:fs (tokens.test.ts asserts WCAG
      contrast on the shipped hex values; themeBootstrap.test.ts checks the theme
-     classes against tokens.css; gradients.test.ts and focus.test.ts sweep every
+     classes against tokens.css; gradients.test.ts, focus.test.ts and accent-hover.test.ts sweep every
      className literal in src). They are type-checked by tsconfig.node.json,
      which enables node types. */
   "exclude": [
     "src/tokens.test.ts",
     "src/gradients.test.ts",
     "src/focus.test.ts",
+    "src/accent-hover.test.ts",
     "src/license-gating.test.ts",
+    "src/lib/sidebar.test.ts",
+    "src/lib/hover.test.ts",
     "src/stackTimeouts.test.ts",
     "src/lib/themeBootstrap.test.ts"
   ]

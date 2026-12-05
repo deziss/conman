@@ -3,6 +3,8 @@ import { APP_CONFIG } from '../../constants/app';
 import { GlassCard } from '../ui/GlassCard';
 import { UpdatesModal } from '../modals/UpdatesModal';
 import { SupportModal } from '../modals/SupportModal';
+import { inlineTargetIce } from '../../lib/ui';
+import { clsx } from 'clsx';
 
 export const AboutTab: React.FC = () => {
     const [isUpdatesOpen, setIsUpdatesOpen] = useState(false);
@@ -14,7 +16,9 @@ export const AboutTab: React.FC = () => {
                 <div className="flex justify-center mb-6">
                     <div className="relative">
                         <div className="absolute inset-0 bg-ice blur-2xl opacity-20 rounded-full animate-pulse" />
-                        <h1 className="relative font-bold font-mono tracking-tighter text-4xl">
+                        {/* At 4xl the two-tone split reads as a deliberate lockup,
+                            which is what it failed to at 18px in the sidebar. */}
+                        <h1 className="relative font-mono text-4xl font-bold tracking-tighter">
                             <span className="text-ice">CON</span>
                             <span className="text-copper">MAN</span>
                         </h1>
@@ -45,7 +49,7 @@ export const AboutTab: React.FC = () => {
                             href={APP_CONFIG.GITHUB_URL} 
                             target="_blank" 
                             rel="noreferrer" 
-                            className="text-xs font-semibold text-ink-muted hover:bg-ice-strong transition-colors"
+                            className={clsx(inlineTargetIce, 'text-xs font-semibold text-ink-muted')}
                         >
                             GitHub
                         </a>
