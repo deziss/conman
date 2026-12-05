@@ -9,7 +9,7 @@ import {
     KeyIcon,
     CheckCircleIcon,
 } from '@heroicons/react/24/solid';
-import api from '../../services/api';
+import api, { STACK_OP_TIMEOUT } from '../../services/api';
 import toast from 'react-hot-toast';
 import clsx from 'clsx';
 
@@ -84,6 +84,13 @@ export const ExportStackModal: React.FC<ExportStackModalProps> = ({ isOpen, onCl
     const [password, setPassword] = useState('');
     const [privateKey, setPrivateKey] = useState('');
     const [passphrase, setPassphrase] = useState('');
+    const [author, setAuthor] = useState('');
+    const [email, setEmail] = useState('');
+
+    // Downloads buffer to a blob, so the browser shows nothing until the last
+    // byte arrives; the agent does not send Content-Length for a streamed zip,
+    // so only the accumulated size is honest here.
+    const [downloadBytes, setDownloadBytes] = useState<number | null>(null);
 
     const busy = loading || downloading || pushing;
     const secretsSelected = env === 'include' || gitIncludeEnv;
@@ -137,10 +144,17 @@ export const ExportStackModal: React.FC<ExportStackModalProps> = ({ isOpen, onCl
     const handleDownload = async () => {
         setDownloading(true);
         setErrorMsg(null);
+        setDownloadBytes(0);
         try {
             const res = await api.get(`/agents/${hostId}/stacks/${encodeURIComponent(stackName)}/export/archive`, {
                 params: { env },
                 responseType: 'blob',
+                timeout: STACK_OP_TIMEOUT,
+                onDownloadProgress: (e) => {
+                    // A zero-length event means the response just started; keep it
+                    // as "preparing" with no bytes rather than showing "0 B".
+                    if (e.loaded) setDownloadBytes(e.loaded);
+                },
             });
             const blob = new Blob([res.data], { type: 'application/zip' });
             const href = URL.createObjectURL(blob);
@@ -156,6 +170,7 @@ export const ExportStackModal: React.FC<ExportStackModalProps> = ({ isOpen, onCl
             setErrorMsg(errorText(err));
         } finally {
             setDownloading(false);
+            setDownloadBytes(null);
         }
     };
 
@@ -182,7 +197,11 @@ export const ExportStackModal: React.FC<ExportStackModalProps> = ({ isOpen, onCl
                 body.private_key = privateKey;
                 if (passphrase) body.passphrase = passphrase;
             }
-            const { data } = await api.post(`/agents/${hostId}/stacks/${encodeURIComponent(stackName)}/export/git`, body, { timeout: 180000 });
+            // Blank means "use the agent's default". Sending empty strings would
+            // replace that default with an unusable ` <>` identity.
+            if (author.trim()) body.author = author.trim();
+            if (email.trim()) body.email = email.trim();
+            const { data } = await api.post(`/agents/${hostId}/stacks/${encodeURIComponent(stackName)}/export/git`, body, { timeout: STACK_OP_TIMEOUT });
             const status: 'pushed' | 'unchanged' = data.status === 'unchanged' ? 'unchanged' : 'pushed';
             setPushStatus(status);
             setPushedCommit(data.commit || '');
@@ -341,6 +360,33 @@ export const ExportStackModal: React.FC<ExportStackModalProps> = ({ isOpen, onCl
                                 </label>
                             </div>
 
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <label className="block">
+                                    <span className="text-xs font-semibold text-ink-muted">Commit author name</span>
+                                    <input
+                                        value={author}
+                                        onChange={e => setAuthor(e.target.value)}
+                                        placeholder="ConMan (agent default)"
+                                        autoComplete="off"
+                                        className="mt-1 w-full text-xs px-3 py-2 rounded-lg border border-border bg-canvas/60 text-ink font-mono placeholder:text-ink-muted/60 focus:outline-none focus:ring-2 focus:ring-ice"
+                                    />
+                                </label>
+                                <label className="block">
+                                    <span className="text-xs font-semibold text-ink-muted">Commit author email</span>
+                                    <input
+                                        value={email}
+                                        onChange={e => setEmail(e.target.value)}
+                                        placeholder="conman@localhost"
+                                        autoComplete="off"
+                                        className="mt-1 w-full text-xs px-3 py-2 rounded-lg border border-border bg-canvas/60 text-ink font-mono placeholder:text-ink-muted/60 focus:outline-none focus:ring-2 focus:ring-ice"
+                                    />
+                                </label>
+                            </div>
+                            <p className="text-[11px] text-ink-muted">
+                                Both are optional. Left blank, the commit is authored by the agent default
+                                <span className="font-mono"> ConMan &lt;conman@localhost&gt;</span>.
+                            </p>
+
                             <details className="rounded-xl border border-border bg-canvas/40">
                                 <summary className="px-3 py-2 text-xs font-semibold text-ink-muted cursor-pointer select-none">
                                     Credentials (optional, used once and never stored)
@@ -414,11 +460,27 @@ export const ExportStackModal: React.FC<ExportStackModalProps> = ({ isOpen, onCl
                 </div>
 
                 <div className="px-6 py-4 border-t border-border bg-canvas/40 flex items-center justify-between gap-3">
-                    <p className="text-[11px] text-ink-muted">
-                        {tab === 'git'
-                            ? 'The remote keeps its history; one commit is added on top.'
-                            : 'The archive never contains secrets unless you opted in above.'}
-                    </p>
+                    {tab === 'archive' && downloading ? (
+                        <div className="min-w-0">
+                            <p className="text-[11px] text-ice font-semibold">
+                                Preparing {stackName}.zip…
+                                {downloadBytes !== null && downloadBytes > 0 && (
+                                    <span className="font-mono"> · {formatBytes(downloadBytes)} received</span>
+                                )}
+                            </p>
+                            {/* Length is unknown for a streamed zip, so the bar shows
+                                activity rather than a fabricated percentage. */}
+                            <div className="mt-1.5 h-1 w-40 rounded-full bg-ice-muted overflow-hidden" aria-hidden="true">
+                                <div className="h-full w-1/3 rounded-full bg-ice animate-pulse" />
+                            </div>
+                        </div>
+                    ) : (
+                        <p className="text-[11px] text-ink-muted">
+                            {tab === 'git'
+                                ? 'The remote keeps its history; one commit is added on top.'
+                                : 'The archive never contains secrets unless you opted in above.'}
+                        </p>
+                    )}
                     <button
                         type="button"
                         onClick={tab === 'archive' ? handleDownload : handlePush}

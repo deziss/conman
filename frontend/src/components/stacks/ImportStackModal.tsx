@@ -9,8 +9,9 @@ import {
     ExclamationTriangleIcon,
     CheckCircleIcon,
     ArrowRightIcon,
+    ClockIcon,
 } from '@heroicons/react/24/solid';
-import api from '../../services/api';
+import api, { STACK_OP_TIMEOUT } from '../../services/api';
 import toast from 'react-hot-toast';
 import clsx from 'clsx';
 
@@ -91,6 +92,16 @@ const errorText = (err: any) => {
     return err?.message || 'The request failed';
 };
 
+/** Countdown text for a preview's remaining validity (the agent TTL is 30 min). */
+const formatDuration = (ms: number) => {
+    const total = Math.max(0, Math.floor(ms / 1000));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor(total % 3600 / 60);
+    const s = total % 60;
+    const mm = `${h > 0 ? String(m).padStart(2, '0') : m}`;
+    return `${h > 0 ? `${h}:` : ''}${mm}:${String(s).padStart(2, '0')}`;
+};
+
 const TABS: { id: SourceTab; label: string; icon: React.FC<{ className?: string }>; hint: string }[] = [
     { id: 'archive', label: 'Zip archive', icon: ArchiveBoxIcon, hint: 'Upload a .zip containing docker-compose.yml' },
     { id: 'directory', label: 'Folder on host', icon: FolderIcon, hint: 'A directory already present on the target host' },
@@ -120,8 +131,20 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
 
     const [name, setName] = useState('');
     const [composeFile, setComposeFile] = useState('');
+    /**
+     * Override files the operator switched *off*. Stored as exclusions rather
+     * than inclusions so that "every other candidate is merged" stays the
+     * default even after the base file changes.
+     */
+    const [excludedExtras, setExcludedExtras] = useState<string[]>([]);
     const [includeEnv, setIncludeEnv] = useState(false);
     const [replace, setReplace] = useState(false);
+
+    // Staged previews die StagingTTL after preview; the countdown makes that
+    // visible instead of letting a slow review end in a 410.
+    const [expiresAt, setExpiresAt] = useState<number | null>(null);
+    const [now, setNow] = useState(() => Date.now());
+    const [uploadProgress, setUploadProgress] = useState<number | null>(null);
 
     const dragCounter = useRef(0);
     const fileInput = useRef<HTMLInputElement>(null);
@@ -131,6 +154,8 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
     const resetPreview = useCallback(() => {
         setImportId(null);
         setPreview(null);
+        setExpiresAt(null);
+        setExcludedExtras([]);
         setErrorMsg(null);
         setResult(null);
     }, []);
@@ -148,11 +173,27 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
         return () => window.removeEventListener('keydown', onKey);
     }, [isOpen, busy, onClose]);
 
+    // One tick per second while a preview is staged. Kept as an absolute
+    // deadline rather than a decrementing counter so the display cannot drift
+    // from the agent's own TTL.
+    useEffect(() => {
+        if (!expiresAt) return;
+        setNow(Date.now());
+        const id = window.setInterval(() => setNow(Date.now()), 1000);
+        return () => window.clearInterval(id);
+    }, [expiresAt]);
+
+    const previewExpiresInMs = expiresAt === null ? null : Math.max(0, expiresAt - now);
+    // Past the deadline the staged tree is gone, so the commit would only fail.
+    const previewExpired = expiresAt !== null && now >= expiresAt;
+
     const applyPreview = (data: PreviewResponse) => {
         setImportId(data.import_id);
         setPreview(data.preview);
         setName(data.preview.suggested_name || '');
         setComposeFile(data.preview.base_file || '');
+        setExcludedExtras([]);
+        setExpiresAt(typeof data.expires_in === 'number' ? Date.now() + data.expires_in * 1000 : null);
         setErrorMsg(null);
     };
 
@@ -169,10 +210,18 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
                 form.append('file', file, file.name);
                 const params = new URLSearchParams();
                 if (name.trim()) params.set('name', name.trim());
+                setUploadProgress(0);
                 const { data } = await api.post(
                     `/agents/${hostId}/stacks/import/archive?${params.toString()}`,
                     form,
-                    { headers: { 'Content-Type': 'multipart/form-data' } },
+                    {
+                        headers: { 'Content-Type': 'multipart/form-data' },
+                        timeout: STACK_OP_TIMEOUT,
+                        onUploadProgress: (e) => {
+                            const total = e.total ?? e.bytes;
+                            setUploadProgress(total ? Math.min(100, Math.round((e.loaded / total) * 100)) : null);
+                        },
+                    },
                 );
                 applyPreview(data);
             } else if (tab === 'directory') {
@@ -183,7 +232,7 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
                 const { data } = await api.post(`/agents/${hostId}/stacks/import/directory`, {
                     directory: directory.trim(),
                     name: name.trim() || undefined,
-                });
+                }, { timeout: STACK_OP_TIMEOUT });
                 applyPreview(data);
             } else {
                 if (!url.trim()) {
@@ -202,37 +251,59 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
                     body.private_key = privateKey;
                     if (passphrase) body.passphrase = passphrase;
                 }
-                const { data } = await api.post(`/agents/${hostId}/stacks/import/git`, body, { timeout: 180000 });
+                const { data } = await api.post(`/agents/${hostId}/stacks/import/git`, body, { timeout: STACK_OP_TIMEOUT });
                 applyPreview(data);
             }
         } catch (err: any) {
             setErrorMsg(errorText(err));
         } finally {
             setPreviewing(false);
+            setUploadProgress(null);
         }
     };
+
+    const extraCandidates = useMemo(
+        () => (preview ? preview.compose_candidates.filter(c => c !== (composeFile || preview.base_file)) : []),
+        [preview, composeFile],
+    );
+    const extraComposeFiles = useMemo(
+        () => extraCandidates.filter(c => !excludedExtras.includes(c)),
+        [extraCandidates, excludedExtras],
+    );
 
     const runCommit = async () => {
         if (!importId) return;
         setCommitting(true);
         setErrorMsg(null);
         try {
-            const { data } = await api.post(`/agents/${hostId}/stacks/import/commit`, {
+            const body: Record<string, unknown> = {
                 import_id: importId,
                 name: name.trim() || undefined,
                 compose_file: composeFile || undefined,
                 include_env: includeEnv,
                 replace,
-            });
+            };
+            // Omitted, not emptied: an empty list reads as "no overrides" and
+            // would silently drop them from the merge.
+            if (extraComposeFiles.length) body.extra_compose_files = extraComposeFiles;
+            const { data } = await api.post(`/agents/${hostId}/stacks/import/commit`, body, { timeout: STACK_OP_TIMEOUT });
             setResult(data);
             toast.success(`Imported ${data.stack?.name ?? name}`);
             onImported?.();
         } catch (err: any) {
             const msg = errorText(err);
             setErrorMsg(msg);
-            // A 409 means the name is taken; offering replace in place beats
-            // making the operator start the whole preview again.
-            if (err?.response?.status === 409) setReplace(true);
+            if (err?.response?.status === 410) {
+                // The staged tree was swept: there is nothing left to commit, so
+                // flip the form into the expired state, which offers the one
+                // action that works — run the preview again.
+                setExpiresAt(Date.now() - 1);
+                setNow(Date.now());
+            } else if (err?.response?.status === 409) {
+                // A 409 means the name is taken; offering replace in place beats
+                // making the operator start the whole preview again.
+                setReplace(true);
+            }
         } finally {
             setCommitting(false);
         }
@@ -363,6 +434,27 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
                                     <div className="text-[11px] text-ink-muted mt-1">
                                         {file ? formatBytes(file.size) : 'Must contain a compose file at any level'}
                                     </div>
+                                    {uploadProgress !== null && (
+                                        <div className="mt-3">
+                                            <div className="flex items-center justify-between text-[11px] text-ink-muted mb-1">
+                                                <span>Uploading {file?.name}</span>
+                                                <span className="font-mono">{uploadProgress}%</span>
+                                            </div>
+                                            <div
+                                                className="h-1.5 rounded-full bg-border/60 overflow-hidden"
+                                                role="progressbar"
+                                                aria-valuemin={0}
+                                                aria-valuemax={100}
+                                                aria-valuenow={uploadProgress}
+                                                aria-label="Archive upload progress"
+                                            >
+                                                <div
+                                                    className="h-full bg-ice transition-all"
+                                                    style={{ width: `${uploadProgress}%` }}
+                                                />
+                                            </div>
+                                        </div>
+                                    )}
                                 </div>
                             )}
 
@@ -521,7 +613,79 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
                                                 <div className="font-mono text-ink">{preview.commit.slice(0, 10)}</div>
                                             </div>
                                         )}
+                                        {previewExpiresInMs !== null && !previewExpired && (
+                                            <div>
+                                                <div className="text-ink-muted">Preview valid for</div>
+                                                <div
+                                                    className="flex items-center gap-1.5 font-mono text-ice"
+                                                    role="timer"
+                                                    aria-live="off"
+                                                >
+                                                    <ClockIcon className="w-3.5 h-3.5" />
+                                                    {formatDuration(previewExpiresInMs)}
+                                                </div>
+                                            </div>
+                                        )}
                                     </div>
+
+                                    {previewExpired && (
+                                        <div className="px-4 py-3 space-y-2 bg-ice-muted/40">
+                                            <div className="flex items-start gap-2 text-xs text-ink">
+                                                <ClockIcon className="w-4 h-4 shrink-0 mt-0.5 text-ice" />
+                                                <span>
+                                                    This preview expired — the agent swept the staged copy after 30
+                                                    minutes. Nothing was deployed. Re-running the preview is quick and
+                                                    changes nothing you have already entered.
+                                                </span>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={runPreview}
+                                                disabled={busy}
+                                                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-ice/45 bg-ice-muted/45 text-ice text-xs font-semibold hover:bg-ice-muted hover:border-ice disabled:opacity-40 transition-colors"
+                                            >
+                                                {previewing && <ArrowPathIcon className="w-4 h-4 animate-spin" />}
+                                                Run the preview again
+                                            </button>
+                                        </div>
+                                    )}
+
+                                    {extraCandidates.length > 0 && (
+                                        <div className="px-4 py-3">
+                                            <div className="text-[11px] text-ink-muted mb-1.5">
+                                                Override files — merged after the base, left to right, so later files win
+                                            </div>
+                                            <div className="space-y-1">
+                                                {extraCandidates.map(c => {
+                                                    const picked = !excludedExtras.includes(c);
+                                                    return (
+                                                        <label
+                                                            key={c}
+                                                            className="flex items-center gap-2 text-[11px] font-mono text-ink-muted cursor-pointer"
+                                                        >
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={picked}
+                                                                onChange={e =>
+                                                                    setExcludedExtras(prev =>
+                                                                        e.target.checked
+                                                                            ? prev.filter(p => p !== c)
+                                                                            : [...prev, c],
+                                                                    )
+                                                                }
+                                                                className="rounded border-border bg-canvas text-info focus:ring-ice"
+                                                            />
+                                                            <span className="truncate">{c}</span>
+                                                        </label>
+                                                    );
+                                                })}
+                                            </div>
+                                            <div className="text-[11px] text-ink-muted mt-1.5 font-mono truncate">
+                                                docker compose{(composeFile || preview.base_file) ? ` -f ${composeFile || preview.base_file}` : ''}
+                                                {extraComposeFiles.map(c => ` -f ${c}`).join('')}
+                                            </div>
+                                        </div>
+                                    )}
 
                                     {preview.services && preview.services.length > 0 && (
                                         <div className="px-4 py-3">
@@ -607,12 +771,17 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
                                 {preview ? (
                                     <button
                                         type="button"
-                                        onClick={runCommit}
-                                        disabled={busy}
+                                        onClick={previewExpired ? runPreview : runCommit}
+                                        disabled={busy || !canPreview}
+                                        title={previewExpired ? 'The staged preview is gone; run the preview again' : undefined}
                                         className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-copper hover:bg-copper-strong disabled:opacity-40 text-on-accent text-sm font-semibold transition-colors"
                                     >
                                         {committing && <ArrowPathIcon className="w-4 h-4 animate-spin" />}
-                                        {committing ? 'Importing…' : 'Import stack'}
+                                        {previewExpired
+                                            ? 'Re-run preview'
+                                            : committing
+                                                ? 'Importing…'
+                                                : 'Import stack'}
                                     </button>
                                 ) : (
                                     <button

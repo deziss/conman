@@ -207,7 +207,7 @@ func TestAgentHTTPSClientUsesDefaultCertificateVerification(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	client := newAgentHTTPClient(target, "agent.example.test", false, time.Second)
+	client := newAgentHTTPClient(target, "agent.example.test", false, time.Second, time.Second)
 	defer client.CloseIdleConnections()
 
 	transport, ok := client.Transport.(*http.Transport)

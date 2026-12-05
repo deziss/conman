@@ -42,10 +42,10 @@ type importRequest struct {
 
 	// Credentials are accepted only on the preview call and only for the
 	// duration of the clone. They are never written to disk or echoed back.
-	Username     string `json:"username,omitempty"`
-	Password     string `json:"password,omitempty"`
+	Username      string `json:"username,omitempty"`
+	Password      string `json:"password,omitempty"`
 	PrivateKeyPEM string `json:"private_key,omitempty"`
-	Passphrase   string `json:"passphrase,omitempty"`
+	Passphrase    string `json:"passphrase,omitempty"`
 }
 
 func (r importRequest) options() stack.ImportOptions {
@@ -327,6 +327,10 @@ func (a *Agent) handleImportCommit(w http.ResponseWriter, r *http.Request) {
 
 // handleExportArchiveSummary describes what an export would contain.
 func (a *Agent) handleExportArchiveSummary(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
 	_, dir, ok := a.stackDirFromQuery(w, r)
 	if !ok {
 		return
@@ -342,6 +346,10 @@ func (a *Agent) handleExportArchiveSummary(w http.ResponseWriter, r *http.Reques
 
 // handleExportArchive streams a stack directory as a zip download.
 func (a *Agent) handleExportArchive(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
 	name, dir, ok := a.stackDirFromQuery(w, r)
 	if !ok {
 		return

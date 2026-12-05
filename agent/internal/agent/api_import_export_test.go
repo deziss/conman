@@ -1,9 +1,12 @@
 package agent
 
 import (
+	"archive/zip"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -27,8 +30,8 @@ func newExportTestAgent(t *testing.T) (*Agent, string, string) {
 		t.Fatal(err)
 	}
 	files := map[string]string{
-		"docker-compose.yml":   "services:\n  web:\n    image: nginx:alpine\n",
-		".env":                 "SUPER_SECRET=1\n",
+		"docker-compose.yml": "services:\n  web:\n    image: nginx:alpine\n",
+		".env":               "SUPER_SECRET=1\n",
 		// The reconciler snapshots .env as .env.bak before each deploy, so this is
 		// the secret an export that only filters ".env" would still publish.
 		".env.bak":             "SUPER_SECRET=old\n",
@@ -237,6 +240,108 @@ func TestExportGitDoesNotPublishEnv(t *testing.T) {
 	}
 	if !strings.Contains(out, "docker-compose.yml") {
 		t.Errorf("pushed tree is missing the compose file: %s", out)
+	}
+}
+
+// Every other import/export handler answers only the verb it implements; the two
+// export getters answered everything, so a DELETE or POST bought a full directory
+// listing (and, on the archive route, a zip download) from a request whose verb
+// said it wanted something else entirely. The refusal has to be the same refusal
+// the import routes make, not a second wording.
+func TestExportRoutesGuardTheirMethod(t *testing.T) {
+	a, _, _ := newExportTestAgent(t)
+
+	// What the import routes answer when handed the wrong verb.
+	allowed := httptest.NewRequest(http.MethodGet, "/stacks/import/commit", nil)
+	allowedRec := httptest.NewRecorder()
+	a.handleImportCommit(allowedRec, allowed)
+	if allowedRec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("import route with the wrong verb = %d %q, want 405", allowedRec.Code, allowedRec.Body.String())
+	}
+	wantBody := allowedRec.Body.String()
+
+	handlers := map[string]func(http.ResponseWriter, *http.Request){
+		"summary": a.handleExportArchiveSummary,
+		"archive": a.handleExportArchive,
+	}
+	for route, handler := range handlers {
+		for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodPatch} {
+			req := httptest.NewRequest(method, "/stacks/export/"+route+"?name=demo", nil)
+			rec := httptest.NewRecorder()
+			handler(rec, req)
+			if rec.Code != http.StatusMethodNotAllowed {
+				t.Errorf("%s %s = %d, want 405; body %q", method, route, rec.Code, rec.Body.String())
+				continue
+			}
+			if rec.Body.String() != wantBody {
+				t.Errorf("%s %s body = %q, want the import routes' %q", method, route, rec.Body.String(), wantBody)
+			}
+		}
+
+		// The verb these routes do implement still works, so the guard did not
+		// just replace the handler with a refusal.
+		get := httptest.NewRequest(http.MethodGet, "/stacks/export/"+route+"?name=demo", nil)
+		getRec := httptest.NewRecorder()
+		handler(getRec, get)
+		if getRec.Code != http.StatusOK {
+			t.Errorf("GET %s = %d, want 200; body %q", route, getRec.Code, getRec.Body.String())
+		}
+	}
+}
+
+// The summary and the archive are the two faces of one export, so the numbers the
+// UI shows before the download have to be the numbers the download delivers.
+func TestExportSummaryMatchesArchiveOverHTTP(t *testing.T) {
+	a, _, _ := newExportTestAgent(t)
+
+	summaryRec := httptest.NewRecorder()
+	a.handleExportArchiveSummary(summaryRec, httptest.NewRequest(http.MethodGet, "/stacks/export/summary?name=demo", nil))
+	if summaryRec.Code != http.StatusOK {
+		t.Fatalf("summary = %d %s", summaryRec.Code, summaryRec.Body.String())
+	}
+	var sum struct {
+		Files      []string `json:"files"`
+		TotalBytes int64    `json:"total_bytes"`
+	}
+	if err := json.Unmarshal(summaryRec.Body.Bytes(), &sum); err != nil {
+		t.Fatal(err)
+	}
+
+	archiveRec := httptest.NewRecorder()
+	a.handleExportArchive(archiveRec, httptest.NewRequest(http.MethodGet, "/stacks/export/archive?name=demo", nil))
+	if archiveRec.Code != http.StatusOK {
+		t.Fatalf("archive = %d %s", archiveRec.Code, archiveRec.Body.String())
+	}
+	body := archiveRec.Body.Bytes()
+	zr, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var total int64
+	names := map[string]bool{}
+	for _, f := range zr.File {
+		names[f.Name] = true
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		content, err := io.ReadAll(rc)
+		rc.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		total += int64(len(content))
+	}
+	for _, n := range sum.Files {
+		if !names[n] {
+			t.Errorf("summary promises %s which the served archive does not contain", n)
+		}
+	}
+	if len(sum.Files) != len(zr.File) {
+		t.Errorf("summary reports %d files, served archive has %d", len(sum.Files), len(zr.File))
+	}
+	if sum.TotalBytes != total {
+		t.Errorf("summary total_bytes = %d, served archive holds %d", sum.TotalBytes, total)
 	}
 }
 

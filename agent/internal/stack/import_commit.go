@@ -18,8 +18,9 @@ const ImportMetaFileName = ".conman.import.json"
 // ImportMeta is the provenance record written beside an imported stack.
 type ImportMeta struct {
 	// ExtraComposeFiles are additional -f files in merge order, relative to the
-	// stack directory. The reconciler passes these before the base file because
-	// Docker treats the first -f as the one owning relative paths.
+	// stack directory. The reconciler passes them after the base definition,
+	// because Compose merges left-to-right (later files win) while resolving
+	// relative paths (build contexts, env_file) against the first -f.
 	ExtraComposeFiles []string `json:"extra_compose_files,omitempty"`
 	SourceKind        string   `json:"source_kind,omitempty"`
 	SourceRef         string   `json:"source_ref,omitempty"`

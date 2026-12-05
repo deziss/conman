@@ -426,6 +426,41 @@ when it is handed no roots. Everything else about git URLs is independent of thi
 variable — `http(s)://`, `ssh://`, `git://` and scp-style `git@host:org/repo.git`
 are always available and always subject to the agent's own egress rules.
 
+### Multi-file Compose projects
+
+A project split across `docker-compose.yml` + `docker-compose.override.yml` +
+`docker-compose.prod.yml` imports as one stack, with the extra definitions kept
+as real Compose `-f` files rather than being merged or flattened. Pick the base
+definition in the preview and tick the overrides to carry; the dashboard shows the
+exact command that will run so the merge order is visible, because Compose merges
+`-f` left to right and later files win.
+
+Whatever you choose is recorded in the stack's `.conman.import.json`, and every
+later operation — `up`, `restart`, `down`, and saving the config — uses that same
+recorded set. This matters for names Compose would not find on its own: a file
+called `prod.yml` is never auto-discovered, so before the set was recorded and
+replayed, an imported override sat on disk and was silently not deployed. The
+stack that came up was not the stack you imported.
+
+An override that has been deleted since the import is skipped with a warning
+rather than failing the deploy, and the file set that was actually applied is
+returned in the reconcile response's `compose_files`.
+
+### Import and export take time
+
+A git clone or a large archive runs for minutes, which is normal. The budgets are
+set decreasing on purpose so the layer nearest the work reports the failure:
+
+```
+browser 180s  >  control plane 165s  >  agent proxy 150s  >  agent git 120s
+```
+
+If you front ConMan with your own reverse proxy, its own read/send timeout has to
+exceed 180s or it will abort the request first and the dashboard will report a
+generic gateway error for an import that the agent is still running happily. The
+same applies to any ingress timeout on the download path. Ordinary dashboard calls
+keep a 30s budget, so a wedged agent still fails fast everywhere else.
+
 ### Export environment policies
 
 Chosen per export (`env=` on the archive endpoints, `include_env` on the git

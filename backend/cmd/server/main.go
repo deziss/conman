@@ -113,6 +113,53 @@ const (
 	shutdownDrainBudget = 3 * time.Second
 )
 
+// HTTP listener timing.
+//
+// WriteTimeout is the constraint that used to strangle stack import / export:
+// it is applied to the connection's write deadline before the handler runs and
+// covers the whole response, so a 30s value closed the connection while the
+// agent was still cloning. It is derived from api.AgentProxyLongTimeout plus a
+// margin for the response body, so the proxy gives up first and produces the
+// useful error, and the listener only acts as the outer backstop.
+//
+// ReadTimeout has to rise with it: it bounds reading the request *body* too,
+// and the import archive upload (up to 80 MiB) travels on the same connection
+// as the commit that follows it.
+//
+// The alternative considered was dropping the global read/write deadlines and
+// wrapping the fast routes in http.TimeoutHandler. That was rejected: this
+// server also serves hijacked WebSocket upgrades (agent log/exec streams and
+// the proxied agent sockets), and TimeoutHandler's ResponseWriter does not
+// implement http.Hijacker — wrapping anything near those routes breaks them,
+// and it buffers the response instead of streaming it. A global WriteTimeout
+// is safe here precisely because the hijacked connections are unaffected by
+// it: net/http returns early for a hijacked connection without resetting the
+// deadline, and gorilla/websocket then clears the inherited deadlines itself
+// (websocket/server.go, netConn.SetDeadline(time.Time{}) after Hijack), which
+// is what keeps long-lived streams alive. Slow-loris exposure is covered by
+// ReadHeaderTimeout rather than by a small WriteTimeout.
+const (
+	serverReadTimeout       = api.AgentProxyLongTimeout + 15*time.Second
+	serverWriteTimeout      = api.AgentProxyLongTimeout + 15*time.Second
+	serverReadHeaderTimeout = 10 * time.Second
+	serverIdleTimeout       = 60 * time.Second
+)
+
+// newHTTPServer wires the listener timeouts into the server. It exists as a
+// function rather than an inline literal so cmd/server's tests can assert the
+// write deadline still clears the agent's git budget — an inline literal in
+// main() is exactly the place a 30s quietly returns.
+func newHTTPServer(port string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              ":" + port,
+		Handler:           handler,
+		ReadTimeout:       serverReadTimeout,
+		WriteTimeout:      serverWriteTimeout,
+		ReadHeaderTimeout: serverReadHeaderTimeout,
+		IdleTimeout:       serverIdleTimeout,
+	}
+}
+
 func main() {
 	// 1. Load Config
 	config.LoadConfig()
@@ -547,13 +594,7 @@ func main() {
 	go service.DetectAndRegisterLocalAgent(db, agentHandler)
 
 	// Start Server with timeouts
-	srv := &http.Server{
-		Addr:         ":" + config.AppConfig.Port,
-		Handler:      r,
-		ReadTimeout:  30 * time.Second,
-		WriteTimeout: 30 * time.Second,
-		IdleTimeout:  60 * time.Second,
-	}
+	srv := newHTTPServer(config.AppConfig.Port, r)
 
 	go func() {
 		log.Printf("Server running on port %s", config.AppConfig.Port)

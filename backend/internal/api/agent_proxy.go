@@ -22,9 +22,59 @@ func getUserEmail(r *http.Request) string {
 	return "admin"
 }
 
+// Timeout budget for proxied agent calls. The chain has to be strictly
+// decreasing from the browser inwards to the agent, otherwise the *middle*
+// hop cancels a healthy operation and nobody can tell why:
+//
+//	frontend 180s  >  server write 165s  >  proxy long 150s  >  agent git 120s
+//
+// The agent owns the real work (agent/internal/stack/gitrepo.go
+// DefaultGitTimeout), so it must be the shortest budget and the one that
+// produces the error the operator actually sees. Everything on the control
+// plane side exists only to stop a dead agent from pinning a connection
+// forever. The numbers live here rather than in the agent module because
+// backend/ and agent/ are separate Go modules and cannot share a constant;
+// if DefaultGitTimeout ever changes, these go up with it.
+//
+// The server's own write deadline (cmd/server/main.go) is derived from
+// AgentProxyLongTimeout so the two can never drift apart.
+const (
+	// AgentProxyLongTimeout bounds stack import / export / git-push calls, the
+	// ones that clone, build or push. It must exceed the agent's own budget so
+	// the agent, not the control plane, decides that a clone failed. Exported
+	// because cmd/server derives the HTTP server's write deadline from it.
+	AgentProxyLongTimeout = 150 * time.Second
+
+	// agentProxyLongHeaderTimeout is how long the proxy waits for the agent to
+	// start answering a long-running call. It tracks AgentProxyLongTimeout:
+	// an agent that is cloning has not produced response headers yet, so a
+	// shorter value here would silently cancel exactly what the long client
+	// exists to allow.
+	agentProxyLongHeaderTimeout = 150 * time.Second
+
+	// agentProxyShortTimeout bounds every other proxied call (status, lists,
+	// container ops). Those answer in milliseconds; keeping them at 30s means
+	// a wedged agent still fails fast on the dashboard instead of hanging a
+	// request slot for two and a half minutes.
+	agentProxyShortTimeout = 30 * time.Second
+
+	// agentProxyShortHeaderTimeout is the response-header budget for the
+	// short path. Deliberately half of the total so a connection that connects
+	// but never answers is identified as such.
+	agentProxyShortHeaderTimeout = 15 * time.Second
+)
+
 // Generic Proxy function
 func (h *AgentHandler) proxyRequest(w http.ResponseWriter, r *http.Request, method string, targetPath string) {
-	h.proxyRequestWithClient(w, r, method, targetPath, nil)
+	h.proxyRequestWithClient(w, r, method, targetPath, nil, false)
+}
+
+// proxyLongRequest is proxyRequest for the stack import / export / git-push
+// handlers, which are allowed to run for minutes. Using proxyRequest for one
+// of these reintroduces the original bug: the 30s client aborts while the
+// agent is still cloning.
+func (h *AgentHandler) proxyLongRequest(w http.ResponseWriter, r *http.Request, method string, targetPath string) {
+	h.proxyRequestWithClient(w, r, method, targetPath, nil, true)
 }
 
 func currentAgentSecurityConfig() (token, allowlist string, allowInsecureHTTP bool) {
@@ -74,12 +124,12 @@ func isSensitiveAgentQueryKey(key string) bool {
 		normalized == "xagenttoken"
 }
 
-func newAgentHTTPClient(target *url.URL, allowlist string, allowInsecureHTTP bool, timeout time.Duration) *http.Client {
+func newAgentHTTPClient(target *url.URL, allowlist string, allowInsecureHTTP bool, timeout, responseHeaderTimeout time.Duration) *http.Client {
 	transport := &http.Transport{
 		Proxy:                 nil,
 		DialContext:           defaultAgentDialContext(allowlist, target.Scheme, allowInsecureHTTP),
 		TLSHandshakeTimeout:   10 * time.Second,
-		ResponseHeaderTimeout: 15 * time.Second,
+		ResponseHeaderTimeout: responseHeaderTimeout,
 	}
 	// No TLSClientConfig override: https requests use Go's normal certificate
 	// and hostname verification. Redirects are not followed to avoid moving the
@@ -91,6 +141,33 @@ func newAgentHTTPClient(target *url.URL, allowlist string, allowInsecureHTTP boo
 			return http.ErrUseLastResponse
 		},
 	}
+}
+
+// newAgentProxyClient builds the per-request HTTP client used to reach an
+// agent. It is constructed per request on purpose: the dial context embeds the
+// destination allowlist and the insecure-HTTP switch, both of which are read
+// live from the security config and must not be frozen into a long-lived
+// client.
+//
+// longRunning selects the import/export/git budget; everything else gets the
+// short one. See the timeout constants above for why the two differ.
+func newAgentProxyClient(target *url.URL, allowlist string, allowInsecureHTTP, longRunning bool) *http.Client {
+	if longRunning {
+		return newAgentHTTPClient(target, allowlist, allowInsecureHTTP,
+			AgentProxyLongTimeout, agentProxyLongHeaderTimeout)
+	}
+	return newAgentHTTPClient(target, allowlist, allowInsecureHTTP,
+		agentProxyShortTimeout, agentProxyShortHeaderTimeout)
+}
+
+// agentProxyResponseHeaderTimeout exposes the transport-level header budget of
+// a proxy client, which is where the long/short distinction actually bites.
+func agentProxyResponseHeaderTimeout(client *http.Client) time.Duration {
+	t, ok := client.Transport.(*http.Transport)
+	if !ok || t == nil {
+		return 0
+	}
+	return t.ResponseHeaderTimeout
 }
 
 func (h *AgentHandler) dialAgentWebSocket(r *http.Request, scrapeURL, targetPath string, query url.Values) (*websocket.Conn, *http.Response, error) {
@@ -119,7 +196,7 @@ func (h *AgentHandler) dialAgentWebSocket(r *http.Request, scrapeURL, targetPath
 	return dialer.DialContext(r.Context(), target.String(), headers)
 }
 
-func (h *AgentHandler) proxyRequestWithClient(w http.ResponseWriter, r *http.Request, method, targetPath string, client *http.Client) {
+func (h *AgentHandler) proxyRequestWithClient(w http.ResponseWriter, r *http.Request, method, targetPath string, client *http.Client, longRunning bool) {
 	agentID := chi.URLParam(r, "id")
 
 	h.mu.RLock()
@@ -164,7 +241,10 @@ func (h *AgentHandler) proxyRequestWithClient(w http.ResponseWriter, r *http.Req
 		client = h.proxyHTTPClient
 	}
 	if client == nil {
-		client = newAgentHTTPClient(targetURL, allowlist, allowInsecureHTTP, 30*time.Second)
+		client = newAgentProxyClient(targetURL, allowlist, allowInsecureHTTP, longRunning)
+	}
+	if h.proxyClientProbe != nil {
+		h.proxyClientProbe(client)
 	}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -356,10 +436,20 @@ func (h *AgentHandler) ProxyUpdateStackConfig(w http.ResponseWriter, r *http.Req
 // multipart stream and an archive download is a zip, neither of which the
 // dashboard needs to inspect. git credentials are forwarded verbatim and are not
 // stored by the server, so nothing on this side can leak them.
+//
+// Every handler here goes through proxyLongRequest, not proxyRequest: the agent
+// clones, zips and pushes on the other end and budgets 120s for it, so these
+// are the calls the 30s client used to kill mid-flight. The one exception is
+// ProxyExportStackSummary, which is a plain read and keeps the short budget.
+//
+// Frontend note: only the git import/push calls raise the axios timeout to 180s
+// (ImportStackModal.tsx / ExportStackModal.tsx). The archive upload, directory
+// preview, commit and archive download still inherit the 30s axios default, so
+// the browser aborts those first even though the control plane now allows more.
 
 // ProxyImportStackArchive forwards a zip upload for preview.
 func (h *AgentHandler) ProxyImportStackArchive(w http.ResponseWriter, r *http.Request) {
-	h.proxyRequest(w, r, "POST", "/api/stacks/import/archive")
+	h.proxyLongRequest(w, r, "POST", "/api/stacks/import/archive")
 }
 
 // ProxyImportStackDirectory forwards a local-directory preview request.
@@ -369,7 +459,7 @@ func (h *AgentHandler) ProxyImportStackDirectory(w http.ResponseWriter, r *http.
 	if h.Activity != nil {
 		go h.Activity.RecordActivity(agentID, "", "stack", "import-previewed", "info", "", "", "user:"+user, "user", fmt.Sprintf("User %s previewed a directory import", user), "", "", nil, time.Now())
 	}
-	h.proxyRequest(w, r, "POST", "/api/stacks/import/directory")
+	h.proxyLongRequest(w, r, "POST", "/api/stacks/import/directory")
 }
 
 // ProxyImportStackGit forwards a git-clone preview request.
@@ -379,14 +469,14 @@ func (h *AgentHandler) ProxyImportStackGit(w http.ResponseWriter, r *http.Reques
 	if h.Activity != nil {
 		go h.Activity.RecordActivity(agentID, "", "stack", "import-previewed", "info", "", "", "user:"+user, "user", fmt.Sprintf("User %s previewed a git import", user), "", "", nil, time.Now())
 	}
-	h.proxyRequest(w, r, "POST", "/api/stacks/import/git")
+	h.proxyLongRequest(w, r, "POST", "/api/stacks/import/git")
 }
 
 // ProxyCommitStackImport installs a previously previewed import.
 func (h *AgentHandler) ProxyCommitStackImport(w http.ResponseWriter, r *http.Request) {
 	agentID := chi.URLParam(r, "id")
 	user := getUserEmail(r)
-	h.proxyRequest(w, r, "POST", "/api/stacks/import/commit")
+	h.proxyLongRequest(w, r, "POST", "/api/stacks/import/commit")
 	if h.Activity != nil {
 		go h.Activity.RecordActivity(agentID, "", "stack", "imported", "info", "", "", "user:"+user, "user", fmt.Sprintf("User %s imported a stack", user), "", "", nil, time.Now())
 	}
@@ -396,7 +486,7 @@ func (h *AgentHandler) ProxyCommitStackImport(w http.ResponseWriter, r *http.Req
 func (h *AgentHandler) ProxyExportStackArchive(w http.ResponseWriter, r *http.Request) {
 	stackName := chi.URLParam(r, "stackName")
 	path := fmt.Sprintf("/api/stacks/export/archive?name=%s", url.QueryEscape(stackName))
-	h.proxyRequest(w, r, "GET", path)
+	h.proxyLongRequest(w, r, "GET", path)
 }
 
 // ProxyExportStackSummary describes a prospective export.
@@ -410,7 +500,7 @@ func (h *AgentHandler) ProxyExportStackSummary(w http.ResponseWriter, r *http.Re
 func (h *AgentHandler) ProxyExportStackGit(w http.ResponseWriter, r *http.Request) {
 	agentID := chi.URLParam(r, "id")
 	user := getUserEmail(r)
-	h.proxyRequest(w, r, "POST", "/api/stacks/export/git")
+	h.proxyLongRequest(w, r, "POST", "/api/stacks/export/git")
 	if h.Activity != nil {
 		go h.Activity.RecordActivity(agentID, "", "stack", "exported", "info", "", "", "user:"+user, "user", fmt.Sprintf("User %s pushed a stack to a git remote", user), "", "", nil, time.Now())
 	}

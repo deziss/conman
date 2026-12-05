@@ -61,8 +61,13 @@ func RenderEnvExample(envContent string) string {
 	return b.String()
 }
 
-// exportedFileNames lists what an archive should contain, applying the env
-// policy. Paths are relative and slash-separated.
+// exportedFileNames is the one place that decides which files on disk leave the
+// host in an export. Every rule lives here - junk directories, agent bookkeeping
+// and backups, symlinks, and the env policy - because the summary, the archive and
+// anything else that ships a stack must agree, and two copies of this list are how
+// they drifted apart before.
+//
+// Paths are relative and slash-separated.
 func exportedFileNames(dir string, opts ExportOptions) ([]string, []string, error) {
 	policy := opts.EnvPolicy
 	if policy == "" {
@@ -133,46 +138,53 @@ func exportedFileNames(dir string, opts ExportOptions) ([]string, []string, erro
 	return names, envKeys, nil
 }
 
-// WriteExportArchive streams a stack directory as a zip.
+// exportEntry is one member of a prospective archive.
 //
-// It streams rather than buffering so a large build context does not double into
-// memory, and it never includes .env unless explicitly asked.
-func WriteExportArchive(w io.Writer, dir string, opts ExportOptions) error {
+// Most members are files copied from disk; the generated .env.example exists only
+// as bytes, which is exactly why the summary used to disagree with the archive -
+// it counted statted files and so never saw the generated member at all.
+type exportEntry struct {
+	// rel is the slash-separated name written into the archive.
+	rel string
+	// content is the whole member when it is generated rather than copied.
+	content []byte
+	// size is the member's uncompressed size.
+	size int64
+}
+
+// exportPlan is the single answer to "what would this export contain". Both the
+// summary and the archive are built from it, so the summary cannot promise a file
+// the writer would refuse nor omit one it would add.
+type exportPlan struct {
+	entries []exportEntry
+	envKeys []string
+}
+
+// buildExportPlan applies the exclusion rules in exportedFileNames and then adds
+// the members the archive generates itself. Paths are resolved with
+// ResolveContained, the same gate the writer uses, so a name that escapes the
+// stack directory fails here rather than being counted and then skipped.
+func buildExportPlan(dir string, opts ExportOptions) (*exportPlan, error) {
 	names, envKeys, err := exportedFileNames(dir, opts)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	policy := opts.EnvPolicy
 	if policy == "" {
 		policy = EnvExportExclude
 	}
 
-	zw := zip.NewWriter(w)
-	defer zw.Close()
-
+	plan := &exportPlan{envKeys: envKeys}
 	for _, rel := range names {
 		src, err := ResolveContained(dir, rel)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		info, err := os.Stat(src)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		f, err := zw.Create(rel)
-		if err != nil {
-			return err
-		}
-		fh, err := os.Open(src)
-		if err != nil {
-			return err
-		}
-		_, copyErr := io.Copy(f, fh)
-		fh.Close()
-		if copyErr != nil {
-			return fmt.Errorf("failed to add %s: %w", rel, copyErr)
-		}
-		_ = info
+		plan.entries = append(plan.entries, exportEntry{rel: rel, size: info.Size()})
 	}
 
 	if policy != EnvExportInclude {
@@ -190,13 +202,52 @@ func WriteExportArchive(w io.Writer, dir string, opts ExportOptions) error {
 			content = string(raw)
 		}
 		if content != "" {
-			f, err := zw.Create(".env.example")
-			if err != nil {
+			plan.entries = append(plan.entries, exportEntry{
+				rel:     ".env.example",
+				content: []byte(content),
+				size:    int64(len(content)),
+			})
+		}
+	}
+	return plan, nil
+}
+
+// WriteExportArchive streams a stack directory as a zip.
+//
+// It streams rather than buffering so a large build context does not double into
+// memory, and it never includes .env unless explicitly asked.
+func WriteExportArchive(w io.Writer, dir string, opts ExportOptions) error {
+	plan, err := buildExportPlan(dir, opts)
+	if err != nil {
+		return err
+	}
+
+	zw := zip.NewWriter(w)
+	defer zw.Close()
+
+	for _, e := range plan.entries {
+		f, err := zw.Create(e.rel)
+		if err != nil {
+			return err
+		}
+		if e.content != nil {
+			if _, err := f.Write(e.content); err != nil {
 				return err
 			}
-			if _, err := f.Write([]byte(content)); err != nil {
-				return err
-			}
+			continue
+		}
+		src, err := ResolveContained(dir, e.rel)
+		if err != nil {
+			return err
+		}
+		fh, err := os.Open(src)
+		if err != nil {
+			return err
+		}
+		_, copyErr := io.Copy(f, fh)
+		fh.Close()
+		if copyErr != nil {
+			return fmt.Errorf("failed to add %s: %w", e.rel, copyErr)
 		}
 	}
 	return nil
@@ -214,25 +265,34 @@ type ExportSummary struct {
 }
 
 // SummarizeExport reports the contents of a prospective export.
+//
+// It reports exactly the plan the archive will write: same names, same bytes.
+// SummarizeExport used to walk the tree a second time and stat the names it had
+// collected, which silently dropped the generated .env.example from both the file
+// list and the total, and would have kept any later divergence between the two
+// filters invisible to the UI that depends on them matching.
 func SummarizeExport(dir string, opts ExportOptions) (*ExportSummary, error) {
-	names, envKeys, err := exportedFileNames(dir, opts)
+	plan, err := buildExportPlan(dir, opts)
 	if err != nil {
 		return nil, err
 	}
 	sum := &ExportSummary{
-		Files:       names,
 		EnvIncluded: opts.EnvPolicy == EnvExportInclude,
-		EnvKeys:     envKeys,
+		EnvKeys:     plan.envKeys,
 	}
+	// env_keys names the variables in the stack's .env under every policy, so a
+	// names/exclude export still has to read it even though it will not ship it.
 	if sum.EnvKeys == nil {
 		if raw, err := os.ReadFile(filepath.Join(dir, ".env")); err == nil {
 			sum.EnvKeys = EnvKeysForExport(string(raw))
 		}
 	}
-	for _, rel := range names {
-		if fi, err := os.Stat(filepath.Join(dir, filepath.FromSlash(rel))); err == nil {
-			sum.TotalBytes += fi.Size()
-		}
+	for _, e := range plan.entries {
+		sum.Files = append(sum.Files, e.rel)
+		sum.TotalBytes += e.size
 	}
+	// The generated .env.example is appended after the walked names; the list is
+	// shown to a human, so it stays alphabetical either way.
+	sort.Strings(sum.Files)
 	return sum, nil
 }

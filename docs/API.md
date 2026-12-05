@@ -613,6 +613,16 @@ base filename, extra `-f` files). An existing stack of the same name is
 `409 Conflict` unless `replace` is set, and a replacement backs up the previous
 tree first.
 
+`extra_compose_files` is not just recorded — every later operation on that stack
+(`up`, `restart`, `down`, and config reconcile) passes the merge set to Compose in
+the order stored in the sidecar, base file first. Compose merges `-f` arguments
+left to right with later files winning, so the order the import recorded is the
+order that deploys, and the `prod.yml`-style override you imported is actually
+applied rather than left on disk unused. An override listed in the sidecar that
+has since been deleted is skipped with a warning rather than failing the deploy;
+the surviving file set is reported in the reconcile response's `compose_files`
+field, so what was applied is inspectable rather than assumed.
+
 **Response (201):**
 ```json
 {

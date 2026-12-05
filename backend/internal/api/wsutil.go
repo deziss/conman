@@ -15,9 +15,12 @@ const (
 
 // wsConfigure applies the common hardening to an upgraded WebSocket: a maximum
 // inbound frame size, which bounds the memory any one connection can make the
-// server hold. Outbound deadlines are not set here — the http.Server
-// WriteTimeout does not apply to hijacked WebSocket connections, so each
-// handler sets its own write deadline on the messages it sends.
+// server hold. Outbound deadlines are not set here — each handler sets its own
+// write deadline on the messages it sends. The http.Server WriteTimeout is not
+// a substitute: net/http sets it on the connection before the handler runs and
+// only clears it on the non-hijacked path, so it survives the upgrade until
+// gorilla/websocket resets the deadlines right after Hijack. The streams are
+// therefore kept alive by the per-message deadlines here, not by luck.
 func wsConfigure(ws *websocket.Conn, readLimit int64) {
 	ws.SetReadLimit(readLimit)
 }

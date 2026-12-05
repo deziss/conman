@@ -34,6 +34,7 @@
     "src/tokens.test.ts",
     "src/gradients.test.ts",
     "src/focus.test.ts",
+    "src/stackTimeouts.test.ts",
     "src/lib/themeBootstrap.test.ts"
   ]
 }

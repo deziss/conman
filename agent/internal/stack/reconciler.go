@@ -31,6 +31,12 @@ type ReconcileResult struct {
 	ConfigHash string     `json:"config_hash"`
 	Spec       *StackSpec `json:"spec,omitempty"`
 	Timestamp  time.Time  `json:"timestamp"`
+	// ComposeFiles lists the manifests the deploy was given, in merge order, so
+	// an override that was dropped (deleted, or rejected by the containment
+	// check) is visible in the response instead of silently missing.
+	ComposeFiles []string `json:"compose_files,omitempty"`
+	// Warnings carries the reasons overrides were dropped.
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // NewStorageWithBaseDir is an alias constructor for tests and specific directories
@@ -206,11 +212,15 @@ func ReconcileStack(ctx context.Context, storage *Storage, req ReconcileRequest)
 		return nil, fmt.Errorf("failed to write stack configuration: %w", err)
 	}
 
-	// Prepare Docker Compose up -d command
-	composePath := filepath.Join(stackDir, "docker-compose.yml")
+	// Prepare Docker Compose up -d command. The override files recorded at
+	// import time have to be part of the same command: they are on disk in the
+	// stack directory, and deploying without them silently drops the user's
+	// override config.
+	fileSet := ResolveComposeFiles(stackDir)
+	LogComposeFileWarnings(req.Name, fileSet)
 	envPath := filepath.Join(stackDir, ".env")
 
-	args := []string{"compose", "-f", composePath}
+	args := append([]string{"compose"}, fileSet.Args()...)
 	if _, err := os.Stat(envPath); err == nil {
 		args = append(args, "--env-file", envPath)
 	}
@@ -230,9 +240,11 @@ func ReconcileStack(ctx context.Context, storage *Storage, req ReconcileRequest)
 		// Convergence failed: Roll back files to prior state
 		_ = RestoreStackBackup(stackDir)
 		return &ReconcileResult{
-			Success: false,
-			Status:  "rollback",
-			Output:  string(output),
+			Success:      false,
+			Status:       "rollback",
+			Output:       string(output),
+			ComposeFiles: fileSet.Files,
+			Warnings:     fileSet.Warnings,
 		}, fmt.Errorf("docker compose convergence failed (rolled back): %w\nOutput: %s", err, string(output))
 	}
 
@@ -240,11 +252,13 @@ func ReconcileStack(ctx context.Context, storage *Storage, req ReconcileRequest)
 	RemoveStackBackup(stackDir)
 
 	return &ReconcileResult{
-		Success:    true,
-		Status:     "reconciled",
-		Output:     string(output),
-		ConfigHash: spec.ConfigHash,
-		Spec:       spec,
-		Timestamp:  time.Now(),
+		Success:      true,
+		Status:       "reconciled",
+		Output:       string(output),
+		ConfigHash:   spec.ConfigHash,
+		Spec:         spec,
+		Timestamp:    time.Now(),
+		ComposeFiles: fileSet.Files,
+		Warnings:     fileSet.Warnings,
 	}, nil
 }

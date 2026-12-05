@@ -53,10 +53,14 @@ type AgentHandler struct {
 	License         *license.LicenseService
 	Activity        *service.ActivityService
 	proxyHTTPClient *http.Client
-	writeQueue      chan persistJob
-	workerWG        sync.WaitGroup
-	stopCh          chan struct{}
-	closeOnce       sync.Once
+	// proxyClientProbe, when set (tests only), receives the client the proxy
+	// is about to use, so tests can assert which timeout budget a handler
+	// actually selected. Production never sets it.
+	proxyClientProbe func(client *http.Client)
+	writeQueue       chan persistJob
+	workerWG         sync.WaitGroup
+	stopCh           chan struct{}
+	closeOnce        sync.Once
 }
 
 // AgentState holds the current state of a registered agent

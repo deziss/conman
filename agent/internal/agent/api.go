@@ -1681,6 +1681,17 @@ func fileExists(path string) bool {
 // order Compose would pick them.
 var composeFileCandidates = []string{"compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml"}
 
+// composeArgs builds a "docker compose ..." argv for a stack directory.
+//
+// Subcommand arguments go last; the `-f` flags Compose needs for a multi-file
+// stack are global options and so must precede the subcommand. A single-file
+// stack contributes nothing here, keeping the argv byte-identical to the one
+// this agent has always produced - see stack.ComposeFileSet.ArgsWithOverrides.
+func composeArgs(files stack.ComposeFileSet, subcommand ...string) []string {
+	args := append([]string{"compose"}, files.ArgsWithOverrides()...)
+	return append(args, subcommand...)
+}
+
 // handleCreateStack accepts docker-compose content and runs "docker compose up"
 func (a *Agent) handleCreateStack(w http.ResponseWriter, r *http.Request) {
 	var req struct {
@@ -1710,7 +1721,9 @@ func (a *Agent) handleCreateStack(w http.ResponseWriter, r *http.Request) {
 	}
 	stackDir := spec.Directory
 
-	cmd := exec.Command("docker", "compose", "up", "-d")
+	fileSet := stack.ResolveComposeFiles(stackDir)
+	stack.LogComposeFileWarnings(req.Name, fileSet)
+	cmd := exec.Command("docker", composeArgs(fileSet, "up", "-d")...)
 	cmd.Dir = stackDir
 	output, err := cmd.CombinedOutput()
 	if err != nil {
@@ -1747,7 +1760,9 @@ func (a *Agent) handleUpStack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cmd := exec.Command("docker", "compose", "up", "-d")
+	fileSet := stack.ResolveComposeFiles(stackDir)
+	stack.LogComposeFileWarnings(name, fileSet)
+	cmd := exec.Command("docker", composeArgs(fileSet, "up", "-d")...)
 	cmd.Dir = stackDir
 	output, err := cmd.CombinedOutput()
 	if err != nil {
@@ -1777,7 +1792,9 @@ func (a *Agent) handleRestartStack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cmd := exec.Command("docker", "compose", "restart")
+	fileSet := stack.ResolveComposeFiles(stackDir)
+	stack.LogComposeFileWarnings(name, fileSet)
+	cmd := exec.Command("docker", composeArgs(fileSet, "restart")...)
 	cmd.Dir = stackDir
 	output, err := cmd.CombinedOutput()
 	if err != nil {
@@ -1803,7 +1820,9 @@ func (a *Agent) handleRemoveStack(w http.ResponseWriter, r *http.Request) {
 
 	stackDir := a.resolveStackDir(name)
 	if stackDir != "" {
-		cmd := exec.Command("docker", "compose", "down")
+		fileSet := stack.ResolveComposeFiles(stackDir)
+		stack.LogComposeFileWarnings(name, fileSet)
+		cmd := exec.Command("docker", composeArgs(fileSet, "down")...)
 		cmd.Dir = stackDir
 		if out, err := cmd.CombinedOutput(); err != nil {
 			http.Error(w, fmt.Sprintf("Docker Compose Down failed: %v\nOutput: %s", err, string(out)), http.StatusInternalServerError)
