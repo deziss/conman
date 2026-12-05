@@ -439,6 +439,13 @@ Get live Compose manifest, `.env` file content, and parsed key-value variables
 from the agent host. Requires the `stacks_secrets:read` permission, since the
 payload includes the live `.env`.
 
+The agent can serve this for any stack whose **files it can read**: stack
+directories it recorded itself, and native `docker compose up` projects located
+through the engine's `com.docker.compose.project.working_dir` label. A
+containerised agent that has not been bind-mounted onto the project directory
+answers `404` naming the path it cannot read rather than reporting the stack as
+missing — see [Which Stacks Have Editable Files](CONFIGURATION.md#which-stacks-have-editable-files).
+
 ### POST /agents/{id}/stacks/{stackName}/config
 
 Atomically converges running stack configuration.

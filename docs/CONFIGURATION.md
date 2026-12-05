@@ -164,6 +164,7 @@ works; the table below is the reference for the variables themselves.
 | `CONMAN_TRIVY_OFFLINE` | `false` | Scan against the vulnerability database already in `conman-trivy-cache` and never download one. Set this on hosts with no egress, or every scan fails after burning the 3-minute timeout. Seed the database first — see [Scanning without a network](SECURITY.md#scanning-without-a-network) |
 | `CONMAN_DATA_DIR` | `/var/lib/conman` (or `~/.config/conman`) | Persistent host directory for stacks, specs, and state storage |
 | `CONMAN_IMPORT_ROOTS` | *(empty — stack storage root only)* | Path list of directories stack import may read from, and the allow-list for `file://` git repositories used as clone **or** push targets. Unset means only the agent's own stack storage root is importable. See [Stack Import and Export](#stack-import-and-export). |
+| `CONMAN_STACK_PATH_MAPS` | *(empty)* | `HOST=AGENT` prefix pairs (comma or semicolon separated) telling the agent where host Compose project directories were mounted inside it. Only paths discovered from the runtime's Compose labels are translated. See [Which Stacks Have Editable Files](#which-stacks-have-editable-files). |
 
 ### Runtime Settings
 
@@ -209,6 +210,173 @@ works; the table below is the reference for the variables themselves.
 |----------|---------|-------------|
 | `PUSH_ENABLED` | `true` | Enable push mode (send reports to server) |
 | `PUSH_BATCH_SIZE` | `100` | Maximum metrics per push batch |
+
+---
+
+## Which Stacks Have Editable Files
+
+Reading or editing a stack's Compose manifest and `.env` (`GET` / `POST`
+`/api/stacks/config` on the agent, `GET` / `POST
+/api/v1/agents/{id}/stacks/{stackName}/config` through the server) works for a
+file the **agent process can read** and for nothing else. ConMan resolves that
+file in this order (`resolveStackDir` and `stackDirFromLabels`,
+`agent/internal/agent/api.go`):
+
+1. **The stack registry** (`.registry.json` inside the agent's stack storage
+   root): every stack ConMan created, adopted or imported, mapped to the
+   directory recorded for it.
+2. **ConMan's managed stacks root**: `$CONMAN_DATA_DIR/stacks`,
+   `/var/lib/conman/stacks` when the agent runs as root, `~/.config/conman/stacks`
+   otherwise (`ResolveStorageDir`, `agent/internal/stack/storage.go`), with the
+   legacy `/tmp/conman-stacks` still honoured. Stacks here are always editable —
+   the agent wrote the files itself — which is why the shipped Compose files back
+   this root with a volume (`conman_stack_data:/var/lib/conman`,
+   `conman_agent_stacks:/var/lib/conman`) so an edit survives a container
+   recreate.
+3. **The runtime's own Compose labels** on the project's containers:
+   `com.docker.compose.project.working_dir`, falling back to the directory of
+   `com.docker.compose.project.config_files`. This is what makes a stack brought
+   up natively with `docker compose up` — never created through ConMan, so in
+   neither the registry nor managed storage — editable at all: the engine has
+   already recorded where the files live. Both `/` and `\` spellings resolve, so
+   a Windows engine reporting `C:\proj\docker-compose.yml` yields `C:\proj`.
+
+A save from the UI always converges through ConMan's managed storage
+(`/var/lib/conman/stacks/{stackName}` — see
+[API Reference](API.md#post-agentsidstacksstacknameconfig)) and then records the
+stack in the registry, so the first edit turns a discovered stack into a
+registry-managed one; the project's original directory keeps its own files
+untouched.
+
+### The agent must be able to read the project directory
+
+Step 3 is conditional: a directory the engine reports is used **only if this
+process can actually read it**. Those two things differ routinely. The engine
+spells paths the way its own host does, so a containerised agent that has not
+been mounted onto the compose project's directory gets a perfectly real path it
+cannot open, and a stack that shows up in the list with containers, images and
+logs refuses to open its config.
+
+**A containerised agent sees exactly what you bind-mount into it — nothing else
+on the host.** Running the agent as a host binary or systemd service (the
+`.deb`/`.rpm` installation) needs no mounts at all: it already shares the host
+filesystem with the engine.
+
+### Bind-mounting a project directory into the agent
+
+Mount the project directory at the **same path the engine reported**, because
+that is the path the agent then stats. Take it verbatim from the error message
+described below.
+
+```yaml
+# Linux host: the compose project lives at /srv/deployments/grafana
+services:
+  conman-agent:
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Same path inside and outside, so the engine's answer is usable as-is
+      - /srv/deployments/grafana:/srv/deployments/grafana
+      # Inspect-only? Mount it read-only — the UI can then open the files but
+      # saving from them fails, which is the point:
+      # - /srv/deployments/grafana:/srv/deployments/grafana:ro
+      # Several projects under one parent? Mount the parent so all of them
+      # resolve without editing this file per stack:
+      # - /srv/deployments:/srv/deployments
+```
+
+```yaml
+# Windows host (Docker Desktop / a Windows engine)
+services:
+  conman-agent:
+    volumes:
+      - C:\Users\ops\projects\grafana:C:\Users\ops\projects\grafana
+      # Under Docker Desktop with Linux containers, the labels often carry the
+      # VM's own spelling rather than a drive letter. Mount whatever the error
+      # message printed, at that exact path:
+      # - /run/desktop/mnt/host/c/Users/ops/projects/grafana:/run/desktop/mnt/host/c/Users/ops/projects/grafana
+      # - C:\Users\ops\projects\grafana:C:\Users\ops\projects\grafana:ro
+```
+
+The mount is a plain bind mount of a host directory; the `:ro` suffix is
+Compose's read-only flag. Both forms persist nothing — they expose files that
+already exist on the host. Do **not** confuse them with the named volumes backing
+the managed stacks root, which store ConMan's own copies.
+
+### `CONMAN_STACK_PATH_MAPS`
+
+Mounting at the same path is the simplest option, but sometimes it is not
+possible: a Windows engine reports `C:\Users\ops\projects\grafana`, which cannot
+be a path inside a Linux container, and a single agent that serves several
+projects may prefer to mount them all under one directory. `CONMAN_STACK_PATH_MAPS`
+tells the agent how the two spellings relate:
+
+```yaml
+services:
+  conman-agent:
+    volumes:
+      # Several host projects gathered under one directory in the container
+      - C:\Users\ops\projects:/stacks
+    environment:
+      # How the engine spells a directory = where it was mounted
+      - CONMAN_STACK_PATH_MAPS=C:\Users\ops\projects=/stacks
+```
+
+An agent that also keeps its legacy managed root somewhere else can carry both
+mappings at once:
+
+```yaml
+CONMAN_STACK_PATH_MAPS=/tmp/conman-stacks=/stacks,C:\Users\ops\projects=/stacks
+```
+
+- Pairs are separated by `,` or `;`; entries without `=` are logged and ignored.
+- The **longest** matching prefix wins, so a specific project can override its
+  parent directory.
+- The engine's separators and drive-letter case are folded before comparison, so
+  `C:\proj`, `c:/proj` and `C:/proj` all match the same entry. Case **inside** the
+  rest of the path is preserved, because a Linux engine treats `Proj` and `proj`
+  as different directories.
+- A prefix must match at a directory boundary: `C:\proj` matches
+  `C:\proj\web` but not `C:\project\web`.
+- Only label-discovered paths are translated. Directories the agent recorded
+  itself (its managed storage and the registry) are already in its own terms.
+
+The manifest itself is translated by the same rule, which matters because a
+project may use any file name: the engine reports the exact file it started
+(`docker-compose.simple.yml`, `docker-compose.prod.yml`), and ConMan shows that
+file rather than guessing from a list of common names.
+
+### "lives in <path> on the Docker host, which this agent cannot read"
+
+When the config endpoint answers:
+
+```
+Stack "grafana" lives in /home/ops/grafana on the Docker host, which this agent
+cannot read. Mount that directory into the agent container to edit this stack's
+files.
+```
+
+it means the agent found the stack — the labels named its directory — but that
+directory does not exist *inside the agent's own filesystem view*. It is not a
+permissions error and not a missing stack. `404`, with two fixes:
+
+- **Bind-mount the path**, exactly as the message spells it, into the agent
+  container (see above). Add one line per project, or one for their parent
+  directory, then recreate the agent (`docker compose up -d conman-agent`).
+- **Run the agent on the host filesystem** — the packaged `.deb`/`.rpm` agent, or
+  the binary with `RUNTIME_SOCKET_PATH` pointed at the engine socket. No mounts
+  are needed, and no path mismatch can arise, because agent and engine now see
+  the same filesystem.
+
+An unreadable mount (wrong SELinux/AppArmor label, a root-owned directory the
+agent user cannot traverse) looks identical from the UI: the agent can only tell
+whether `os.Stat` on the directory succeeds. Check it from inside the container:
+
+```bash
+docker compose -f docker-compose.agent.yml exec conman-agent ls -la /srv/deployments/grafana
+```
+
+If that lists the compose file, the config endpoint will open it; if it does not,
+no amount of clicking in the dashboard will.
 
 ---
 

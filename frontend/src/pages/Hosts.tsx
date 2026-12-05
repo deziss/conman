@@ -94,7 +94,7 @@ export const Hosts = () => {
     return (
         <div className="space-y-6">
              <div className="flex items-center justify-between">
-                <h2 className="text-3xl font-bold tracking-tight text-ice">
+                <h2 className="text-3xl font-bold tracking-tight text-ink">
                     Hosts
                 </h2>
                 <div className="flex items-center gap-3">

@@ -434,3 +434,21 @@ sudo systemctl status podman.socket
 # containerd: ensure service is running
 sudo systemctl status containerd
 ```
+
+### Stack list is fine but its config will not open
+
+A stack appears with containers, status and logs, yet opening its Compose file
+answers:
+
+```
+Stack "grafana" lives in /home/ops/grafana on the Docker host, which this agent
+cannot read. Mount that directory into the agent container to edit this stack's
+files.
+```
+
+The agent found the stack through the engine's Compose labels but the directory
+is outside its filesystem view — normal for a containerised agent whose project
+lives on the host. Bind-mount it into the agent at the **same path** the message
+prints, or run the packaged (systemd) agent which shares the host filesystem.
+Details, Compose examples and the read-only variant:
+[Which Stacks Have Editable Files](CONFIGURATION.md#which-stacks-have-editable-files).

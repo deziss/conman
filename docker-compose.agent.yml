@@ -55,12 +55,22 @@ services:
       # separated: ':' here, ';' on Windows). Left empty, only the agent's own
       # stack storage root is importable, which is the safe default.
       - CONMAN_IMPORT_ROOTS=${CONMAN_IMPORT_ROOTS:-}
+
+      # Where host Compose projects are readable from inside this container. The
+      # engine reports a stack's directory in its own host's spelling
+      # (`/srv/deployments/web`, or `C:\projects\web`); this says where that
+      # directory was mounted below. Empty means no translation is attempted.
+      - CONMAN_STACK_PATH_MAPS=${CONMAN_STACK_PATH_MAPS:-}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       # Managed compose stack files (imports, edits). Without this the agent
       # writes them to the container layer and they are lost on recreate.
       - conman_agent_stacks:/var/lib/conman
       - conman_agent_data:/var/lib/conman-agent
+      # A stack started with `docker compose up` outside ConMan lives in a host
+      # directory that is invisible in here unless it is mounted; pair this with
+      # CONMAN_STACK_PATH_MAPS above. See docs/CONFIGURATION.md.
+      - ${CONMAN_AGENT_STACKS_DIR:-/tmp/conman-stacks}:/stacks
     ports:
       - "9090:9090"    # Scrape endpoint
     deploy:

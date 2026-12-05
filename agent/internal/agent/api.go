@@ -1314,14 +1314,21 @@ func (a *Agent) updateStackRegistry(mutate func(reg map[string]string)) error {
 }
 
 // stackDirForConfig returns the directory containing a compose config file.
+// Compose reports these paths the way the *daemon host* spells them, so a
+// Windows engine yields `C:\proj\docker-compose.yml`; splitting only on `/`
+// would return the whole string as the "directory" and every os.Stat on it
+// would fail.
 func stackDirForConfig(configPath string) string {
 	// configPath may be comma-separated; take the first
 	if idx := strings.Index(configPath, ","); idx > 0 {
 		configPath = configPath[:idx]
 	}
 	configPath = strings.TrimSpace(configPath)
-	// Return parent directory
-	if idx := strings.LastIndex(configPath, "/"); idx >= 0 {
+	if configPath == "" {
+		return ""
+	}
+	// Cut at whichever separator appears last so both `/` and `\` work.
+	if idx := strings.LastIndexAny(configPath, `/\`); idx > 0 {
 		return configPath[:idx]
 	}
 	return configPath
@@ -1384,8 +1391,9 @@ func (a *Agent) handleListStacks(w http.ResponseWriter, r *http.Request) {
 		// Add newly discovered stacks
 		for name, s := range stacks {
 			if s.ConfigFiles != "" {
-				dir := stackDirForConfig(s.ConfigFiles)
-				if _, err := os.Stat(dir); err == nil {
+				// Same translation the config endpoint uses, so the list and the
+				// editor never disagree about where a stack's files are.
+				if dir, ok := a.usableStackPath(stackDirForConfig(s.ConfigFiles)); ok {
 					if reg[name] != dir {
 						reg[name] = dir
 						changed = true
@@ -1460,8 +1468,218 @@ func (a *Agent) resolveStackDir(name string) string {
 	if _, err := os.Stat(legacy); err == nil {
 		return legacy
 	}
+	// 4. Ask the runtime where compose itself put the project, but only return
+	// it if we can actually use it: callers treat a non-empty result as a
+	// directory they may read and write.
+	if dir, readable := a.stackDirFromLabels(context.Background(), name); readable {
+		return dir
+	}
 	return ""
 }
+
+// stackDirFromLabels asks the runtime where Compose put a project's files.
+//
+// A stack brought up with `docker compose up` and never through Conman is in
+// neither the registry nor managed storage, so the agent used to answer "not
+// found" even though the engine knows exactly where the files are: every
+// container of the project carries the working directory and config paths
+// Compose used.
+//
+// `dir` is whatever the engine reported and `readable` says whether this
+// process can actually use it. They differ routinely: the engine spells paths
+// the way its own host does, so an agent running in a container that has not
+// been mounted onto that path gets a real path it cannot read. Keeping the two
+// apart is what lets the API say "the files are at X, which I have not been
+// given" instead of the misleading "not found".
+func (a *Agent) stackDirFromLabels(ctx context.Context, name string) (string, bool) {
+	dir, _, readable := a.stackFromLabels(ctx, name)
+	return dir, readable
+}
+
+// stackFromLabels reports where a project's files are and which compose file to
+// read. `dir` is the project directory and `composeFile` the manifest itself —
+// the label names the exact file, which matters because a project is free to use
+// a name no candidate list contains (`docker-compose.prod.yml`). Both are in this
+// process's own terms: if the engine's spelling had to be remapped through
+// CONMAN_STACK_PATH_MAPS, the mapped paths are the ones returned.
+//
+// `readable` is false when neither spelling could be used. `dir` is then still
+// what the engine reported, so the API can name the path an operator needs to
+// mount instead of claiming the stack does not exist.
+func (a *Agent) stackFromLabels(ctx context.Context, name string) (dir, composeFile string, readable bool) {
+	if a.runtime == nil {
+		return "", "", false
+	}
+	containers, err := a.runtime.ListContainers(ctx, true)
+	if err != nil {
+		log.Printf("Runtime listing failed while resolving stack %q from labels: %v", name, err)
+		return "", "", false
+	}
+
+	// working_dir is preferred: it is the project root, so a `.env` next to a
+	// compose file in a subdirectory is still found. config_files is the
+	// fallback for engines that set one label but not the other.
+	var engineDir, engineFile string
+	for _, c := range containers {
+		if c.Labels["com.docker.compose.project"] != name {
+			continue
+		}
+		if engineDir == "" {
+			engineDir = strings.TrimSpace(c.Labels["com.docker.compose.project.working_dir"])
+		}
+		if engineFile == "" {
+			// config_files is a comma-separated list when the project was started
+			// with several -f flags; the first is the base manifest.
+			first, _, _ := strings.Cut(c.Labels["com.docker.compose.project.config_files"], ",")
+			engineFile = strings.TrimSpace(first)
+		}
+		if engineDir != "" {
+			break
+		}
+	}
+
+	dir = engineDir
+	if dir == "" {
+		dir = stackDirForConfig(engineFile)
+	}
+	if dir == "" {
+		return "", "", false
+	}
+
+	// The engine's path may be unreadable here, which is normal for a
+	// containerised agent; CONMAN_STACK_PATH_MAPS says where it was mounted.
+	mapped, ok := a.usableStackPath(dir)
+	if !ok {
+		return dir, "", false
+	}
+	// The label knows which manifest Compose actually started, and no candidate
+	// list could guess `docker-compose.prod.yml` — so carry that name across,
+	// translated by the same mapping that moved the directory.
+	file := engineFile
+	if mapped != dir {
+		file = mapStackPath(engineFile)
+	}
+	if file != "" && (!strings.HasPrefix(normalizeStackPath(file), normalizeStackPath(mapped)) || !fileExists(file)) {
+		file = ""
+	}
+	return mapped, a.readableComposeFile(mapped, file), true
+}
+
+// readableComposeFile picks the manifest to show: the one the engine actually
+// started the project with when this process can read it, otherwise the usual
+// names in the project directory.
+func (a *Agent) readableComposeFile(dir, engineFile string) string {
+	if engineFile != "" && fileExists(engineFile) {
+		return engineFile
+	}
+	for _, c := range composeFileCandidates {
+		if p := filepath.Join(dir, c); fileExists(p) {
+			return p
+		}
+	}
+	return ""
+}
+
+// mapStackPath translates a path the engine reported into the path this process
+// can use, using CONMAN_STACK_PATH_MAPS ("HOST=AGENT" pairs separated by commas
+// or semicolons, longest prefix wins). Engine paths are spelled by its own host,
+// so a Windows engine reports `C:\proj\web` while the operator may have mounted
+// that directory at `/stacks/web` inside the agent.
+//
+// Returns "" when no mapping applies. Only label-discovered paths are mapped:
+// registry and managed-storage directories were written by this process, so they
+// are already in its own terms.
+func mapStackPath(enginePath string) string {
+	spec := strings.TrimSpace(os.Getenv("CONMAN_STACK_PATH_MAPS"))
+	if spec == "" {
+		return ""
+	}
+	want := normalizeStackPath(enginePath)
+	bestKey, bestTo := "", ""
+	for _, pair := range strings.FieldsFunc(spec, func(r rune) bool { return r == ',' || r == ';' }) {
+		from, to, ok := strings.Cut(pair, "=")
+		if !ok {
+			log.Printf("Ignoring malformed CONMAN_STACK_PATH_MAPS entry %q: expected HOST=AGENT", pair)
+			continue
+		}
+		from, to = strings.TrimSpace(from), strings.TrimSpace(to)
+		if from == "" || to == "" {
+			log.Printf("Ignoring malformed CONMAN_STACK_PATH_MAPS entry %q: expected HOST=AGENT", pair)
+			continue
+		}
+		key := normalizeStackPath(from)
+		if !strings.HasPrefix(want, key) {
+			continue
+		}
+		// A prefix match must land on a directory boundary: `/stack` must not
+		// claim `/stackother/web`.
+		if rest := want[len(key):]; rest != "" && !strings.HasPrefix(rest, "/") {
+			continue
+		}
+		if len(key) > len(bestKey) {
+			bestKey, bestTo = key, to
+		}
+	}
+	if bestKey == "" {
+		return ""
+	}
+	rest := strings.TrimPrefix(strings.TrimPrefix(want[len(bestKey):], "/"), "\\")
+	if rest == "" {
+		return bestTo
+	}
+	return filepath.Join(bestTo, filepath.FromSlash(rest))
+}
+
+// normalizeStackPath folds path spellings so the same directory compares equal
+// however it was written: `\` becomes `/`, a leading drive letter loses its colon
+// and case (`C:\proj` -> `c/proj`), and surrounding separators are dropped. The
+// rest of the path keeps its case, because on a Linux engine `Proj` and `proj`
+// are different directories.
+func normalizeStackPath(p string) string {
+	// Not filepath.ToSlash: the agent is usually a Linux binary whose idea of a
+	// separator is `/`, so it would leave the backslashes of a Windows engine's
+	// path untouched.
+	p = strings.TrimSpace(strings.ReplaceAll(p, `\`, `/`))
+	if len(p) >= 2 && p[1] == ':' && isASCIILetter(p[0]) {
+		p = strings.ToLower(string(p[0])) + p[2:]
+	}
+	return strings.Trim(p, "/")
+}
+
+func isASCIILetter(b byte) bool {
+	return (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z')
+}
+
+func isDir(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+// usableStackPath translates a path the engine reported into one this process can
+// read, honouring CONMAN_STACK_PATH_MAPS. ok is false when neither spelling is a
+// directory the agent can open; path is then still the engine's answer, which is
+// what an operator needs in order to fix the mount.
+func (a *Agent) usableStackPath(enginePath string) (path string, ok bool) {
+	if enginePath == "" {
+		return "", false
+	}
+	if isDir(enginePath) {
+		return enginePath, true
+	}
+	if mapped := mapStackPath(enginePath); mapped != "" && isDir(mapped) {
+		return mapped, true
+	}
+	return enginePath, false
+}
+
+func fileExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
+}
+
+// composeFileCandidates are the manifest names Compose itself looks for, in the
+// order Compose would pick them.
+var composeFileCandidates = []string{"compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml"}
 
 // handleCreateStack accepts docker-compose content and runs "docker compose up"
 func (a *Agent) handleCreateStack(w http.ResponseWriter, r *http.Request) {
@@ -1724,27 +1942,34 @@ func (a *Agent) handleStackConfig(w http.ResponseWriter, r *http.Request) {
 		composeContent, envContent, spec, err := a.getStackStorage().ReadStackFiles(name)
 		stackDir := a.getStackStorage().GetStackDir(name)
 
-		// If not found in managed storage, check external resolved directory
+		// If not found in managed storage, ask the runtime where Compose put the
+		// project, so a stack brought up with `docker compose up` outside Conman
+		// is still readable.
 		if err != nil {
-			resolvedDir := a.resolveStackDir(name)
+			resolvedDir, composeFile, readable := a.stackFromLabels(r.Context(), name)
 			if resolvedDir == "" {
 				http.Error(w, fmt.Sprintf("Stack %q configuration not found: %v", name, err), http.StatusNotFound)
 				return
 			}
+			if !readable {
+				// "We do not know where this is" and "we know where it is but were
+				// never mounted onto it" need different fixes; the second is the
+				// usual one for a containerised agent.
+				http.Error(w, fmt.Sprintf(
+					"Stack %q lives in %s on the Docker host, which this agent cannot read. "+
+						"Mount that directory into the agent container to edit this stack's files.",
+					name, resolvedDir), http.StatusNotFound)
+				return
+			}
 			stackDir = resolvedDir
 
-			// Look for compose manifest in resolved directory
-			candidates := []string{"docker-compose.yml", "compose.yaml", "compose.yml", "docker-compose.yaml"}
-			var composeBytes []byte
-			for _, c := range candidates {
-				p := filepath.Join(resolvedDir, c)
-				if b, readErr := os.ReadFile(p); readErr == nil {
-					composeBytes = b
-					break
-				}
-			}
-			if len(composeBytes) == 0 {
+			if composeFile == "" {
 				http.Error(w, fmt.Sprintf("No compose file found in %s", resolvedDir), http.StatusNotFound)
+				return
+			}
+			composeBytes, readErr := os.ReadFile(composeFile)
+			if readErr != nil {
+				http.Error(w, fmt.Sprintf("Could not read %s: %v", composeFile, readErr), http.StatusInternalServerError)
 				return
 			}
 			composeContent = string(composeBytes)

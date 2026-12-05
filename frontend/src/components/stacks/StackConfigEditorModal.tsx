@@ -66,8 +66,10 @@ export const StackConfigEditorModal: React.FC<StackConfigEditorModalProps> = ({
                 setAvailableServices(svcList);
             } catch (err: any) {
                 console.error('Failed to load stack configuration', err);
-                const msg = err.response?.data?.error || err.response?.data || err.message;
-                setErrorMsg(`Failed to load stack config: ${msg}`);
+                // The agent's message names the unreachable host directory and
+                // how to fix it, so show it verbatim rather than wrapping it in
+                // a second "failed to load" prefix.
+                setErrorMsg(err.response?.data?.error || err.response?.data || err.message || 'Could not load stack configuration');
                 toast.error('Could not load stack configuration');
             } finally {
                 setLoading(false);
@@ -285,11 +287,27 @@ export const StackConfigEditorModal: React.FC<StackConfigEditorModalProps> = ({
                         </div>
                     ) : (
                         <div className="h-full flex flex-col">
+                            {/* Without this the body renders an empty table, which
+                                reads as "this stack has no variables" rather than
+                                "the configuration could not be read". */}
+                            {errorMsg && (
+                                <div className="flex items-start gap-3 mb-4 p-4 rounded-xl bg-critical/10 border border-critical/25 text-critical text-sm">
+                                    <ExclamationTriangleIcon className="w-5 h-5 shrink-0 mt-0.5" />
+                                    <div className="min-w-0">
+                                        <p className="font-semibold">Configuration unavailable</p>
+                                        <p className="text-ink-muted mt-1 break-words">{errorMsg}</p>
+                                        <p className="text-ink-muted mt-2">
+                                            Saving is disabled until the current configuration can be read, so
+                                            nothing here can be overwritten.
+                                        </p>
+                                    </div>
+                                </div>
+                            )}
                             {activeTab === 'env' && (
                                 <EnvVariableTable
                                     envContent={envContent}
                                     onChange={setEnvContent}
-                                    readOnly={saving}
+                                    readOnly={saving || !!errorMsg}
                                 />
                             )}
 

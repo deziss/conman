@@ -89,6 +89,13 @@ services:
       # stack disappears when the container is recreated.
       - conman_stack_data:/var/lib/conman
       - conman_agent_data:/var/lib/conman-agent
+      # Where host Compose projects are readable from inside the agent. A stack
+      # started with `docker compose up` outside ConMan lives in a host directory
+      # the agent cannot see unless it is mounted here; pair this with
+      # CONMAN_STACK_PATH_MAPS below, which says how the engine spells that
+      # directory. The default re-exposes the legacy managed root and adds
+      # nothing new.
+      - ${CONMAN_AGENT_STACKS_DIR:-/tmp/conman-stacks}:/stacks
     environment:
       - AGENT_ID=local-agent
       - AGENT_NAME=Local Agent
@@ -107,6 +114,12 @@ services:
       # default: only the agent's own stack storage root is importable, so
       # "duplicate this stack" works while arbitrary host paths stay unreachable.
       - CONMAN_IMPORT_ROOTS=${CONMAN_IMPORT_ROOTS:-}
+      # HOST=AGENT prefixes telling the agent where host stack directories were
+      # mounted above. The engine reports paths in its own host's spelling
+      # (`C:\proj\web`, or `/srv/proj/web`), and the agent reads them from
+      # wherever they were bind-mounted. Default re-maps the legacy managed root,
+      # which the mount above already provides at /stacks.
+      - CONMAN_STACK_PATH_MAPS=${CONMAN_STACK_PATH_MAPS:-/tmp/conman-stacks=/stacks}
     depends_on:
       conman-server:
         condition: service_started
