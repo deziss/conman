@@ -340,6 +340,9 @@ Conman is free and open source under the AGPL-3.0. Some features are gated behin
 | Trivy vulnerability scanning | ✅ | ✅ | ✅ |
 | Com0 delivery (WhatsApp, SMS, Email, Push, ...) | ✅ | ✅ | ✅ |
 | Compose stacks | — | ✅ | ✅ |
+| Volume size reporting (SIZE column) | — | ✅ | ✅ |
+| Container file downloads | — | ✅ | ✅ |
+| Live resource tuning | — | ✅ | ✅ |
 | Image update checking | — | ✅ | ✅ |
 | Multi-host fleet (2+ hosts) | — | ✅ | ✅ |
 | Self-service API keys | — | ✅ | ✅ |
@@ -353,7 +356,7 @@ Every row above is a limit ConMan actually enforces. The last one is ✅ for all
 
 SSO is not implemented yet, so it is deliberately absent from the table, and so is `health_recovery` (no auto-heal evaluator). Both are reserved entitlement codes that enforce nothing today, so no plan sells them. The host count is enforced; the user and Com0 message allowances on the published plans are billing metadata the dashboard shows, not hard walls.
 
-**Why the free tier is one host.** It is the honest reading of what the product is for: a single machine never needed ConMan, so multi-host *is* the product, and giving it away removes the only reason to ever pay. What Community does give you is the entire day-to-day surface on that host — logs, exec terminal, file browser, images, networks, volumes, alert rules, webhook and Com0 delivery, and Trivy scanning — with no account, no phone-home, and no time limit. It is a permanent single-host install, not a trial. If that trade is wrong for you, the gate is one constant away: `DefaultMaxHosts` in `backend/internal/models/license.go` plus the `community` plan in Licencia. Both must move together, since a published plan overrides the built-in default.
+**Why the free tier is one host.** It is the honest reading of what the product is for: a single machine never needed ConMan, so multi-host *is* the product, and giving it away removes the only reason to ever pay. What Community does give you is the entire day-to-day surface on that host — logs, exec terminal, file browsing and uploads, images, networks, volumes, alert rules, webhook and Com0 delivery, and Trivy scanning — with no account, no phone-home, and no time limit. It is a permanent single-host install, not a trial. If that trade is wrong for you, the gate is one constant away: `DefaultMaxHosts` in `backend/internal/models/license.go` plus the `community` plan in Licencia. Both must move together, since a published plan overrides the built-in default.
 
 ### Licensing, in plain terms
 
@@ -456,6 +459,7 @@ CI (`.github/workflows/ci.yml`) runs the backend, agent, and frontend checks on 
 - [Configuration reference](docs/CONFIGURATION.md) — every environment variable
 - [Agent security configuration](agent/README.md) — agent listener TLS, transport pinning, trusted origins, pinned scanner image
 - [API reference](docs/API.md) — REST endpoints, auth, and agent protocol
+- [API keys and CI/CD](docs/API_KEYS.md) — creating `X-API-Key` credentials and using them in pipelines
 - [Agent architecture](agents.md) — collection loop and runtime interface
 - [Theming](docs/THEME_STYLING.md) — design tokens and dark mode
 - [Changelog](CHANGELOG.md)
