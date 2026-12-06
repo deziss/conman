@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { GlassCard } from '../components/ui/GlassCard';
 import { 
     ArchiveBoxIcon, 
@@ -12,7 +12,7 @@ import {
     ChevronUpIcon
 } from '@heroicons/react/24/solid';
 import { ServerStackIcon } from '@heroicons/react/24/outline';
-import api from '../services/api';
+import api, { STACK_OP_TIMEOUT } from '../services/api';
 import { toast } from 'react-hot-toast';
 import { InspectModal } from '../components/InspectModal';
 import { useHost } from '../contexts/HostContext';
@@ -68,9 +68,54 @@ export const Volumes = () => {
   // Volume sizes are a paid entitlement: without `volume_sizes` we skip the
   // /system/df request entirely (the server refuses it too) and drop the
   // SIZE column, so Community never sees or triggers the du/inspect scan.
-  const { hasFeature } = useLicense();
+  const { hasFeature, loading: licenseLoading } = useLicense();
   const showSizes = hasFeature('volume_sizes');
   const canDownload = hasFeature('file_download');
+
+  // Sizes come from /system/df, an expensive du/inspect scan, so exactly one
+  // call covers every row. It is *not* fetched inside fetchVolumes: the licence
+  // resolves after mount, and coupling the two made the list's load depend on an
+  // entitlement that was still unknown on the first render - the list then
+  // cached with no sizes and the SIZE column read "N/A" for the whole session.
+  // The fetch sizes into a side map and the table joins it at render.
+  const [sizeByName, setSizeByName] = useState<Map<string, number> | null>(null);
+
+  // Keyed on the host *id* rather than the host object: the context hands out a
+  // new object identity on some renders, and depending on that would re-fire the
+  // most expensive request this page makes.
+  const hostId = currentHost?.id;
+
+  const fetchSizes = useCallback(async () => {
+    if (!showSizes || !hostId) {
+      setSizeByName(null);
+      return;
+    }
+    try {
+      const { data } = await api.get(`/agents/${hostId}/system/df`, { timeout: STACK_OP_TIMEOUT });
+      const sizes = new Map<string, number>();
+      // df answers with the daemon's own PascalCase payload, unlike the agent's
+      // camelCase volume list.
+      (data?.Volumes ?? []).forEach((v: any) => {
+        if (v?.UsageData && v.UsageData.Size !== undefined) {
+          sizes.set(v.Name, v.UsageData.Size);
+        }
+      });
+      setSizeByName(sizes);
+    } catch (error) {
+      // A failed df must not blank the page: the list is perfectly usable without
+      // sizes, and df is the slowest call here - most likely to time out or 502
+      // while an agent is mid-restart.
+      console.error("Volume sizes unavailable", error);
+      setSizeByName(null);
+    }
+  }, [hostId, showSizes]);
+
+  useEffect(() => {
+    // Re-runs when the entitlement arrives after mount, which is the case that
+    // used to be missed entirely.
+    if (licenseLoading) return;
+    fetchSizes();
+  }, [fetchSizes, licenseLoading]);
 
   const fetchVolumes = async (forceRefresh = false) => {
     // Check cache
@@ -86,9 +131,7 @@ export const Volumes = () => {
     setLoading(true);
     try {
       if (!currentHost) return;
-      const volResPromise = api.get(`/agents/${currentHost.id}/volumes`);
-      const dfPromise = showSizes ? api.get(`/agents/${currentHost.id}/system/df`) : null;
-      const [volRes, dfRes] = await Promise.all([volResPromise, dfPromise]);
+      const volRes = await api.get(`/agents/${currentHost.id}/volumes`);
 
       const volumesData: Volume[] = volRes.data || [];
       // Handle casing from legacy local endpoint if needed (PascalCase -> camelCase)
@@ -103,25 +146,8 @@ export const Volumes = () => {
           usage: v.usage
       }));
 
-      const dfData = dfRes ? dfRes.data : null;
-
-      // Map usage if available
-      const usageMap = new Map<string, number>();
-      if (dfData && dfData.Volumes) {
-          dfData.Volumes.forEach((v: any) => {
-              if (v.UsageData && v.UsageData.Size !== undefined) {
-                  usageMap.set(v.Name, v.UsageData.Size);
-              }
-          });
-      }
-
-      const merged = normalizedVolumes.map(v => ({
-          ...v,
-          size: usageMap.get(v.name)
-      }));
-
-      setVolumes(merged);
-      setCache(cacheKey, merged); 
+      setVolumes(normalizedVolumes);
+      setCache(cacheKey, normalizedVolumes); 
 
     } catch (error) {
       console.error("Failed to fetch volumes", error);
@@ -133,6 +159,7 @@ export const Volumes = () => {
 
   useEffect(() => {
     fetchVolumes();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentHost]);
 
   const handleCreateVolume = async (e: React.FormEvent) => {
@@ -285,8 +312,16 @@ export const Volumes = () => {
       }
   };
 
+  // Join the size map at render rather than storing it on the rows: sizes are
+  // volatile and are deliberately not written to the host cache, so a cached
+  // list plus a fresh df always renders current numbers.
+  const rowsWithSizes = useMemo<Volume[]>(() => {
+      if (!sizeByName) return volumes;
+      return volumes.map(v => (sizeByName.has(v.name) ? { ...v, size: sizeByName.get(v.name) } : v));
+  }, [volumes, sizeByName]);
+
   const sortedVolumes = useMemo(() => {
-      return [...volumes].sort((a, b) => {
+      return [...rowsWithSizes].sort((a, b) => {
           let aValue: any = a[sortField];
           let bValue: any = b[sortField];
           
@@ -308,7 +343,7 @@ export const Volumes = () => {
           if (aValue > bValue) return sortDirection === 'asc' ? 1 : -1;
           return 0;
       });
-  }, [volumes, sortField, sortDirection]);
+  }, [rowsWithSizes, sortField, sortDirection]);
 
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(24);

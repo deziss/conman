@@ -146,6 +146,31 @@ func TestStackImportExportUsesLongProxyClient(t *testing.T) {
 	}
 }
 
+// TestSystemDFUsesLongProxyClient covers the same defect one page over. Disk
+// usage looks like a read but is a full `du` walk of every volume, so it is
+// bounded by the size of the host's storage, not by ConMan: 10s for ~70 volumes
+// on a dev machine and easily minutes on a real fleet host. On the short client
+// the control plane aborted healthy scans at 15s, and since the Volumes page
+// treats a failed df as "sizes unknown", the operator just saw N/A forever with
+// a perfectly valid licence. Reverting ProxySystemDF to proxyRequest fails this.
+func TestSystemDFUsesLongProxyClient(t *testing.T) {
+	withAgentTestConfig(t)
+
+	client := runProxyRouteCase(t, proxyRouteCase{
+		"ProxySystemDF", http.MethodGet, "/agents/{id}/system/df", "/agents/agent-1/system/df",
+		func(h *AgentHandler, w http.ResponseWriter, r *http.Request) { h.ProxySystemDF(w, r) },
+	})
+
+	if client.timeout <= agentGitBudget {
+		t.Errorf("client.Timeout = %s, want > %s; a disk scan on a busy host outruns that",
+			client.timeout, agentGitBudget)
+	}
+	if client.responseHeaderTimeout <= agentGitBudget {
+		t.Errorf("ResponseHeaderTimeout = %s, want > %s; df sends no headers until the whole scan is done",
+			client.responseHeaderTimeout, agentGitBudget)
+	}
+}
+
 // TestOrdinaryAgentCallsKeepShortProxyClient keeps the fix honest: widening the
 // budget for import/export must not quietly widen it everywhere. A status or
 // list read against a wedged agent still has to fail in seconds.
@@ -161,8 +186,6 @@ func TestOrdinaryAgentCallsKeepShortProxyClient(t *testing.T) {
 			func(h *AgentHandler, w http.ResponseWriter, r *http.Request) { h.ProxyGetStackConfig(w, r) }},
 		{"ProxyGetStackConfigFile", http.MethodGet, "/agents/{id}/stacks/{stackName}/config/file", "/agents/agent-1/stacks/my-web/config/file?path=nginx%2Fnginx.conf",
 			func(h *AgentHandler, w http.ResponseWriter, r *http.Request) { h.ProxyGetStackConfigFile(w, r) }},
-		{"ProxySystemDF", http.MethodGet, "/agents/{id}/system/df", "/agents/agent-1/system/df",
-			func(h *AgentHandler, w http.ResponseWriter, r *http.Request) { h.ProxySystemDF(w, r) }},
 		{"ProxyInspectContainer", http.MethodGet, "/agents/{id}/containers/{containerId}/inspect", "/agents/agent-1/containers/abc123/inspect",
 			func(h *AgentHandler, w http.ResponseWriter, r *http.Request) { h.ProxyInspectContainer(w, r) }},
 	}

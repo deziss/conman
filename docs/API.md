@@ -262,6 +262,11 @@ license feature — Community gets `403 {"license_required":true,"feature":"volu
 so the expensive du/inspect scan never runs on an unlicensed plan (the Volumes
 page skips this call and hides its SIZE column without the entitlement).
 
+Despite the name this is not a fast read: the agent walks every volume on disk,
+so it is proxied on the long-timeout client alongside stack import/export rather
+than with the 30s status calls. A large host can take minutes, and cutting it
+short is indistinguishable to the operator from having no sizes at all.
+
 Stack import and export are also proxied per agent — `POST
 /agents/{id}/stacks/import/...` and `/agents/{id}/stacks/{stackName}/export/...`.
 They live with the rest of the stack documentation in

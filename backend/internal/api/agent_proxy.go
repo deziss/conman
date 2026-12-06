@@ -69,10 +69,10 @@ func (h *AgentHandler) proxyRequest(w http.ResponseWriter, r *http.Request, meth
 	h.proxyRequestWithClient(w, r, method, targetPath, nil, false)
 }
 
-// proxyLongRequest is proxyRequest for the stack import / export / git-push
-// handlers, which are allowed to run for minutes. Using proxyRequest for one
-// of these reintroduces the original bug: the 30s client aborts while the
-// agent is still cloning.
+// proxyLongRequest is proxyRequest for the handlers that are allowed to run for
+// minutes: stack import / export / git-push, and the disk-usage scan. Using
+// proxyRequest for one of these reintroduces the original bug: the 30s client
+// aborts while the agent is still cloning.
 func (h *AgentHandler) proxyLongRequest(w http.ResponseWriter, r *http.Request, method string, targetPath string) {
 	h.proxyRequestWithClient(w, r, method, targetPath, nil, true)
 }
@@ -627,8 +627,15 @@ func (h *AgentHandler) ProxyInspectVolume(w http.ResponseWriter, r *http.Request
 	h.proxyRequest(w, r, "GET", path)
 }
 
+// ProxySystemDF fans out to a full daemon disk-usage scan, which walks every
+// volume's on-disk content (`du`) plus image/container metadata. On a host with
+// many or large volumes that is minutes of work, not a fast read: on the short
+// client the control plane killed healthy scans at 15s with a 502 and the UI
+// could only show "N/A" for sizes. It is a paid, explicitly-requested page
+// rather than a background poll, so a wedged agent is no more of a concern here
+// than it is for a stack import.
 func (h *AgentHandler) ProxySystemDF(w http.ResponseWriter, r *http.Request) {
-	h.proxyRequest(w, r, "GET", "/api/system/df")
+	h.proxyLongRequest(w, r, "GET", "/api/system/df")
 }
 
 // Prune Proxies
