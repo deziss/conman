@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { 
     XMarkIcon, 
@@ -8,9 +8,18 @@ import {
     CheckCircleIcon,
     ExclamationTriangleIcon,
     ShieldCheckIcon,
-    CommandLineIcon
+    CommandLineIcon,
+    FolderIcon
 } from '@heroicons/react/24/solid';
 import { EnvVariableTable, parseEnvToPairs } from './EnvVariableTable';
+import { StackFilesEditor } from './StackFilesEditor';
+import {
+    buildStackFilesPayload,
+    draftsFromInventory,
+    isDraftDirty,
+    validateStackDrafts,
+    type StackFileDraft,
+} from './stackFiles';
 import api from '../../services/api';
 import toast from 'react-hot-toast';
 import clsx from 'clsx';
@@ -30,7 +39,7 @@ export const StackConfigEditorModal: React.FC<StackConfigEditorModalProps> = ({
     stackName,
     onReconciled
 }) => {
-    const [activeTab, setActiveTab] = useState<'compose' | 'env' | 'diff'>('env');
+    const [activeTab, setActiveTab] = useState<'compose' | 'env' | 'diff' | 'files'>('env');
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [reconcileOutput, setReconcileOutput] = useState<string | null>(null);
@@ -44,40 +53,75 @@ export const StackConfigEditorModal: React.FC<StackConfigEditorModalProps> = ({
     const [targetService, setTargetService] = useState('');
     const [availableServices, setAvailableServices] = useState<string[]>([]);
 
+    // Working set for the stack's non-compose files (nginx.conf, cert dirs, SQL
+    // seeds). Seeded from the agent's inventory; contents arrive lazily.
+    const [fileDrafts, setFileDrafts] = useState<StackFileDraft[]>([]);
+    // False when the agent predates extra-file support. The tab still renders,
+    // because a hidden tab reads as "this stack has no files".
+    const [filesSupported, setFilesSupported] = useState(false);
+    // "The config could not be read" is not the same as "there are no files", so
+    // it gets its own flag instead of piggybacking on errorMsg, which a failed
+    // reconcile sets too.
+    const [configUnreadable, setConfigUnreadable] = useState(false);
+
+    // Shared by the initial load and the reload after a reconcile: a rename or
+    // removal changed what the agent has on disk, so local state cannot be
+    // trusted to describe it.
+    // `keepOutput` is set by the post-reconcile reload so the convergence log
+    // the save just produced is not wiped by the refresh that follows it.
+    const reloadConfig = useCallback(async (keepOutput = false) => {
+        setLoading(true);
+        setErrorMsg(null);
+        if (!keepOutput) setReconcileOutput(null);
+        try {
+            const { data } = await api.get(`/agents/${hostId}/stacks/${stackName}/config`);
+            const comp = data.compose_content || '';
+            const env = data.env_content || '';
+            setOriginalCompose(comp);
+            setOriginalEnv(env);
+            setComposeContent(comp);
+            setEnvContent(env);
+
+            // Extract services from compose YAML
+            const svcMatches = [...comp.matchAll(/^\s{2}([a-zA-Z0-9_-]+):/gm)];
+            const svcList = svcMatches.map(m => m[1]);
+            setAvailableServices(svcList);
+
+            setFilesSupported(!!data.capabilities?.extra_files);
+            setFileDrafts(draftsFromInventory(data.files ?? []));
+            setConfigUnreadable(false);
+        } catch (err: any) {
+            console.error('Failed to load stack configuration', err);
+            // Nothing was read, so nothing about the file list is known. Clearing
+            // it keeps the files tab from offering an editable list of a stack
+            // whose contents could not be read.
+            setFileDrafts([]);
+            setFilesSupported(false);
+            setConfigUnreadable(true);
+            // The agent's message names the unreachable host directory and
+            // how to fix it, so show it verbatim rather than wrapping it in
+            // a second "failed to load" prefix.
+            setErrorMsg(err.response?.data?.error || err.response?.data || err.message || 'Could not load stack configuration');
+            toast.error('Could not load stack configuration');
+        } finally {
+            setLoading(false);
+        }
+    }, [hostId, stackName]);
+
     useEffect(() => {
         if (!isOpen || !hostId || !stackName) return;
+        reloadConfig();
+    }, [isOpen, hostId, stackName, reloadConfig]);
 
-        const fetchConfig = async () => {
-            setLoading(true);
-            setErrorMsg(null);
-            setReconcileOutput(null);
-            try {
-                const { data } = await api.get(`/agents/${hostId}/stacks/${stackName}/config`);
-                const comp = data.compose_content || '';
-                const env = data.env_content || '';
-                setOriginalCompose(comp);
-                setOriginalEnv(env);
-                setComposeContent(comp);
-                setEnvContent(env);
-
-                // Extract services from compose YAML
-                const svcMatches = [...comp.matchAll(/^\s{2}([a-zA-Z0-9_-]+):/gm)];
-                const svcList = svcMatches.map(m => m[1]);
-                setAvailableServices(svcList);
-            } catch (err: any) {
-                console.error('Failed to load stack configuration', err);
-                // The agent's message names the unreachable host directory and
-                // how to fix it, so show it verbatim rather than wrapping it in
-                // a second "failed to load" prefix.
-                setErrorMsg(err.response?.data?.error || err.response?.data || err.message || 'Could not load stack configuration');
-                toast.error('Could not load stack configuration');
-            } finally {
-                setLoading(false);
-            }
-        };
-
-        fetchConfig();
-    }, [isOpen, hostId, stackName]);
+    // Lazy single-file read for the editor. A 403/404 rejects and the editor
+    // surfaces it as a load error on that row.
+    const loadStackFile = useCallback(async (path: string) => {
+        const { data } = await api.get(
+            `/agents/${hostId}/stacks/${stackName}/config/file`,
+            { params: { path } }
+        );
+        return { content: data?.content ?? '', binary: !!data?.binary };
+    }, [hostId, stackName]);
 
     // Handle Escape key
     useEffect(() => {
@@ -118,26 +162,52 @@ export const StackConfigEditorModal: React.FC<StackConfigEditorModalProps> = ({
 
         const composeModified = originalCompose.trim() !== composeContent.trim();
 
+        // Broken down so the review tab can name what is about to change; a
+        // pending count with nothing to show under it would read as a bug.
+        const filesRemoved = fileDrafts.filter(d => d.markedForRemoval && d.exists).length;
+        const filesAdded = fileDrafts.filter(d => !d.markedForRemoval && !d.exists).length;
+        const filesTouched = fileDrafts.filter(d => !d.markedForRemoval && d.exists && isDraftDirty(d)).length;
+        const filesModified = filesRemoved + filesAdded + filesTouched;
+
         return {
             added,
             modified,
             removed,
             composeModified,
-            hasChanges: added.length > 0 || modified.length > 0 || removed.length > 0 || composeModified
+            filesAdded,
+            filesTouched,
+            filesRemoved,
+            filesModified,
+            hasChanges:
+                added.length > 0 ||
+                modified.length > 0 ||
+                removed.length > 0 ||
+                composeModified ||
+                filesModified > 0
         };
-    }, [originalEnv, envContent, originalCompose, composeContent]);
+    }, [originalEnv, envContent, originalCompose, composeContent, fileDrafts]);
 
     const handleSaveAndReconcile = async () => {
+        // Checked before anything is sent: a bad path would otherwise reach the
+        // agent, fail there and roll a perfectly good deploy back.
+        const filesError = validateStackDrafts(fileDrafts);
+        if (filesError) {
+            toast.error(filesError);
+            return;
+        }
+
         setSaving(true);
         setErrorMsg(null);
         setReconcileOutput(null);
 
         try {
+            const filesPayload = buildStackFilesPayload(fileDrafts);
             const payload = {
                 name: stackName,
                 compose_content: composeContent,
                 env_content: envContent,
                 target_service: targetService || undefined,
+                ...filesPayload,
             };
 
             const { data } = await api.post(`/agents/${hostId}/stacks/${stackName}/config`, payload);
@@ -149,6 +219,11 @@ export const StackConfigEditorModal: React.FC<StackConfigEditorModalProps> = ({
             if (onReconciled) {
                 onReconciled();
             }
+
+            // Files live in the same transaction as compose/.env, so a rename or
+            // removal just changed what the agent has on disk. Re-read it rather
+            // than trusting the working set, which no longer describes reality.
+            await reloadConfig(true);
         } catch (err: any) {
             console.error('Reconciliation failed', err);
             const errResp = err.response?.data;
@@ -157,6 +232,8 @@ export const StackConfigEditorModal: React.FC<StackConfigEditorModalProps> = ({
             if (errResp?.result?.output) {
                 setReconcileOutput(errResp.result.output);
             }
+            // Nothing partial survives: the agent restores compose, .env and the
+            // extra files it wrote, so the working set is still what is on disk.
             toast.error('Reconciliation failed. Configuration was safely rolled back.');
         } finally {
             setSaving(false);
@@ -259,6 +336,25 @@ export const StackConfigEditorModal: React.FC<StackConfigEditorModalProps> = ({
                                 </span>
                             )}
                         </button>
+
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab('files')}
+                            className={clsx(
+                                "flex items-center space-x-1.5 px-3 py-1.5 text-xs font-medium rounded-lg transition-all",
+                                activeTab === 'files'
+                                    ? "bg-copper text-on-accent shadow-md shadow-copper/30"
+                                    : "text-ink-muted hover:text-ink hover:bg-elevated/60"
+                            )}
+                        >
+                            <FolderIcon className="w-3.5 h-3.5" />
+                            <span>Stack Files</span>
+                            {diffSummary.filesModified > 0 && (
+                                <span className="ml-1 px-1.5 py-0.2 bg-info text-info rounded text-[10px] font-bold">
+                                    {diffSummary.filesModified}
+                                </span>
+                            )}
+                        </button>
                     </div>
 
                     {availableServices.length > 0 && (
@@ -328,6 +424,39 @@ export const StackConfigEditorModal: React.FC<StackConfigEditorModalProps> = ({
                                 </div>
                             )}
 
+                            {activeTab === 'files' && (
+                                <div className="h-full overflow-y-auto pr-1">
+                                    <p className="text-xs text-ink-muted mb-3">
+                                        Everything the stack keeps on disk besides{' '}
+                                        <code className="font-mono">docker-compose.yml</code> and{' '}
+                                        <code className="font-mono">.env</code> - typically a{' '}
+                                        <code className="font-mono">nginx.conf</code>, certificate
+                                        bundles or seed scripts referenced by a bind mount. Writes
+                                        join the same backup &amp; rollback transaction as the rest of
+                                        the configuration, and removals only happen when you save.
+                                    </p>
+                                    {/* An unreadable config is not an empty file
+                                        list; offering to edit one would invite
+                                        writes against a stack nobody has read. */}
+                                    {configUnreadable ? (
+                                        <p className="rounded-lg border border-dashed border-border px-3 py-4 text-xs text-ink-muted">
+                                            The configuration files could not be read because the
+                                            stack configuration itself is unavailable. Restore access
+                                            to <code className="font-mono">{stackName}</code>&apos;s
+                                            directory on the host to list or edit them.
+                                        </p>
+                                    ) : (
+                                        <StackFilesEditor
+                                            drafts={fileDrafts}
+                                            onChange={setFileDrafts}
+                                            onLoad={loadStackFile}
+                                            supported={filesSupported}
+                                            readOnly={saving}
+                                        />
+                                    )}
+                                </div>
+                            )}
+
                             {activeTab === 'diff' && (
                                 <div className="h-full overflow-y-auto space-y-4 pr-1">
                                     <div className="p-4 rounded-xl border border-border bg-canvas/60">
@@ -371,6 +500,53 @@ export const StackConfigEditorModal: React.FC<StackConfigEditorModalProps> = ({
                                                         <span>Removed variable: <strong>{k}</strong></span>
                                                     </li>
                                                 ))}
+                                                {diffSummary.filesAdded > 0 && (
+                                                    <li className="flex items-center space-x-2 text-healthy font-mono">
+                                                        <span>+</span>
+                                                        <span>
+                                                            New configuration files:{' '}
+                                                            <code>
+                                                                {fileDrafts
+                                                                    .filter(d => !d.markedForRemoval && !d.exists)
+                                                                    .map(d => d.path || '(untitled)')
+                                                                    .join(', ')}
+                                                            </code>
+                                                        </span>
+                                                    </li>
+                                                )}
+                                                {diffSummary.filesTouched > 0 && (
+                                                    <li className="flex items-center space-x-2 text-warning font-mono">
+                                                        <span>~</span>
+                                                        <span>
+                                                            Modified configuration files:{' '}
+                                                            <code>
+                                                                {fileDrafts
+                                                                    .filter(
+                                                                        d =>
+                                                                            !d.markedForRemoval &&
+                                                                            d.exists &&
+                                                                            isDraftDirty(d)
+                                                                    )
+                                                                    .map(d => d.path)
+                                                                    .join(', ')}
+                                                            </code>
+                                                        </span>
+                                                    </li>
+                                                )}
+                                                {diffSummary.filesRemoved > 0 && (
+                                                    <li className="flex items-center space-x-2 text-critical font-mono">
+                                                        <span>-</span>
+                                                        <span>
+                                                            Removed configuration files:{' '}
+                                                            <code>
+                                                                {fileDrafts
+                                                                    .filter(d => d.markedForRemoval && d.exists)
+                                                                    .map(d => d.path)
+                                                                    .join(', ')}
+                                                            </code>
+                                                        </span>
+                                                    </li>
+                                                )}
                                             </ul>
                                         )}
                                     </div>

@@ -159,6 +159,8 @@ func TestOrdinaryAgentCallsKeepShortProxyClient(t *testing.T) {
 			func(h *AgentHandler, w http.ResponseWriter, r *http.Request) { h.ProxyExportStackSummary(w, r) }},
 		{"ProxyGetStackConfig", http.MethodGet, "/agents/{id}/stacks/{stackName}/config", "/agents/agent-1/stacks/my-web/config",
 			func(h *AgentHandler, w http.ResponseWriter, r *http.Request) { h.ProxyGetStackConfig(w, r) }},
+		{"ProxyGetStackConfigFile", http.MethodGet, "/agents/{id}/stacks/{stackName}/config/file", "/agents/agent-1/stacks/my-web/config/file?path=nginx%2Fnginx.conf",
+			func(h *AgentHandler, w http.ResponseWriter, r *http.Request) { h.ProxyGetStackConfigFile(w, r) }},
 		{"ProxySystemDF", http.MethodGet, "/agents/{id}/system/df", "/agents/agent-1/system/df",
 			func(h *AgentHandler, w http.ResponseWriter, r *http.Request) { h.ProxySystemDF(w, r) }},
 		{"ProxyInspectContainer", http.MethodGet, "/agents/{id}/containers/{containerId}/inspect", "/agents/agent-1/containers/abc123/inspect",

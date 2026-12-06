@@ -380,6 +380,142 @@ no amount of clicking in the dashboard will.
 
 ---
 
+## Custom Files and Directories in a Stack
+
+A Compose project is rarely only `docker-compose.yml` and `.env`: it bind mounts
+`nginx/nginx.conf`, a `certs/` directory, a `seed/init.sql`. Those files can now
+travel with the stack. Send them as `extra_files` on a deploy or a reconfigure
+and delete them with `remove_files`; `GET .../config` lists what is there and
+`GET .../config/file` reads one. The routes, request bodies and status codes are
+in [API Reference](API.md#post-agentsidstacks).
+
+Before this, the deploy and config editors could only ever write the compose
+manifest and `.env`, so a stack created in the UI deployed into a directory that
+was missing the files its own `volumes:` referenced. Docker answers a missing
+bind-mount source by creating an empty directory, so the deploy *succeeded* and
+the container failed later with something like "is a directory". The Deploy
+dialog now warns when the manifest mounts `./something` and no file was supplied.
+
+Everything below is enforced by the agent (`agent/internal/stack/extra_files.go`),
+not just by the browser. The Deploy dialog's **Configuration files** area and the
+**Stack Files** tab of the stack config editor (add file, add directory, edit
+contents lazily, rename, mark for removal, with the number of pending changes
+shown on the tab before you save) mirror these rules, so a typo is reported while
+you type instead of after a round trip that fails and rolls the deploy back. An
+agent too old to support the feature has no `capabilities.extra_files` flag; the
+config tab then stays read-only and says so rather than collecting input that
+would be silently dropped.
+
+### Paths, and what you may not manage
+
+Paths are slash-separated and **relative to the stack directory**, so the bind
+mount `./nginx/nginx.conf` is `nginx/nginx.conf` in the API. They are confined to
+that directory: parent traversal, absolute paths, drive-qualified paths and NUL
+bytes are refused with `400`, never sanitised. Parent directories are created as
+needed. Backslashes are rejected rather than translated, because a path written
+one way cannot then be misread by the other platform. **Symlinks are never
+written through, followed, or listed** - a link in a stack directory would
+otherwise be a way to read or overwrite anything the agent process can reach,
+which is usually root.
+
+Two families of paths are excluded, and the exclusion list is the same one the
+import/export filters use, so the UI's list and the write path agree on what "a
+custom file" means:
+
+| Excluded | Why |
+|---|---|
+| `.env`, `docker-compose.yml`, `docker-compose.yaml`, `compose.yml`, `compose.yaml` | Engine-owned. Each has its own field in the request and its own editor tab; a generic write would fight with the writer that owns it. |
+| `.conman.spec.json`, `.conman.import.json`, `*.bak`, `*.tmp` | Agent bookkeeping - and `.env.bak` is a snapshot of the previous `.env`. |
+| `.git`, `node_modules`, `__pycache__`, `.venv`, `venv`, `.idea`, `.vscode`, `.next`, `.terraform`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.DS_Store`, `Thumbs.db`, `desktop.ini` | Not part of a definition. `dist/` and `vendor/` are **kept**, because for some stacks they are genuine build inputs. |
+
+The engine-owned names match the **whole** relative path, not the base name:
+`nginx/conf.d/docker-compose.yml` is just a file and is perfectly editable.
+
+The stack directory has to be readable **and writable** by the agent, which is
+the same mount requirement described in
+[Which Stacks Have Editable Files](#which-stacks-have-editable-files). If the
+agent can stat the directory but not write it, the deploy fails when the files
+are written, and the rollback puts the directory back exactly as it was.
+
+### Limits
+
+Not configurable, and inherited from the import ceilings because a stack
+definition is a handful of text files - anything approaching these numbers is a
+mistake or an attack, not a config file:
+
+| Limit | Value |
+|---|---|
+| One file | 8 MiB (`MaxExtraFileBytes`) |
+| All files in one request | 64 MiB (`MaxExtraTotalBytes`) |
+| Entries in one request (writes **plus** removals) | 2 000 (`MaxExtraFileCount`) |
+| Inventory per stack | Also 2 000 entries. Past that the agent stops walking, logs a truncation error and still answers with the partial list, so the response itself carries no truncation flag |
+
+`mode` is an octal string such as `"0644"` (`0755` for a directory by default),
+capped at `0777`: a mode that sets setuid, setgid or sticky is refused, since
+those bits on a file written from a web request have no legitimate use. The mode
+is applied on Linux; on Windows it is effectively ignored, because POSIX
+permission bits are not representable there.
+
+A file containing a NUL byte, or that is not valid UTF-8, is reported
+`binary: true` with no content and is not offered for editing. The UTF-8 rule is
+not decoration: a NUL probe alone lets a UTF-16 asset through, and re-saving it
+as UTF-8 corrupts every non-ASCII byte invisibly.
+
+### Writes are transactional, and joined to the deploy rollback
+
+Files are staged **before** the deploy starts. If writing the configuration
+fails, or `docker compose up` fails, every write, every created directory
+(including the parent directories created implicitly for a nested path), every
+removed file and every removed directory is undone - and for a brand-new stack,
+the stack directory itself is removed again while it is empty. A failed deploy
+leaves the stack directory exactly as it found it, with no half-applied tree that
+was never successfully deployed. Removals are renamed aside rather than deleted,
+which is what makes restoring a removed directory exact, modes and empty
+subdirectories included. The staging area sits *beside* the stack directory, so an
+in-flight transaction is invisible to Compose, to the file list and to an export.
+
+Because a changed file rewrites its bytes and therefore its mtime, Compose
+recreates the container that mounts it. For that reason the UI sends **only the
+files that actually changed**: a file the inventory listed but nobody opened is
+never resent, and an untouched file keeps its mtime. Both fields are additive -
+the agent writes and deletes exactly the paths you list - so leaving a file out of
+a request is what "do not touch it" means. There is no "replace the whole tree"
+mode; `extra_files` never means "delete everything else".
+
+Renaming a file is therefore **a removal of the old path plus a write of the new
+one**. The editor does this for you when you edit the path of an existing file. If
+you script the API and send only the new path, the old copy stays on disk as a
+ghost that reappears in the list on the next reconcile, and any bind mount naming
+it still resolves.
+
+An agent older than this feature answers `GET .../config` without the `files` or
+`capabilities` keys and quietly ignores `extra_files` and `remove_files`, so the
+operator's files would vanish with no error at all. That is what
+`capabilities: {"extra_files": true}` exists for: a client checks it before
+offering the files for editing.
+
+### The engine has to see the files too
+
+Writing a file into the stack directory is only half of a bind mount. Compose
+resolves `./nginx/nginx.conf` against the project directory and hands the
+resulting **absolute path** to the Docker engine, so the engine must be able to
+read that same path. When the agent runs in a container, the managed stack root
+has to be mounted at an identical path on the engine - a named volume attached to
+the agent alone is not enough.
+
+The symptom of getting this wrong is easy to misread, because Docker does not
+complain about a missing bind-mount source: it creates an empty **directory**
+there and mounts that. A file mount then fails with
+`not a directory: Are you trying to mount a directory onto a file (or
+vice-versa)?`, and a directory mount "succeeds" while shadowing whatever the image
+shipped. Both mean the engine could not see what the agent wrote, not that the
+file is missing. The [path mapping rules](#the-agent-must-be-able-to-read-the-project-directory)
+apply in this direction too: the storage root the agent writes (`CONMAN_DATA_DIR`,
+default `/var/lib/conman/stacks`) must exist at the same path on the host that
+runs the engine.
+
+---
+
 ## Stack Import and Export
 
 Stack import (`.zip`, on-host folder, or git repository) and export (zip

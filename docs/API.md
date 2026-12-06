@@ -447,11 +447,55 @@ database passwords and API tokens, they are not part of `GET /stacks` or
 }
 ```
 
+### POST /agents/{id}/stacks
+
+Deploy a stack on an agent host. Proxies to `POST /api/stacks` on the agent,
+which writes the compose manifest and `.env` and runs `docker compose up -d`;
+`200` carries `{"status":"deployed","output":"<compose output>"}` and `500`
+reports a compose failure. Requires `stacks:write` and the `stacks` licence
+feature.
+
+This is the route that understands custom files. The DB-backed `POST /stacks`
+documented above carries only the compose/env pair and ignores these fields.
+
+**Request:**
+```json
+{
+    "name": "web",
+    "compose_content": "services:\n  web:\n    image: nginx:alpine\n    volumes:\n      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro\n",
+    "env_content": "",
+    "extra_files": [
+        { "path": "nginx/nginx.conf", "content": "worker_processes 4;\n", "mode": "0644" },
+        { "path": "certs", "dir": true },
+        { "path": "seed/dump.sql", "content_b64": "LS0gcm9vdA==" }
+    ],
+    "remove_files": ["old-nginx.conf"]
+}
+```
+
+`extra_files` and `remove_files` are both optional, and an empty or omitted one
+changes nothing: the agent writes and deletes exactly the paths it is given.
+
+| Field | Meaning |
+|---|---|
+| `extra_files[].path` | Slash-separated, **relative to the stack directory**, so a bind mount of `./nginx/nginx.conf` is `nginx/nginx.conf` here. Confined to that directory: `..` traversal, absolute paths, drive-qualified paths and NUL bytes are `400`. |
+| `extra_files[].content` | File contents, written as UTF-8 bytes. |
+| `extra_files[].content_b64` | Base64 contents, for bytes that must not be reinterpreted. At most one of `content`, `content_b64` and `dir` may be set. |
+| `extra_files[].dir` | `true` creates a directory instead of a file. To create a directory and files inside it, send the files too; each entry is one path, and parent directories are created as needed. |
+| `extra_files[].mode` | Octal string, e.g. `"0644"`. A missing leading `0` is accepted. Defaults are `0644` for files and `0755` for directories. Capped at `0777`: a mode that sets setuid, setgid or sticky is refused with `400`. |
+| `remove_files` | Stack-relative paths to delete before the deploy, files or directories. |
+
+Writes and removals are applied as one transaction that is undone in full if the
+manifest write or `docker compose up` fails, so a rejected request
+(`400 Invalid file changes: ...`) leaves nothing behind. See
+[Custom Files and Directories in a Stack](CONFIGURATION.md#custom-files-and-directories-in-a-stack)
+for the limits, the exclusions, and why a rename has to appear in both lists.
+
 ### GET /agents/{id}/stacks/{stackName}/config
 
-Get live Compose manifest, `.env` file content, and parsed key-value variables
-from the agent host. Requires the `stacks_secrets:read` permission, since the
-payload includes the live `.env`.
+Get live Compose manifest, `.env` file content, parsed key-value variables
+and the stack's custom-file inventory from the agent host. Requires the
+`stacks_secrets:read` permission, since the payload includes the live `.env`.
 
 The agent can serve this for any stack whose **files it can read**: stack
 directories it recorded itself, and native `docker compose up` projects located
@@ -459,6 +503,38 @@ through the engine's `com.docker.compose.project.working_dir` label. A
 containerised agent that has not been bind-mounted onto the project directory
 answers `404` naming the path it cannot read rather than reporting the stack as
 missing — see [Which Stacks Have Editable Files](CONFIGURATION.md#which-stacks-have-editable-files).
+
+**Response (200):**
+```json
+{
+    "name": "web",
+    "compose_content": "services:\n  web:\n    image: nginx:alpine\n",
+    "env_content": "PORT=80\n",
+    "parsed_env": { "PORT": "80" },
+    "directory": "/var/lib/conman/stacks/web",
+    "spec": { "name": "web", "origin": "managed", "config_hash": "9f3c1a4e", "updated_at": "2026-06-01T09:12:03Z", "directory": "/var/lib/conman/stacks/web" },
+    "files": [
+        { "path": "nginx", "dir": true, "mode": "-rwxr-xr-x", "modified_at": "2026-06-01T09:12:03Z" },
+        { "path": "nginx/nginx.conf", "size": 19, "mode": "-rw-r--r--", "modified_at": "2026-06-01T09:12:03Z" }
+    ],
+    "capabilities": { "extra_files": true }
+}
+```
+
+`files` is the stack's custom-file inventory: every path in the stack directory
+that is neither engine-owned nor excluded junk, directories included, sorted
+directories-first. It may be `[]`. `dir` is `true` for a directory, which carries
+no `size`. `mode` is the nine permission bits rendered as ten characters, and the
+leading character is always `-` even for a directory because only the mode bits
+are rendered. `modified_at` is UTC in `2006-01-02T15:04:05Z` form. **Contents are
+deliberately not here**: a stack may carry an 8 MiB SQL seed, so the client
+fetches one file only when the operator opens it, from
+[GET .../config/file](#get-agentsidstacksstacknameconfigfile).
+
+`capabilities.extra_files` is the version probe. An agent older than this
+feature answers without either key and **silently ignores** `extra_files` and
+`remove_files`, which would drop the operator's files without an error; a client
+must therefore check the flag before offering to edit them.
 
 ### POST /agents/{id}/stacks/{stackName}/config
 
@@ -471,9 +547,62 @@ Validates Compose YAML syntax, writes timestamped `.bak` file backups, atomicall
     "name": "my-stack",
     "compose_content": "version: '3.8'\nservices:\n  web:\n    image: nginx:alpine",
     "env_content": "PORT=80\n",
-    "target_service": "web"
+    "target_service": "web",
+    "extra_files": [
+        { "path": "nginx/nginx.conf", "content": "worker_processes 4;\n" },
+        { "path": "certs/ca.pem", "content_b64": "Q0EtQllURVMK", "mode": "0600" }
+    ],
+    "remove_files": ["nginx/old.conf", "legacy-seed"]
 }
 ```
+
+`extra_files` and `remove_files` are the same fields, with the same validation,
+limits and rollback behaviour as in
+[POST /agents/{id}/stacks](#post-agentsidstacks); `remove_files` entries may name
+a directory. They are additive: the agent writes and deletes exactly the paths
+listed and touches nothing else, so a file that is not mentioned stays on disk
+byte-for-byte with its mtime intact. A rename must be sent as a removal of the
+old path **and** a write of the new one; sending only the new path leaves the old
+copy behind.
+
+An invalid `target_service` is `400`, before anything is written. A compose YAML
+validation error, or any rejection in the file transaction, answers `422` with an
+object carrying `error` and `result`, where `result` is the partial
+`ReconcileResult` or `null` when the failure happened before one existed. The file
+changes are rolled back before that response is written. `PUT` is accepted as a
+synonym of `POST`.
+
+### GET /agents/{id}/stacks/{stackName}/config/file
+
+Read one custom file from the stack directory, for the editor to show lazily.
+Requires `stacks_secrets:read`, since a stack's custom files routinely hold
+certificate keys. The `path` query parameter is required and is stack-relative;
+the `name` the agent needs is taken from `{stackName}`.
+
+`200` response:
+```json
+{ "path": "nginx/nginx.conf", "content": "worker_processes 4;\n", "binary": false, "size": 20 }
+```
+
+`path` echoes what the caller sent, so a client can match the response to the row
+it clicked, and `size` is the on-disk size, not the length of what was returned.
+For a file containing a NUL byte or that is not valid UTF-8, `binary` is `true`
+and `content` is empty; the bytes are withheld rather than mangled. Valid UTF-8
+is required in addition to the NUL probe because re-saving a UTF-16 asset as
+UTF-8 corrupts every non-ASCII byte invisibly.
+
+Status codes:
+
+- `400` - the path escapes the stack directory, is absolute or drive-qualified,
+  contains a NUL, names an engine-owned file (`.env`, `docker-compose.yml`,
+  `docker-compose.yaml`, `compose.yml`, `compose.yaml`, `.conman.spec.json`,
+  `.conman.import.json`), names an excluded path (`.git`, `node_modules`,
+  `__pycache__`, `.DS_Store`, `*.bak`, `*.tmp`, and friends), or the target is a
+  directory, a symlink, missing, or larger than 8 MiB. A missing or invalid stack
+  name and a missing `path` are `400` too.
+- `404` - the stack directory could not be resolved, including the usual case of
+  a containerised agent that has not been mounted onto it.
+- `405` - any method other than `GET`.
 
 ### Import and export
 
@@ -812,6 +941,12 @@ path segment.
 | `GET` | `/api/stacks/export/summary?name=X&env=…` | Describe a prospective export |
 | `GET` | `/api/stacks/export/archive?name=X&env=…` | Stream the stack as a zip download |
 | `POST` | `/api/stacks/export/git` | Push the stack directory to a remote |
+| `GET` | `/api/stacks/config/file?name=X&path=REL` | Read one custom file from the stack directory |
+
+The config and deploy routes sit on the same listener under the same rule
+(`GET`/`POST`/`PUT /api/stacks/config` and `POST /api/stacks`), with the stack name
+in the query string or the body, and accept the `extra_files` / `remove_files`
+fields documented in [POST /agents/{id}/stacks](#post-agentsidstacks).
 
 `env` accepts `exclude` (default) and `names`; `include` (or the alias
 `values`) copies `.env` verbatim, and `example` is accepted as an alias of

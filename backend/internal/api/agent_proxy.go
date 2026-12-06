@@ -417,6 +417,16 @@ func (h *AgentHandler) ProxyGetStackConfig(w http.ResponseWriter, r *http.Reques
 	h.proxyRequest(w, r, "GET", path)
 }
 
+// ProxyGetStackConfigFile reads one support file (nginx.conf, a cert, a SQL
+// seed) out of a stack directory. The incoming ?path= is forwarded by
+// proxyRequest's query pass-through; the agent re-validates that it stays inside
+// the stack directory.
+func (h *AgentHandler) ProxyGetStackConfigFile(w http.ResponseWriter, r *http.Request) {
+	stackName := chi.URLParam(r, "stackName")
+	path := fmt.Sprintf("/api/stacks/config/file?name=%s", url.QueryEscape(stackName))
+	h.proxyRequest(w, r, "GET", path)
+}
+
 func (h *AgentHandler) ProxyUpdateStackConfig(w http.ResponseWriter, r *http.Request) {
 	stackName := chi.URLParam(r, "stackName")
 	agentID := chi.URLParam(r, "id")

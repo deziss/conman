@@ -335,6 +335,7 @@ func (a *Agent) scrapeHandler() http.Handler {
 	mux.HandleFunc("/api/stacks/restart", a.handleRestartStack)
 	mux.HandleFunc("/api/stacks/remove", a.handleRemoveStack)
 	mux.HandleFunc("/api/stacks/config", a.handleStackConfig)
+	mux.HandleFunc("/api/stacks/config/file", a.handleStackConfigFile)
 
 	// Import: preview (no writes) then commit (managed write). Keeping them
 	// separate is what lets an operator see what a repo or archive contains

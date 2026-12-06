@@ -521,6 +521,7 @@ func (h *AgentHandler) RegisterRoutes(r chi.Router, requirePermission func(obj, 
 		r.Use(stackFeature("stacks"))
 		r.Use(requirePermission("stacks_secrets", "read"))
 		r.Get("/agents/{id}/stacks/{stackName}/config", h.ProxyGetStackConfig)
+		r.Get("/agents/{id}/stacks/{stackName}/config/file", h.ProxyGetStackConfigFile)
 	})
 	// Stacks (write)
 	r.Group(func(r chi.Router) {

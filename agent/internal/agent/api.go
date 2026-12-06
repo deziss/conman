@@ -1695,9 +1695,11 @@ func composeArgs(files stack.ComposeFileSet, subcommand ...string) []string {
 // handleCreateStack accepts docker-compose content and runs "docker compose up"
 func (a *Agent) handleCreateStack(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Name           string `json:"name"`
-		ComposeContent string `json:"compose_content"`
-		EnvContent     string `json:"env_content"`
+		Name           string                 `json:"name"`
+		ComposeContent string                 `json:"compose_content"`
+		EnvContent     string                 `json:"env_content"`
+		ExtraFiles     []stack.StackFileEntry `json:"extra_files"`
+		RemoveFiles    []string               `json:"remove_files"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
@@ -1714,8 +1716,19 @@ func (a *Agent) handleCreateStack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Validate and stage the support-file changes before the compose/env pair is
+	// written. GetStackDir is the same pure function WriteStackFiles uses, so the
+	// directory being staged into is the one the stack is about to occupy; a
+	// request rejected here must leave no trace of either.
+	extraTxn, err := stack.BeginExtraFiles(a.getStackStorage().GetStackDir(req.Name), req.ExtraFiles, req.RemoveFiles)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Invalid file changes: %v", err), http.StatusBadRequest)
+		return
+	}
+
 	spec, err := a.getStackStorage().WriteStackFiles(req.Name, req.ComposeContent, req.EnvContent, "managed")
 	if err != nil {
+		_ = extraTxn.Rollback()
 		http.Error(w, fmt.Sprintf("Failed to write stack files: %v", err), http.StatusInternalServerError)
 		return
 	}
@@ -1727,8 +1740,12 @@ func (a *Agent) handleCreateStack(w http.ResponseWriter, r *http.Request) {
 	cmd.Dir = stackDir
 	output, err := cmd.CombinedOutput()
 	if err != nil {
+		_ = extraTxn.Rollback()
 		http.Error(w, fmt.Sprintf("Docker Compose failed: %s\nOutput: %s", err, string(output)), http.StatusInternalServerError)
 		return
+	}
+	if err := extraTxn.Commit(); err != nil {
+		log.Printf("stack %q: deployed, but stale transaction staging could not be cleared: %v", req.Name, err)
 	}
 
 	// Register the stack
@@ -1999,6 +2016,17 @@ func (a *Agent) handleStackConfig(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
+		// The UI needs to know which files exist before it can offer to edit
+		// them, and "extra_files: true" is how an old agent (which ignores the
+		// fields) is detected instead of silently dropping the user's files.
+		files, filesErr := stack.ListExtraFiles(stackDir)
+		if filesErr != nil {
+			log.Printf("stack %q: file inventory failed: %v", name, filesErr)
+		}
+		if files == nil {
+			files = []stack.StackFileInventoryEntry{}
+		}
+
 		resp := map[string]interface{}{
 			"name":            name,
 			"compose_content": composeContent,
@@ -2006,6 +2034,8 @@ func (a *Agent) handleStackConfig(w http.ResponseWriter, r *http.Request) {
 			"parsed_env":      stack.ParseEnvContent(envContent),
 			"directory":       stackDir,
 			"spec":            spec,
+			"files":           files,
+			"capabilities":    map[string]bool{"extra_files": true},
 		}
 
 		w.Header().Set("Content-Type", "application/json")
@@ -2056,6 +2086,53 @@ func (a *Agent) handleStackConfig(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+// handleStackConfigFile streams one support file out of a stack directory so the
+// UI can show its contents lazily. The list endpoint deliberately omits
+// contents (a stack may carry a 10 MB SQL seed); the editor fetches a file only
+// when the operator clicks it.
+func (a *Agent) handleStackConfigFile(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	name := r.URL.Query().Get("name")
+	if name == "" {
+		name = r.URL.Query().Get("stack")
+	}
+	if name == "" {
+		http.Error(w, "Missing 'name' query parameter", http.StatusBadRequest)
+		return
+	}
+	if !stack.ValidStackName(name) {
+		http.Error(w, "Invalid stack name", http.StatusBadRequest)
+		return
+	}
+	rel := r.URL.Query().Get("path")
+	if rel == "" {
+		http.Error(w, "Missing 'path' query parameter", http.StatusBadRequest)
+		return
+	}
+
+	stackDir := a.resolveStackDir(name)
+	if stackDir == "" {
+		http.Error(w, "Stack directory not found", http.StatusNotFound)
+		return
+	}
+
+	content, binary, size, err := stack.ReadStackFile(stackDir, rel)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Cannot read %s: %v", rel, err), http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"path":    rel,
+		"content": content,
+		"binary":  binary,
+		"size":    size,
+	})
 }
 
 // handleAdoptContainerToStack reverse-engineers a running container into a persistent stack

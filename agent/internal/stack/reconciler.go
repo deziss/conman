@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,6 +22,13 @@ type ReconcileRequest struct {
 	EnvContent     string `json:"env_content"`
 	TargetService  string `json:"target_service,omitempty"`
 	ReloadMode     string `json:"reload_mode,omitempty"`
+	// ExtraFiles are support files the compose project bind-mounts or copies
+	// (nginx.conf, certificates, SQL seeds). They are written transactionally:
+	// if "docker compose up" fails, every write, directory and removal made here
+	// is undone along with the compose/env rollback below.
+	ExtraFiles []StackFileEntry `json:"extra_files,omitempty"`
+	// RemoveFiles are stack-relative paths to delete before the deploy.
+	RemoveFiles []string `json:"remove_files,omitempty"`
 }
 
 // ReconcileResult returns details of the convergence run
@@ -206,8 +214,18 @@ func ReconcileStack(ctx context.Context, storage *Storage, req ReconcileRequest)
 	stackDir := storage.GetStackDir(req.Name)
 	_ = CreateStackBackup(stackDir)
 
+	// Stage support-file changes first so path validation rejects a bad request
+	// before the compose/env rewrite begins. Removals and writes are journalled;
+	// any failure below (including a failed "compose up") undoes them.
+	extraTxn, err := BeginExtraFiles(stackDir, req.ExtraFiles, req.RemoveFiles)
+	if err != nil {
+		_ = RestoreStackBackup(stackDir)
+		return nil, fmt.Errorf("invalid file changes: %w", err)
+	}
+
 	spec, err := storage.WriteStackFiles(req.Name, req.ComposeContent, req.EnvContent, "reconfigured")
 	if err != nil {
+		_ = extraTxn.Rollback()
 		_ = RestoreStackBackup(stackDir)
 		return nil, fmt.Errorf("failed to write stack configuration: %w", err)
 	}
@@ -226,10 +244,11 @@ func ReconcileStack(ctx context.Context, storage *Storage, req ReconcileRequest)
 	}
 	args = append(args, "up", "-d", "--remove-orphans", "--no-build")
 
+	// TargetService was already validated (and would have been rolled back) above;
+	// there is deliberately no second check here, because an early return from
+	// this point onward would skip the extra-file and .bak rollbacks below and
+	// leave a half-applied stack on disk.
 	if req.TargetService != "" {
-		if !ValidServiceName(req.TargetService) {
-			return nil, fmt.Errorf("invalid target service name %q: only [a-z0-9][a-z0-9_-] up to 63 chars are allowed", req.TargetService)
-		}
 		args = append(args, req.TargetService)
 	}
 
@@ -238,6 +257,7 @@ func ReconcileStack(ctx context.Context, storage *Storage, req ReconcileRequest)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		// Convergence failed: Roll back files to prior state
+		_ = extraTxn.Rollback()
 		_ = RestoreStackBackup(stackDir)
 		return &ReconcileResult{
 			Success:      false,
@@ -250,6 +270,9 @@ func ReconcileStack(ctx context.Context, storage *Storage, req ReconcileRequest)
 
 	// Convergence succeeded: Remove backups
 	RemoveStackBackup(stackDir)
+	if err := extraTxn.Commit(); err != nil {
+		log.Printf("stack %q: deployed, but stale transaction staging could not be cleared: %v", req.Name, err)
+	}
 
 	return &ReconcileResult{
 		Success:      true,
