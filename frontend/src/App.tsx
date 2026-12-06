@@ -36,7 +36,10 @@ const Activities = lazyRetry(() => import('./pages/Activities').then(m => ({ def
 
 const ProtectedRoute = ({ children }: { children: ReactNode }) => {
   const { isAuthenticated, loading } = useAuth();
-  if (loading) return null;
+  // Returning null here gave a blank white document on every hard refresh until
+  // the stored JWT was parsed. Same <Loading /> the lazy routes already use, so
+  // the app has one loading look instead of two.
+  if (loading) return <Loading />;
   return isAuthenticated ? <>{children}</> : <Navigate to="/login" />;
 };
 

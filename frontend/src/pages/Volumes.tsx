@@ -13,6 +13,7 @@ import {
 } from '@heroicons/react/24/solid';
 import { ServerStackIcon } from '@heroicons/react/24/outline';
 import api, { STACK_OP_TIMEOUT } from '../services/api';
+import { BusyTable } from '../components/ui/Skeleton';
 import { toast } from 'react-hot-toast';
 import { InspectModal } from '../components/InspectModal';
 import { useHost } from '../contexts/HostContext';
@@ -42,6 +43,8 @@ type SortDirection = 'asc' | 'desc';
 export const Volumes = () => {
   const [volumes, setVolumes] = useState<Volume[]>([]);
   const [loading, setLoading] = useState(true);
+  // Re-read in flight while the previous rows stay visible.
+  const [refreshing, setRefreshing] = useState(false);
   const [inspectData, setInspectData] = useState<any>(null);
   const [inspectModalOpen, setInspectModalOpen] = useState(false);
 
@@ -79,6 +82,11 @@ export const Volumes = () => {
   // cached with no sizes and the SIZE column read "N/A" for the whole session.
   // The fetch sizes into a side map and the table joins it at render.
   const [sizeByName, setSizeByName] = useState<Map<string, number> | null>(null);
+  // The scan is the slowest thing on this page (10s+ against a real host), so
+  // "N/A" is actively misleading for the whole window: it is the same string
+  // used when a size genuinely cannot be known. Track the in-flight state and
+  // render "computing" instead, and keep them distinct.
+  const [sizesLoading, setSizesLoading] = useState(false);
 
   // Keyed on the host *id* rather than the host object: the context hands out a
   // new object identity on some renders, and depending on that would re-fire the
@@ -88,8 +96,14 @@ export const Volumes = () => {
   const fetchSizes = useCallback(async () => {
     if (!showSizes || !hostId) {
       setSizeByName(null);
+      setSizesLoading(false);
       return;
     }
+    setSizesLoading(true);
+    // Drop the previous results before scanning. Volume names are not unique
+    // across hosts, so joining a stale map would show one host's number beside
+    // another host's volume, which is worse than showing nothing.
+    setSizeByName(null);
     try {
       const { data } = await api.get(`/agents/${hostId}/system/df`, { timeout: STACK_OP_TIMEOUT });
       const sizes = new Map<string, number>();
@@ -107,6 +121,8 @@ export const Volumes = () => {
       // while an agent is mid-restart.
       console.error("Volume sizes unavailable", error);
       setSizeByName(null);
+    } finally {
+      setSizesLoading(false);
     }
   }, [hostId, showSizes]);
 
@@ -128,7 +144,11 @@ export const Volumes = () => {
         }
     }
 
-    setLoading(true);
+    // A manual Refresh should not wipe a table the operator is reading. Show the
+    // skeleton only when there is nothing to show; otherwise a top bar says the
+    // list is being re-read.
+    if (forceRefresh && volumes.length > 0) setRefreshing(true);
+    else setLoading(true);
     try {
       if (!currentHost) return;
       const volRes = await api.get(`/agents/${currentHost.id}/volumes`);
@@ -154,6 +174,7 @@ export const Volumes = () => {
       toast.error("Failed to load volume data");
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   };
 
@@ -320,6 +341,12 @@ export const Volumes = () => {
       return volumes.map(v => (sizeByName.has(v.name) ? { ...v, size: sizeByName.get(v.name) } : v));
   }, [volumes, sizeByName]);
 
+  // While df runs, every row's size is unknown-but-coming; once it has failed
+  // or returned without an entry, "N/A" is the honest answer. Same cell, two
+  // different meanings, so they must not share a string.
+  const sizeLabel = (vol: Volume) =>
+      (sizeByName === null && sizesLoading) ? null : formatSize(vol.size);
+
   const sortedVolumes = useMemo(() => {
       return [...rowsWithSizes].sort((a, b) => {
           let aValue: any = a[sortField];
@@ -393,15 +420,17 @@ export const Volumes = () => {
             </button>
             <button
                 onClick={() => fetchVolumes(true)}
-                className="inline-flex h-8 items-center gap-2 text-xs font-medium px-3.5 rounded-lg border border-border text-ink-muted hover:bg-elevated dark:hover:bg-surface/5 transition-colors"
+                disabled={refreshing}
+                className="inline-flex h-8 items-center gap-2 text-xs font-medium px-3.5 rounded-lg border border-border text-ink-muted hover:bg-elevated dark:hover:bg-surface/5 transition-colors disabled:opacity-60"
             >
-                <ArrowPathIcon className="w-4 h-4" />
+                <ArrowPathIcon className={clsx('w-4 h-4', (refreshing || sizesLoading) && 'animate-spin')} />
                 Refresh
             </button>
         </div>
       </div>
 
       {/* Volume Table */}
+      <BusyTable busy={refreshing} label="Refreshing volumes">
       <GlassCard className="overflow-hidden p-0">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm text-ink-muted">
@@ -418,7 +447,17 @@ export const Volumes = () => {
                         </th>
                         {showSizes && (
                          <th className="px-6 py-4 cursor-pointer group hover:bg-black/5 dark:hover:bg-surface/5 transition-colors" onClick={() => handleSort('size')}>
-                             <div className="flex items-center">Size <SortIcon field="size" /></div>
+                             {/* One df call fills this entire column, so the spinner belongs
+                                 on the header rather than on all ~24 visible rows. */}
+                             <div className="flex items-center gap-1.5">
+                                 Size
+                                 {sizesLoading && (
+                                     <span role="status" aria-label="Scanning host disk usage" title="Scanning host disk usage">
+                                         <ArrowPathIcon className="w-3 h-3 animate-spin text-ice" />
+                                     </span>
+                                 )}
+                                 <SortIcon field="size" />
+                             </div>
                         </th>
                         )}
                          <th className="px-6 py-4 hidden md:table-cell">
@@ -459,7 +498,9 @@ export const Volumes = () => {
                                 </td>
                                 {showSizes && (
                                 <td className="px-6 py-4 font-mono text-xs text-ink-muted">
-                                    {formatSize(vol.size)}
+                                    {sizeLabel(vol) ?? (
+                                        <span className="text-ink-muted/70" title="Scanning host disk usage">—</span>
+                                    )}
                                 </td>
                                 )}
                                 <td className="px-6 py-4 hidden md:table-cell text-xs text-ink-muted">
@@ -524,6 +565,7 @@ export const Volumes = () => {
             </table>
           </div>
       </GlassCard>
+      </BusyTable>
 
       <Pagination
         currentPage={page}

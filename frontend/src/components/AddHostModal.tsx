@@ -107,7 +107,12 @@ sudo systemctl enable --now conman-agent`;
 
     return (
         <Transition.Root show={isOpen} as={Fragment}>
-            <Dialog as="div" className="relative z-50" onClose={onClose}>
+            // Closing mid-registration abandons a request whose result the
+            // operator cannot see, and the agent may still come back registered
+            // with a token that was never shown. Escape and backdrop clicks route
+            // through here, so both are covered. Axios times out at 30s, so this
+            // can never strand the dialog permanently.
+            <Dialog as="div" className="relative z-50" onClose={() => { if (!loading) onClose(); }}>
                  <Transition.Child
                     as={Fragment}
                     enter="ease-out duration-300"
@@ -135,8 +140,10 @@ sudo systemctl enable --now conman-agent`;
                                 <div className="absolute right-0 top-0 hidden pr-4 pt-4 sm:block">
                                     <button
                                         type="button"
-                                        className="rounded-lg p-1 text-ink-muted hover:text-ink hover:bg-elevated dark:hover:bg-surface/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-ice transition-colors"
+                                        className="rounded-lg p-1 text-ink-muted hover:text-ink hover:bg-elevated dark:hover:bg-surface/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-ice transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                                         onClick={onClose}
+                                        disabled={loading}
+                                        title={loading ? 'Wait for registration to finish' : undefined}
                                     >
                                         <span className="sr-only">Close</span>
                                         <XMarkIcon className="h-6 w-6" aria-hidden="true" />

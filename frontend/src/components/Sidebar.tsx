@@ -692,7 +692,7 @@ const HostSwitcher = ({ isCollapsed }: { isCollapsed: boolean }) => {
 };
 
 const HostList = ({ close }: { close: () => void }) => {
-  const { hosts, currentHost, setCurrentHost } = useHost();
+  const { hosts, currentHost, setCurrentHost, loading: hostsLoading } = useHost();
   const [query, setQuery] = useState('');
   const visible = useMemo(() => filterHosts(hosts, query), [hosts, query]);
   // The field is always available; the counted placeholder kicks in once the
@@ -732,7 +732,18 @@ const HostList = ({ close }: { close: () => void }) => {
       {/* One `<ul>` for the whole list: the field above it is not a list item, and
           a `role="listbox"` parent wants its options in a single run. */}
       <ul className="space-y-px px-1 pb-1">
-        {hosts.length === 0 && (
+        {hosts.length === 0 && hostsLoading && (
+          // On a cold load this list is empty for a second or two while
+          // GET /agents is in flight. Claiming "No hosts registered yet" in that
+          // window tells a fresh user their fleet is missing.
+          <li className="px-2 py-2 space-y-1.5 animate-pulse" role="status" aria-label="Loading agents">
+            {Array.from({ length: 2 }).map((_, i) => (
+              <div key={i} className="h-5 rounded bg-elevated" />
+            ))}
+            <span className="sr-only">Loading agents…</span>
+          </li>
+        )}
+        {hosts.length === 0 && !hostsLoading && (
           <li className="px-2 py-2 text-[12px] text-ink-muted">No hosts registered yet</li>
         )}
         {showSearch && hosts.length > 0 && visible.length === 0 && (

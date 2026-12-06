@@ -31,8 +31,16 @@ interface FileBrowserProps {
 export const FileBrowser = ({ containerId, agentId }: FileBrowserProps) => {
     const [createPath, setPath] = useState('/');
     const [files, setFiles] = useState<FileEntry[]>([]);
-    const [loading, setLoading] = useState(false);
+    // True initially: the first listing is fetched on mount, and starting false
+    // made the very first paint render "Directory is empty" for a frame before
+    // the real listing arrived.
+    const [loading, setLoading] = useState(true);
     const [uploading, setUploading] = useState(false);
+    // Downloads go through a plain navigation (see getDownloadUrl), which the
+    // browser gives no progress hook for. A large volume file can sit on a
+    // spinner for a while, and without one the click looks ignored, so people
+    // click it again and again.
+    const [downloading, setDownloading] = useState<string | null>(null);
     const [isDragOver, setIsDragOver] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const { currentHost } = useHost();
@@ -147,6 +155,24 @@ export const FileBrowser = ({ containerId, agentId }: FileBrowserProps) => {
         setIsDragOver(false);
     };
 
+    /**
+     * Kicks off a download by navigating to the file route.
+     *
+     * Deliberately not a fetch(): the browser's own download manager streams
+     * arbitrarily large files, survives a slow agent, and gives the user a
+     * progress UI in the toolbar, none of which a blob does without holding the
+     * whole file in memory. The cost is that navigation reports nothing back, so
+     * "started" is the last truthful state we have and the indicator is cleared
+     * on a timer rather than on completion.
+     */
+    const startDownload = (fileName: string) => {
+        if (downloading) return;
+        setDownloading(fileName);
+        toast(`Downloading ${fileName} — watch your browser's downloads`, { icon: '⬇️' });
+        window.setTimeout(() => setDownloading(current => (current === fileName ? null : current)), 2500);
+        window.location.href = getDownloadUrl(fileName);
+    };
+
     const getDownloadUrl = (fileName: string) => {
         const filePath = createPath === '/' ? `/${fileName}` : `${createPath}/${fileName}`;
         const base = api.defaults.baseURL || '';
@@ -220,7 +246,29 @@ export const FileBrowser = ({ containerId, agentId }: FileBrowserProps) => {
             {/* File List */}
             <div className="flex-1 overflow-auto p-4">
                 {loading ? (
-                    <div className="text-center text-ink-muted mt-10">Loading files...</div>
+                    // Skeleton with the same column rhythm as the real rows: the
+                    // header is already painted, so a bare "Loading files..."
+                    // centred under it reads like a broken panel rather than a
+                    // slow directory listing.
+                    <div className="grid grid-cols-1 gap-2 animate-pulse" role="status" aria-label="Loading files">
+                        <div className="grid grid-cols-12 gap-4 px-4 py-2 text-xs font-semibold text-ink-muted border-b border-border dark:border-white/5 uppercase tracking-wider">
+                            <div className="col-span-5">Name</div>
+                            <div className="col-span-1 text-right">Size</div>
+                            <div className="col-span-2 text-center">Permissions</div>
+                            <div className="col-span-2 text-right">Modified</div>
+                            <div className="col-span-2 text-right">Actions</div>
+                        </div>
+                        {Array.from({ length: 6 }).map((_, i) => (
+                            <div key={i} className="grid grid-cols-12 gap-4 px-4 py-3 items-center">
+                                <div className="col-span-5 h-4 rounded bg-elevated" />
+                                <div className="col-span-1 h-4 rounded bg-elevated/70" />
+                                <div className="col-span-2 h-4 rounded bg-elevated/70" />
+                                <div className="col-span-2 h-4 rounded bg-elevated/70" />
+                                <div className="col-span-2 h-4 rounded bg-elevated/70" />
+                            </div>
+                        ))}
+                        <span className="sr-only">Loading files…</span>
+                    </div>
                 ) : (
                     <div className="grid grid-cols-1 gap-2">
                          {/* Header */}
@@ -270,13 +318,14 @@ export const FileBrowser = ({ containerId, agentId }: FileBrowserProps) => {
                                         <button
                                             onClick={(e) => {
                                                 e.stopPropagation();
-                                                window.location.href = getDownloadUrl(file.name);
+                                                startDownload(file.name);
                                             }}
-                                            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs text-ink-muted hover:text-info/85 dark:hover:text-info/85 bg-elevated/50 hover:bg-elevated dark:hover:bg-surface/10 border border-border dark:border-white/5 rounded-md transition-colors"
+                                            disabled={downloading === file.name}
+                                            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs text-ink-muted hover:text-info/85 dark:hover:text-info/85 bg-elevated/50 hover:bg-elevated dark:hover:bg-surface/10 border border-border dark:border-white/5 rounded-md transition-colors disabled:opacity-60 disabled:cursor-wait"
                                             title="Download"
                                         >
-                                            <ArrowDownTrayIcon className="w-3.5 h-3.5" />
-                                            <span>Download</span>
+                                            <ArrowDownTrayIcon className={clsx('w-3.5 h-3.5', downloading === file.name && 'animate-pulse')} />
+                                            <span>{downloading === file.name ? 'Starting…' : 'Download'}</span>
                                         </button>
                                     )}
                                 </div>

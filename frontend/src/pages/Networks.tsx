@@ -21,6 +21,7 @@ import { useTask } from '../contexts/TaskContext';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { Pagination } from '../components/ui/Pagination';
 import HostBadge from '../components/ui/HostBadge';
+import { BusyTable } from '../components/ui/Skeleton';
 import { Dialog, Transition } from '@headlessui/react';
 import { Fragment } from 'react';
 
@@ -46,6 +47,8 @@ const isPredefinedNetwork = (name: string, driver?: string) => {
 export const Networks = () => {
   const [networks, setNetworks] = useState<Network[]>([]);
   const [loading, setLoading] = useState(true);
+  // Re-read in flight while the existing rows stay visible.
+  const [refreshing, setRefreshing] = useState(false);
   const [inspectData, setInspectData] = useState<any>(null);
   const [inspectModalOpen, setInspectModalOpen] = useState(false);
   const [createModalOpen, setCreateModalOpen] = useState(false);
@@ -67,7 +70,14 @@ export const Networks = () => {
   const [newNetworkName, setNewNetworkName] = useState('');
   const [newNetworkDriver, setNewNetworkDriver] = useState('bridge');
 
-  const fetchNetworks = async () => {
+  const fetchNetworks = async (opts: { background?: boolean } = {}) => {
+    // `background` is the Refresh path: keep the rows on screen and signal with
+    // the busy bar, rather than blanking a table mid-read. Also disables the
+    // button while a refresh is in flight so it cannot be stacked.
+    if (opts.background) {
+      if (refreshing) return;
+      setRefreshing(true);
+    }
     try {
       if (!currentHost) return;
       const endpoint = `/agents/${currentHost.id}/networks`;
@@ -75,8 +85,10 @@ export const Networks = () => {
       setNetworks(data || []);
     } catch (error) {
       console.error("Failed to fetch networks", error);
+      if (opts.background) toast.error('Failed to refresh networks');
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   };
 
@@ -306,16 +318,18 @@ export const Networks = () => {
                 Prune
             </button>
             <button
-                onClick={fetchNetworks}
-                className="inline-flex h-8 items-center gap-2 text-xs font-medium px-3.5 rounded-lg border border-border text-ink-muted hover:bg-elevated dark:hover:bg-surface/5 transition-colors"
+                onClick={() => fetchNetworks({ background: true })}
+                disabled={refreshing}
+                className="inline-flex h-8 items-center gap-2 text-xs font-medium px-3.5 rounded-lg border border-border text-ink-muted hover:bg-elevated dark:hover:bg-surface/5 transition-colors disabled:opacity-60"
             >
-                <ArrowPathIcon className="w-4 h-4" />
+                <ArrowPathIcon className={clsx('w-4 h-4', refreshing && 'animate-spin')} />
                 Refresh
             </button>
         </div>
       </div>
 
       {/* Network Table */}
+      <BusyTable busy={refreshing} label="Refreshing networks">
       <GlassCard className="overflow-hidden p-0">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm text-ink-muted">
@@ -437,6 +451,7 @@ export const Networks = () => {
             </table>
           </div>
       </GlassCard>
+      </BusyTable>
 
       <Pagination
         currentPage={page}

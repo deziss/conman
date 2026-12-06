@@ -92,6 +92,59 @@ import { buttonVariants, controlBase, focusRing, navItem, inlineLink, sectionLab
 `navItem` draws the 2px copper left bar on the active item; there is exactly one
 active-nav style in the app now, and it used to be eight.
 
+## Loading states
+
+Every page fetches something. What it paints while that request is in flight is a
+design decision, and getting it wrong is worse than ugly — it is a false report
+about the fleet. The rules:
+
+**Never paint a value you have not got.** A counter initialised to `0` and
+updated later reports "0 OOM kills" about a fleet that may have several. A list
+initialised to `[]` and rendered through an empty-state reports "No networks
+found" while the request is still on the wire, and "Container not found" while
+the host list that resolves the id is still loading. Placeholder the value, or
+withhold the empty state — `useHost().loading` exists precisely so a page can
+tell "the fleet is empty" apart from "the fleet is unknown".
+
+**First load and refresh are different.** Nothing on screen yet earns a skeleton
+(`LoadingState`, or `SkeletonRow` inside a table). Rows already present must
+survive a refresh: wrap the table in `BusyTable` and let the Refresh button spin.
+Replacing a table with grey boxes for the duration of a re-read destroys the row
+the operator was reading, which is why the refresh used to be a no-op — people
+dared not press it.
+
+**One indicator per request, not per cell.** A `GET /system/df` fills the size of
+24 volumes. Twenty-four spinners imply twenty-four requests and make the table
+look broken; the indicator belongs on the column header. While a value is
+pending, draw `—` (pending), never `N/A` (unavailable) — the two read the same
+and the wrong one invites a reload that starts another expensive scan.
+
+**Distinguish "pending" from "unavailable" from "empty".** They are three
+different sentences and operators act on each differently.
+
+```tsx
+import { SkeletonBar, SkeletonRow, BusyTable } from '../components/ui/Skeleton';
+
+<SkeletonBar label="Loading OOM kill count" className="h-7 w-12" />   // announced
+<SkeletonBar className="h-4 w-24" />                                   // decorative
+<BusyTable busy={refreshing} label="Loading volumes...">{table}</BusyTable>
+```
+
+`SkeletonBar` announces itself (`role="status"`) when given a `label`, and is
+`aria-hidden` without one, so a screen reader hears "Loading OOM kill count"
+rather than a wall of shimmering divs. `BusyTable` sets `aria-busy` and adds a
+`sr-only` live region; it deliberately does not hide its children.
+
+The shimmer is `animate-shimmer` in `index.css`, and the travelling indeterminate
+bar in `BusyTable` is `animate-track-indeterminate`. They are not
+interchangeable: `animate-shimmer` paints a `::after` gradient over a
+`position: relative` box, so putting it on a child bar produces something that
+never moves.
+
+**A request in flight must not outlive the modal.** `✕`, Escape and backdrop
+click are all disabled while a deploy, registration or save is running. Dismissing
+a modal mid-write abandons an operation the operator cannot see the result of.
+
 ## Colours in JavaScript
 
 Terminal themes and chart strokes cannot take Tailwind classes. Read the live

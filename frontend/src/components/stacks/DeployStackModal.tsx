@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { DocumentTextIcon, ExclamationTriangleIcon } from '@heroicons/react/24/solid';
+import { ArrowPathIcon, DocumentTextIcon, ExclamationTriangleIcon } from '@heroicons/react/24/solid';
 import api from '../../services/api';
 import toast from 'react-hot-toast';
 import { StackFilesEditor } from './StackFilesEditor';
@@ -128,8 +128,11 @@ export const DeployStackModal: React.FC<DeployStackModalProps> = ({
                         <h2 className="text-lg font-bold text-ink">Deploy New Stack</h2>
                     </div>
                     <button
-                        onClick={onClose}
-                        className="text-ink-muted hover:text-ink text-sm p-1 rounded-md"
+                        onClick={() => { if (!submitting) onClose(); }}
+                        disabled={submitting}
+                        aria-label={submitting ? 'Close (disabled while deploying)' : 'Close'}
+                        title={submitting ? 'Wait for the deploy to finish or fail' : undefined}
+                        className="text-ink-muted hover:text-ink text-sm p-1 rounded-md disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                         ✕
                     </button>
@@ -227,9 +230,10 @@ export const DeployStackModal: React.FC<DeployStackModalProps> = ({
                     <button
                         onClick={handleCreate}
                         disabled={submitting}
-                        className="px-5 py-2 bg-copper hover:bg-copper-strong text-copper-on rounded-lg text-xs font-semibold shadow-md shadow-copper/20 transition-all disabled:opacity-60"
+                        className="px-5 py-2 bg-copper hover:bg-copper-strong text-copper-on rounded-lg text-xs font-semibold shadow-md shadow-copper/20 transition-all disabled:opacity-60 inline-flex items-center gap-2"
                     >
-                        Deploy Stack
+                        {submitting && <ArrowPathIcon className="w-3.5 h-3.5 animate-spin" />}
+                        {submitting ? 'Deploying…' : 'Deploy Stack'}
                     </button>
                 </div>
             </div>

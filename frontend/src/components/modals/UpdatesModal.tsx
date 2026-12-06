@@ -20,9 +20,31 @@ interface UpdatesModalProps {
 export const UpdatesModal: React.FC<UpdatesModalProps> = ({ isOpen, onClose }) => {
     const releases = [
         {
-            version: 'v1.5.0',
+            version: 'v1.6.0',
             date: 'December 2026',
             badge: 'Current Version',
+            features: [
+                {
+                    icon: BellAlertIcon,
+                    title: 'The dashboard says when it does not know',
+                    desc: 'Pages that showed a confident zero, a false "not found", or a blank panel while their request was in flight now show a real loading state. Refreshing keeps the rows you are reading and reports the re-read instead of blanking the table.'
+                },
+                {
+                    icon: ServerStackIcon,
+                    title: 'A stack carries the files it mounts',
+                    desc: 'Deploy and reconfigure can now write the config files, certificate directories and seed assets a compose project bind-mounts, and every write is rolled back if the deploy fails. Before this, a missing bind-mount source became a silently created empty directory.'
+                },
+                {
+                    icon: ShieldCheckIcon,
+                    title: 'Real volume sizes on a licensed plan',
+                    desc: 'The SIZE column no longer reads N/A on an enterprise licence. Disk usage is fetched independently of the volume list, so a late-arriving licence entitlement or a slow scan can no longer decide the answer for you.'
+                }
+            ]
+        },
+        {
+            version: 'v1.5.0',
+            date: 'December 2026',
+            badge: 'Previous',
             features: [
                 {
                     icon: ShieldCheckIcon,

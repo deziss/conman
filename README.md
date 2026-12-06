@@ -221,7 +221,7 @@ sudo vi /etc/conman-agent/agent.env            # set CONMAN_SERVER_URL and CONMA
 sudo systemctl enable --now conman-agent
 ```
 
-`.deb`/`.rpm` files are attached starting with the next release tagged (tags up to `v1.5.0` shipped container images only) and are amd64 only; on arm64, or on a release with no packages attached, run the `ghcr.io/deziss/conman-agent` image instead. Full details in [Installation](docs/INSTALLATION.md#agent-installation).
+`.deb`/`.rpm` files are attached from `v1.6.0` onward (tags up to `v1.5.0` shipped container images only) and are amd64 only; on arm64, or on a release with no packages attached, run the `ghcr.io/deziss/conman-agent` image instead. Full details in [Installation](docs/INSTALLATION.md#agent-installation).
 
 `CONMAN_SERVER_TOKEN` must match the server's `AGENT_TOKEN` (at least 32 characters). Add the agent's advertised hostname/IP to `AGENT_SCRAPE_ALLOWLIST`. Use HTTPS for remote agents; the simple Compose setup opts into HTTP only for its private local network. The agent detects the container runtime by itself; set `RUNTIME_TYPE` only if you want to force one. It shows up in the dashboard within a few seconds.
 

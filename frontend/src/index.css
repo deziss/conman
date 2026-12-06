@@ -52,6 +52,22 @@
   }
 }
 
+/* Travelling indeterminate bar: unlike .animate-shimmer (a fixed overlay that
+   slides *inside* its own box), this translates a short child across a track,
+   which is what an "operation in progress, unknown duration" strip needs. */
+@keyframes trackIndeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(400%);
+  }
+}
+
+.animate-track-indeterminate {
+  animation: trackIndeterminate 1.4s cubic-bezier(0.65, 0.05, 0.36, 1) infinite;
+}
+
 .animate-shimmer {
   position: relative;
   overflow: hidden;

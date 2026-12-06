@@ -13,6 +13,7 @@ import { ActivityTimeline } from '../components/ActivityTimeline';
 import { useHost } from '../contexts/HostContext';
 import type { ActivityStats } from '../types/activity';
 import { accessNotice, isAccessBlocked, resolveAccessState, type AccessState } from '../utils/accessState';
+import { SkeletonBar } from '../components/ui/Skeleton';
 
 export const Activities = () => {
   const { currentHost, hosts } = useHost();
@@ -26,6 +27,11 @@ export const Activities = () => {
   const [accessState, setAccessState] = useState<AccessState>('ok');
   const accessBlocked = isAccessBlocked(accessState);
   const accessNoticeData = accessNotice(accessState);
+  // The stats start at zero, and "0 OOM kills" is exactly as loud as a real
+  // clean day. Track whether the first response landed so the cards can show
+  // "unknown" instead of a confident, wrong zero. The 10s poller deliberately
+  // does not reset this: once numbers are on screen they should stay.
+  const [statsLoaded, setStatsLoaded] = useState(false);
 
   useEffect(() => {
     if (currentHost) {
@@ -41,6 +47,7 @@ export const Activities = () => {
       }
       const { data } = await api.get<ActivityStats>('/activities/stats', { params });
       if (data) setStats(data);
+      setStatsLoaded(true);
       setAccessState('ok');
     } catch (err) {
       const state = resolveAccessState(err);
@@ -54,6 +61,10 @@ export const Activities = () => {
   useEffect(() => {
     // A denied stats call must not be re-tried every 10s.
     if (accessBlocked) return;
+    // Switching hosts makes the current numbers wrong for the new selection;
+    // show "unknown" until that host's stats land. This runs only on
+    // selection change, not on the 10s poll, so loaded numbers don't blink.
+    setStatsLoaded(false);
     fetchStats();
     const interval = setInterval(fetchStats, 10000);
     return () => clearInterval(interval);
@@ -115,7 +126,7 @@ export const Activities = () => {
           <div>
             <span className="text-xs font-semibold text-ink-muted uppercase tracking-wider">Total Events (24h)</span>
             <div className="text-2xl font-bold text-ink mt-1">
-              {stats.total_24h.toLocaleString()}
+              {statsLoaded ? stats.total_24h.toLocaleString() : <SkeletonBar className="h-7 w-20" label="Loading event count" />}
             </div>
           </div>
           <div className="p-3 bg-info/10 text-info rounded-xl border border-info/30 dark:border-info/20">
@@ -128,8 +139,12 @@ export const Activities = () => {
           <div>
             <span className="text-xs font-semibold text-ink-muted uppercase tracking-wider">OOM Killed (24h)</span>
             <div className="text-2xl font-bold text-critical mt-1 flex items-center gap-2">
-              <span>{stats.oom_kills}</span>
-              {stats.oom_kills > 0 && (
+              {statsLoaded ? (
+                <span>{stats.oom_kills}</span>
+              ) : (
+                <SkeletonBar className="h-7 w-8" label="Loading OOM kill count" />
+              )}
+              {statsLoaded && stats.oom_kills > 0 && (
                 <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-critical/10 dark:bg-critical/20 text-critical">
                   Critical
                 </span>
@@ -146,7 +161,7 @@ export const Activities = () => {
           <div>
             <span className="text-xs font-semibold text-ink-muted uppercase tracking-wider">Container Crashes</span>
             <div className="text-2xl font-bold text-warning mt-1">
-              {stats.crashes}
+              {statsLoaded ? stats.crashes : <SkeletonBar className="h-7 w-8" label="Loading crash count" />}
             </div>
           </div>
           <div className="p-3 bg-warning/10 text-warning rounded-xl border border-warning/30 dark:border-warning/20">
@@ -159,7 +174,7 @@ export const Activities = () => {
           <div>
             <span className="text-xs font-semibold text-ink-muted uppercase tracking-wider">User UI Actions</span>
             <div className="text-2xl font-bold text-copper mt-1">
-              {stats.user_actions}
+              {statsLoaded ? stats.user_actions : <SkeletonBar className="h-7 w-8" label="Loading action count" />}
             </div>
           </div>
           <div className="p-3 bg-copper/10 text-copper rounded-xl border border-copper/30 dark:border-copper/20">

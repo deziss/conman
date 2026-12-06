@@ -119,7 +119,12 @@ export const ImageDetailsPage = () => {
 
     useEffect(() => {
         const fetchImage = async () => {
-            if (!id) return;
+            if (!id) {
+                // Nothing to ask; without this the early return skips the
+                // `finally` and the page spins forever.
+                setLoading(false);
+                return;
+            }
             setLoading(true);
             setFetchError(null);
             try {
@@ -509,6 +514,21 @@ export const ImageDetailsPage = () => {
                                 Configure in Settings
                             </button>
                         </div>
+                    </div>
+                )}
+
+                {/* Body State: Reading an existing report. Distinct from
+                    "No Security Scan Found": this is a GET that can take a while
+                    on a large image, and while it runs none of the other body
+                    states render, which left the whole panel blank — indistinguishable
+                    from a scanner that is switched off. */}
+                {!isScanning && trivySecurityEnabled && !scanReport && loadingReport && (
+                    <div className="py-12 flex flex-col items-center justify-center text-center" role="status">
+                        <div className="w-12 h-12 rounded-full border-4 border-ice/20 border-t-ice animate-spin" />
+                        <h4 className="text-base font-medium text-ink mt-4">Loading Security Report</h4>
+                        <p className="text-sm text-ink-muted mt-1 max-w-md">
+                            Reading the stored Trivy results for this image.
+                        </p>
                     </div>
                 )}
 

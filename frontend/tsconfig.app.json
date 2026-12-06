@@ -39,6 +39,7 @@
     "src/lib/sidebar.test.ts",
     "src/lib/hover.test.ts",
     "src/stackTimeouts.test.ts",
+    "src/releaseVersion.test.ts",
     "src/lib/themeBootstrap.test.ts"
   ]
 }

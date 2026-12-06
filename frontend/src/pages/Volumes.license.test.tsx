@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import '@testing-library/jest-dom';
 
@@ -174,5 +174,58 @@ describe('Volumes size-column entitlement', () => {
         render(<Volumes />);
         await waitFor(() => expect(screen.getByText('0 B')).toBeInTheDocument());
         expect(screen.queryByText('N/A')).not.toBeInTheDocument();
+    });
+
+    it('shows the size column as pending, not N/A, while the scan runs', async () => {
+        // The scan takes seconds against a real host. "N/A" is the wording for a
+        // size that cannot be known, so showing it during the scan tells the
+        // operator the answer is "unavailable" when the truth is "still working"
+        // - and invites a reload that starts a second expensive scan.
+        features.add('volume_sizes');
+        let resolveDf: (v: unknown) => void = () => {};
+        get.mockImplementation((url: string) =>
+            String(url).includes('/system/df')
+                ? new Promise(resolve => { resolveDf = resolve; })
+                : Promise.resolve({ data: volumesPayload }));
+
+        render(<Volumes />);
+        await waitFor(() => expect(screen.getByText('pg_data')).toBeInTheDocument());
+
+        // The row is listed, so the table is usable while the number is pending.
+        expect(screen.getByRole('status', { name: /scanning host disk usage/i })).toBeInTheDocument();
+        expect(screen.getByText('\u2014')).toBeInTheDocument();
+        expect(screen.queryByText('N/A')).not.toBeInTheDocument();
+
+        resolveDf({ data: dfWithSize });
+        await waitFor(() => expect(screen.getByText('72 B')).toBeInTheDocument());
+        expect(screen.queryByRole('status', { name: /scanning host disk usage/i })).not.toBeInTheDocument();
+    });
+
+    it('keeps the rows on screen and marks the table busy when refreshing', async () => {
+        features.add('volume_sizes');
+        render(<Volumes />);
+        // Default mock resolves immediately, so there is a rendered table to refresh.
+        await waitFor(() => expect(screen.getByText('pg_data')).toBeInTheDocument());
+
+        // Now make the *next* list call hang and hit Refresh.
+        let hang: (v: unknown) => void = () => {};
+        get.mockImplementation((url: string) =>
+            String(url).includes('/system/df')
+                ? Promise.resolve({ data: { Volumes: [] } })
+                : new Promise(resolve => { hang = resolve; }));
+
+        fireEvent.click(screen.getByRole('button', { name: /^refresh$/i }));
+
+        // A full skeleton here would destroy the row the operator was reading, so
+        // it stays visible while the table reports itself busy.
+        expect(screen.getByText('pg_data')).toBeInTheDocument();
+
+        const table = screen.getByRole('table');
+        await waitFor(() => expect(table.closest('[aria-busy="true"]')).not.toBeNull());
+
+        hang({ data: volumesPayload });
+        await waitFor(() =>
+            expect(screen.getByRole('table').closest('[aria-busy="true"]')).toBeNull(),
+        );
     });
 });

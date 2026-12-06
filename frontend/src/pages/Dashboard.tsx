@@ -18,6 +18,7 @@ import { clsx } from 'clsx';
 import { actionArrow, inlineAction } from '../lib/ui';
 import { AddHostModal } from '../components/AddHostModal';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
+import { SkeletonRow } from '../components/ui/Skeleton';
 
 // -- Linear Progress Bar Component --
 const LinearProgress = ({ percent, color }: { percent: number, color: string }) => {
@@ -178,7 +179,13 @@ export const Dashboard = () => {
     const navigate = useNavigate();
     const { refreshInterval } = useSettings();
     const { currentHost } = useHost();
-    const [, setLoading] = useState(true);
+    // `loading` is deliberately a *first load* flag, not a per-request flag: the
+    // poller below calls fetchData() on an interval, and re-arming a spinner
+    // every tick would blank a dashboard an operator is actively reading. It
+    // used to be `const [, setLoading]`, whose value was never read, so the
+    // "No containers found" / "No images found" rows flashed during the initial
+    // multi-second load and looked like an empty fleet.
+    const [loading, setLoading] = useState(true);
     const [, setSystemInfo] = useState<any>(null);
     const [, setSystemStats] = useState<any>(null); 
     
@@ -190,7 +197,9 @@ export const Dashboard = () => {
 
     useEffect(() => {
         const fetchData = async () => {
-             setLoading(true);
+             // No setLoading(true) here on purpose. `loading` starts true and is
+             // cleared in `finally`, which gives exactly "first load in flight";
+             // re-arming it would make every poll flash a skeleton.
              try {
                 // Fetch all agents for environment list
                 const envRes = await api.get('/agents').catch(() => ({ data: [] }));
@@ -226,6 +235,13 @@ export const Dashboard = () => {
 
         return () => clearInterval(interval);
     }, [refreshInterval, currentHost]);
+
+    // A host switch swaps the whole dataset, so the previous host's rows are
+    // momentarily wrong rather than merely stale. Re-arm the first-load flag on
+    // host change only — never on the poll.
+    useEffect(() => {
+        setLoading(true);
+    }, [currentHost]);
 
     // Derived States
     const recentContainers = [...containers].slice(0, 5); 
@@ -382,9 +398,11 @@ export const Dashboard = () => {
                                         </td>
                                     </tr>
                                 ))}
-                                {recentContainers.length === 0 && (
+                                {loading ? (
+                                    <SkeletonRow columns={4} label="Loading containers" />
+                                ) : recentContainers.length === 0 ? (
                                     <tr><td colSpan={4} className="text-center py-6 text-ink-muted">No containers found</td></tr>
-                                )}
+                                ) : null}
                             </tbody>
                         </table>
                     </GlassCard>
@@ -439,9 +457,11 @@ export const Dashboard = () => {
                                         </td>
                                     </tr>
                                 ))}
-                                {largestImages.length === 0 && (
+                                {loading ? (
+                                    <SkeletonRow columns={4} label="Loading images" />
+                                ) : largestImages.length === 0 ? (
                                     <tr><td colSpan={4} className="text-center py-6 text-ink-muted">No images found</td></tr>
-                                )}
+                                ) : null}
                             </tbody>
                         </table>
                     </GlassCard>

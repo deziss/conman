@@ -272,6 +272,10 @@ export const ContainerDetails = () => {
     const { id } = useParams<{ id: string }>();
     const [container, setContainer] = useState<ContainerDetails | null>(null);
     const [loading, setLoading] = useState(true);
+    // Background refresh in flight *while* existing details are on screen. Kept
+    // separate from `loading` so the page can say "updating" without throwing
+    // away the view (and its log/terminal tabs) on every action.
+    const [refreshing, setRefreshing] = useState(false);
     const [cpuData, setCpuData] = useState<StatPoint[]>([]);
     const [memData, setMemData] = useState<StatPoint[]>([]);
     const [netData, setNetData] = useState<StatPoint[]>([]);
@@ -282,7 +286,7 @@ export const ContainerDetails = () => {
     const [adopting, setAdopting] = useState(false);
     const wsRef = useRef<WebSocket | null>(null);
 
-    const { currentHost } = useHost();
+    const { currentHost, loading: hostsLoading } = useHost();
     const { hasFeature } = useLicense();
     const liveTuningEntitled = hasFeature('live_tuning');
 
@@ -305,8 +309,19 @@ export const ContainerDetails = () => {
     };
 
     const fetchDetails = async () => {
-        if (!id || !currentHost) return;
-        setLoading(true);
+        if (!id || !currentHost) {
+            // Nothing to ask. Without clearing `loading` here this page sits on
+            // "Loading details..." forever when the fleet is empty or the saved
+            // host has been removed — the early return skipped the `finally`.
+            setLoading(false);
+            return;
+        }
+        // Blank the page only when there is nothing to show yet. Every action
+        // (start/stop/restart/tune) re-fetches, and wiping the page at that
+        // point unmounts the tab the operator is reading — logs, terminal and
+        // websocket subscriptions included — to say "Loading details...".
+        if (!container) setLoading(true);
+        else setRefreshing(true);
 
         try {
              // Unified API Fetch
@@ -329,6 +344,7 @@ export const ContainerDetails = () => {
             toast.error("Failed to load container details");
         } finally {
             setLoading(false);
+            setRefreshing(false);
         }
     };
 
@@ -475,8 +491,37 @@ export const ContainerDetails = () => {
         }
     };
 
-    if (loading) return <div className="text-center mt-20 text-ink-muted">Loading details...</div>;
-    if (!container) return <div className="text-center mt-20 text-ink-muted">Container not found</div>;
+    if (loading) {
+        return (
+            <div className="max-w-7xl mx-auto space-y-6 pb-20 animate-pulse" aria-busy="true">
+                <div className="h-9 w-72 rounded-lg bg-elevated" />
+                <div className="h-24 rounded-2xl bg-elevated" />
+                <div className="h-10 w-96 rounded-lg bg-elevated" />
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                    {Array.from({ length: 6 }).map((_, i) => (
+                        <div key={i} className="h-28 rounded-2xl bg-elevated" />
+                    ))}
+                </div>
+                <span className="sr-only">Loading container details…</span>
+            </div>
+        );
+    }
+    if (!container) {
+        // "Not found" is a claim about the fleet, so it cannot be made before
+        // the fleet is known: a hard refresh lands here with the host list
+        // still in flight, and the old code said "Container not found" about a
+        // container that was running fine the whole time.
+        if (hostsLoading || !currentHost) {
+            return (
+                <div className="max-w-7xl mx-auto space-y-6 pb-20 animate-pulse" aria-busy="true">
+                    <div className="h-9 w-72 rounded-lg bg-elevated" />
+                    <div className="h-24 rounded-2xl bg-elevated" />
+                    <span className="sr-only">Waiting for host selection…</span>
+                </div>
+            );
+        }
+        return <div className="text-center mt-20 text-ink-muted">Container not found</div>;
+    }
 
     const isRunning = container.State.Running;
 
@@ -500,6 +545,19 @@ export const ContainerDetails = () => {
                             )}>
                                 {container.State.Status}
                             </span>
+                            {refreshing && (
+                                // The detail refetch after start/stop/restart/tune no
+                                // longer blanks the page, so it has to say so here
+                                // instead — otherwise a stale view looks settled.
+                                <span
+                                    role="status"
+                                    className="px-2 py-0.5 text-xs font-medium rounded bg-ice/10 text-ice border border-ice/30 dark:border-ice/20 flex items-center gap-1"
+                                    title="Re-reading container state"
+                                >
+                                    <ArrowPathIcon className="w-3 h-3 animate-spin" />
+                                    Updating
+                                </span>
+                            )}
                             {isConmanSystemContainer(container.Name, container.Image) && (
                                 <span className="px-2 py-0.5 text-xs font-semibold rounded bg-ice/10 text-ice border border-ice/30 dark:border-ice/20 flex items-center gap-1" title="Protected: Conman System Container">
                                     <ShieldCheckIcon className="w-3.5 h-3.5 text-ice" />

@@ -40,13 +40,24 @@ const InfoItem = ({ icon: Icon, label, value }: { icon: any, label: string, valu
 export const NetworkDetailsPage = () => {
     const { id } = useParams();
     const navigate = useNavigate();
-    const { currentHost } = useHost();
+    // `hostsLoading` separates "the host list is still arriving after a hard
+    // refresh" from "there is no host to ask". Without it the early return in
+    // fetchNetwork leaves `loading` true and the page sits on "Loading network
+    // details..." forever when the fleet is empty or the saved host is gone.
+    const { currentHost, loading: hostsLoading } = useHost();
     const [network, setNetwork] = useState<any>(null);
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
         const fetchNetwork = async () => {
-            if (!id || !currentHost) return;
+            if (!id || !currentHost) {
+                // Nothing to ask. Clearing `loading` here is what stops this page
+                // spinning forever when the fleet is empty or the saved host is
+                // gone; before, the early return skipped the `finally`.
+                setLoading(false);
+                return;
+            }
+            setLoading(true);
             try {
                 // Unified API: Always use agent endpoint
                 const endpoint = `/agents/${currentHost.id}/networks`;
@@ -92,10 +103,17 @@ export const NetworkDetailsPage = () => {
         }
     };
 
-    if (loading) {
+    if (loading || hostsLoading) {
         return (
-            <div className="flex items-center justify-center h-full text-ink-muted animate-pulse">
-                Loading network details...
+            <div className="max-w-7xl mx-auto space-y-6 pb-20 animate-pulse" aria-busy="true">
+                <div className="h-8 w-48 rounded-lg bg-elevated" />
+                <div className="h-32 rounded-2xl bg-elevated" />
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    {Array.from({ length: 6 }).map((_, i) => (
+                        <div key={i} className="h-20 rounded-lg bg-elevated" />
+                    ))}
+                </div>
+                <span className="sr-only">Loading network details…</span>
             </div>
         );
     }

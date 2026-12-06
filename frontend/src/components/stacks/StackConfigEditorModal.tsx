@@ -272,7 +272,9 @@ export const StackConfigEditorModal: React.FC<StackConfigEditorModalProps> = ({
                         <button
                             type="button"
                             onClick={onClose}
-                            className="p-1.5 text-ink-muted hover:text-ink rounded-lg hover:bg-elevated transition-colors"
+                            disabled={saving}
+                            title={saving ? 'Wait for the save to finish' : undefined}
+                            className="p-1.5 text-ink-muted hover:text-ink rounded-lg hover:bg-elevated transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                         >
                             <XMarkIcon className="w-5 h-5" />
                         </button>
