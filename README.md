@@ -451,7 +451,7 @@ npx tsc -b && npx vitest run     # typecheck + unit tests
 > [!NOTE]
 > Use `tsc -b`, not `tsc --noEmit`. The root `tsconfig.json` is solution-style (`"files": []` plus `references`), and `--noEmit` does not follow project references — it type-checks nothing and always exits 0. CI and `npm run build` both use `tsc -b`.
 
-CI (`.github/workflows/ci.yml`) runs the backend, agent, and frontend checks on every push and pull request to `main`. Pushing a `v*` tag additionally publishes the `conman-server` and `conman-agent` images to GHCR (`.github/workflows/release.yml`) and the GitHub Release ships with them.
+CI (`.github/workflows/ci.yml`) runs the backend, agent, frontend, and release-tooling checks on every push and pull request to `main`. Pushing a `v*` tag additionally publishes the `conman-server` and `conman-agent` images to GHCR, builds the `.deb`/`.rpm` packages, and cuts the GitHub Release (`.github/workflows/release.yml`) — its notes come from that version's `CHANGELOG.md` section, so writing the entry is part of cutting a release. There is no manual step: if the entry is missing, the release fails rather than shipping placeholder notes.
 
 ## Documentation
 

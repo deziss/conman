@@ -431,10 +431,21 @@ Until it changes, do not describe the agent as permissively licensed.
   including `v1.5.0` attached no `.deb`/`.rpm` files at all — the release
   workflow built only container images, while `INSTALLATION.md` told Debian and
   RHEL users to `dpkg -i` a package that was never published. A `packages` job
-  now builds them and uploads them to the release (creating a *draft* release if
-  the tag has no release object, so hand-authored release notes are never
-  overwritten). If a tag predates this change, the download is a 404 and the
-  container image is the supported path.
+  now builds them and uploads them to the release. If a tag predates this change,
+  the download is a 404 and the container image is the supported path.
+- **A tag publishes the release; it does not leave one for review.**
+  `scripts/publish-release.sh` takes the title and body from `CHANGELOG.md` and
+  publishes. Previously the workflow created a *draft* with placeholder notes
+  when the tag had no release object, and nothing published it — so
+  `/releases/latest`, which the install snippet in `README.md` and
+  `INSTALLATION.md` is built on, kept answering with the *previous* version while
+  CI was green. `v1.6.0` was published by hand for exactly this reason. The
+  guarantees now: a version with no `CHANGELOG.md` entry fails the job instead of
+  publishing a placeholder; packages are attached while the release is still a
+  draft and publishing is the last command, so a failure partway leaves a draft
+  rather than a live release whose documented download 404s; and existing
+  hand-written notes are never overwritten on a `workflow_dispatch` republish,
+  only an empty body or the old placeholder text is replaced.
 - **Releases are gated on tests.** `release.yml` runs a `test` job (backend and
   agent `go vet` + `go test`, dashboard `tsc -b` + `vitest`) and both `images`
   and `packages` declare `needs: test`. Pushing a tag can no longer publish an

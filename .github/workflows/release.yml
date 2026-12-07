@@ -84,6 +84,15 @@ jobs:
           npx tsc -b
           npx vitest run
 
+      # The scripts that run in the `packages` job are tested here too. A broken
+      # publish-release.sh discovered in `packages` fails after both images have
+      # already been pushed, and a script that exits non-zero *before* publishing
+      # is exactly the outcome this job exists to prevent.
+      - name: Release tooling tests
+        run: |
+          bash scripts/release-notes.test.sh
+          bash scripts/publish-release.test.sh
+
   images:
     name: Build & push ${{ matrix.image }}
     needs: test
@@ -236,12 +245,22 @@ jobs:
           VERSION="${VERSION#v}" ./packaging/build-packages.sh
           ls -l dist/*.deb dist/*.rpm
 
-      # Releases on this repo are hand-authored with written release notes, so
-      # this must never overwrite them: it uploads assets only. If the tag has no
-      # release object yet (`git push --tags` alone does not create one), a *draft*
-      # is created so the assets are not lost and a human writes the notes before
-      # publishing — silently publishing an empty-notes release would be worse.
-      - name: Attach packages to release
+      # Notes come from CHANGELOG.md and the release is published, not drafted.
+      #
+      # The old behaviour created a *draft* with placeholder notes whenever no
+      # release object existed, which is how v1.6.0 shipped nothing to
+      # `releases/latest`: the documented install snippet kept handing users
+      # v1.5.0 packages, invisibly, on a green CI run. All the logic lives in
+      # scripts/publish-release.sh (covered by scripts/publish-release.test.sh
+      # with a stub `gh`) rather than inline here, because a step in YAML that
+      # silently no-ops is exactly the failure mode being fixed.
+      #
+      # Invariants the script holds: a missing CHANGELOG entry fails the job
+      # instead of publishing a placeholder; existing human-authored notes are
+      # never overwritten; packages are attached while still a draft and
+      # publishing is the final command, so any earlier failure leaves a draft
+      # rather than a live release whose documented download 404s.
+      - name: Publish release from CHANGELOG.md
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           INPUT_VERSION: ${{ inputs.version }}
@@ -250,17 +269,9 @@ jobs:
             # Releases are named vX.Y.Z. The dispatch input is a bare version, so
             # normalise to exactly one leading "v" rather than assuming the
             # operator's typing.
-            TAG="v${INPUT_VERSION#v}"
+            VERSION="${INPUT_VERSION#v}"
           else
-            TAG="$GITHUB_REF_NAME"
+            VERSION="${GITHUB_REF_NAME#v}"
           fi
-          echo "attaching packages to release $TAG"
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/*.deb dist/*.rpm --clobber --repo "$GITHUB_REPOSITORY"
-          else
-            echo "::warning::no release exists for $TAG; creating a draft so the packages are not lost"
-            gh release create "$TAG" dist/*.deb dist/*.rpm \
-              --repo "$GITHUB_REPOSITORY" --draft \
-              --title "$TAG" \
-              --notes "Automated build. Replace these notes with the CHANGELOG entry for $TAG before publishing."
-          fi
+          [ -n "$VERSION" ] || { echo "::error::could not determine the version"; exit 1; }
+          bash scripts/publish-release.sh "$VERSION" dist/*.deb dist/*.rpm

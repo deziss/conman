@@ -41,6 +41,24 @@ jobs:
         working-directory: agent
         run: go test ./...
 
+  # The release workflow publishes GitHub Releases with two bash scripts, and a
+  # broken one fails at release time — after the tag is pushed and the images are
+  # built — which is the worst time to find out. Worse, the historical failure mode
+  # was silent: a draft release keeps CI green while `releases/latest` goes on
+  # serving the previous version, which is how v1.5.0 stayed "Latest" after v1.6.0
+  # shipped. Both suites stub `gh` and need nothing but bash, so they run here.
+  # (The mutation harnesses are not in CI: they take minutes and only matter when
+  # the suites themselves change.)
+  release-tooling:
+    name: Release tooling
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: release-notes.sh test suite
+        run: bash scripts/release-notes.test.sh
+      - name: publish-release.sh test suite
+        run: bash scripts/publish-release.test.sh
+
   frontend:
     name: Frontend (tsc + vitest)
     runs-on: ubuntu-latest
