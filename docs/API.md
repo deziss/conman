@@ -97,7 +97,7 @@ running container to a release tag. Returns `Cache-Control: no-store`.
 ```json
 {
     "app": "conman-server",
-    "version": "1.6.0"
+    "version": "1.7.0"
 }
 ```
 
@@ -175,7 +175,7 @@ List all registered agents.
         },
         "status": "healthy",
         "runtime_type": "docker",
-        "agent_version": "1.6.0",
+        "agent_version": "1.7.0",
         "last_heartbeat": "2026-04-08T10:00:00Z",
         "containers": [...],
         "images": [...]

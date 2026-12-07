@@ -20,9 +20,26 @@ interface UpdatesModalProps {
 export const UpdatesModal: React.FC<UpdatesModalProps> = ({ isOpen, onClose }) => {
     const releases = [
         {
-            version: 'v1.6.0',
+            version: 'v1.7.0',
             date: 'December 2026',
             badge: 'Current Version',
+            features: [
+                {
+                    icon: ShieldCheckIcon,
+                    title: 'The release publishes itself',
+                    desc: 'Pushing a tag now writes the GitHub Release from CHANGELOG.md and publishes it. Before this, releases were created as drafts with placeholder notes, which is why the installer links kept handing out the previous version for two releases without anyone noticing.'
+                },
+                {
+                    icon: BellAlertIcon,
+                    title: 'The v1.4.0 security notes are back',
+                    desc: 'That release\u2019s changelog entry had been deleted when v1.5.0 was cut, so the hardening notes for the unauthenticated agent scrape port were missing from the documented history. Restored, and a release can no longer publish without its entry.'
+                }
+            ]
+        },
+        {
+            version: 'v1.6.0',
+            date: 'December 2026',
+            badge: 'Previous',
             features: [
                 {
                     icon: BellAlertIcon,
