@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { GlassCard } from '../components/ui/GlassCard';
 import { 
     CpuChipIcon, 
@@ -20,6 +20,8 @@ import { actionArrow, inlineAction } from '../lib/ui';
 import { AddHostModal } from '../components/AddHostModal';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { SkeletonRow } from '../components/ui/Skeleton';
+import { HistoryPanel } from '../components/dashboard/HistoryPanel';
+import { useCache } from '../contexts/CacheContext';
 
 // -- Linear Progress Bar Component --
 const LinearProgress = ({ percent, color }: { percent: number, color: string }) => {
@@ -198,11 +200,10 @@ export const Dashboard = () => {
     const [remoteEnvs, setRemoteEnvs] = useState<any[]>([]);
     const [showAddHost, setShowAddHost] = useState(false);
 
-    useEffect(() => {
-        const fetchData = async () => {
-             // No setLoading(true) here on purpose. `loading` starts true and is
-             // cleared in `finally`, which gives exactly "first load in flight";
-             // re-arming it would make every poll flash a skeleton.
+    // No setLoading(true) here on purpose. `loading` starts true and is
+    // cleared in `finally`, which gives exactly "first load in flight";
+    // re-arming it would make every poll flash a skeleton.
+    const fetchData = useCallback(async () => {
              try {
                 // Fetch all agents for environment list
                 const envRes = await api.get('/agents').catch(() => ({ data: [] }));
@@ -229,7 +230,9 @@ export const Dashboard = () => {
              } finally {
                  setLoading(false);
              }
-        };
+    }, [currentHost]);
+
+    useEffect(() => {
         fetchData();
 
         const interval = setInterval(() => {
@@ -237,7 +240,7 @@ export const Dashboard = () => {
         }, refreshInterval);
 
         return () => clearInterval(interval);
-    }, [refreshInterval, currentHost]);
+    }, [refreshInterval, fetchData]);
 
     // A host switch swaps the whole dataset, so the previous host's rows are
     // momentarily wrong rather than merely stale. Re-arm the first-load flag on
@@ -260,6 +263,8 @@ export const Dashboard = () => {
 
     const [confirmPrune, setConfirmPrune] = useState(false);
     const [isPruning, setIsPruning] = useState(false);
+    const [historyKey, setHistoryKey] = useState(0);
+    const { invalidateHost } = useCache();
 
     const handleSystemPrune = async () => {
         if (!currentHost) return;
@@ -272,7 +277,10 @@ export const Dashboard = () => {
             const { data } = await api.post(`/agents/${currentHost.id}/system/prune`);
             const space = ((data?.containers_space || 0) + (data?.images_space || 0) + (data?.volumes_space || 0)) / 1024 / 1024;
             toast.success(`System pruned, reclaimed ${space.toFixed(1)} MB`);
-        } catch { 
+            invalidateHost(currentHost.id);
+            await fetchData();
+            setHistoryKey(k => k + 1);
+        } catch {
             toast.error('Failed to system prune'); 
         } finally {
             setIsPruning(false);
@@ -354,6 +362,9 @@ export const Dashboard = () => {
                     </GlassCard>
                 </div>
             </div>
+
+            {/* History (all tiers) */}
+            <HistoryPanel agentId={currentHost?.id} refreshKey={historyKey} />
 
             {/* Resources Grid */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">

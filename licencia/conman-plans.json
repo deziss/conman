@@ -79,7 +79,8 @@
           "workloads": true,
           "log_aggregation": true,
           "swarm": true,
-          "replica_groups": true
+          "replica_groups": true,
+          "reports": true
         },
         "limits": {
           "max_hosts": 10,
@@ -123,7 +124,8 @@
           "workloads": true,
           "log_aggregation": true,
           "swarm": true,
-          "replica_groups": true
+          "replica_groups": true,
+          "reports": true
         },
         "limits": {},
         "metered": {},

@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"log"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -42,6 +43,14 @@ type Config struct {
 	LogFanoutBufferLines int    `mapstructure:"LOG_FANOUT_BUFFER_LINES"`
 	LogFanoutIdleTTL     string `mapstructure:"LOG_FANOUT_IDLE_TTL"`
 	LogFanoutMaxHubs     int    `mapstructure:"LOG_FANOUT_MAX_HUBS"`
+	// Agent history (see internal/tsdb). MetricsBackend is "sql" (default) or
+	// "clickhouse" (not built yet). MetricsDatabaseDSN, when set, puts history on
+	// a separate PostgreSQL/TimescaleDB server. Retention values use "7d" style.
+	MetricsBackend      string `mapstructure:"METRICS_BACKEND"`
+	MetricsDatabaseDSN  string `mapstructure:"METRICS_DATABASE_DSN"`
+	MetricsRetentionRaw string `mapstructure:"METRICS_RETENTION_RAW"`
+	MetricsRetention5m  string `mapstructure:"METRICS_RETENTION_5M"`
+	MetricsRetention1h  string `mapstructure:"METRICS_RETENTION_1H"`
 }
 
 var AppConfig *Config
@@ -89,6 +98,11 @@ func LoadConfig() {
 	// sink would let anyone mark alerts as delivered.
 	viper.SetDefault("COM0_WEBHOOK_SECRET", "")
 	viper.SetDefault("METRICS_PUBLIC", false)
+	viper.SetDefault("METRICS_BACKEND", "sql")
+	viper.SetDefault("METRICS_DATABASE_DSN", "")
+	viper.SetDefault("METRICS_RETENTION_RAW", "7d")
+	viper.SetDefault("METRICS_RETENTION_5M", "90d")
+	viper.SetDefault("METRICS_RETENTION_1H", "400d")
 	// Offline scanning: when true, Trivy reads only the vulnerability database
 	// already in its cache volume and never tries to download one. On a host
 	// with no egress the default (false) makes every scan burn the full timeout
@@ -187,4 +201,22 @@ func (c *Config) LogFanoutSettings() (bufferLines int, idleTTL time.Duration, ma
 		return 0, 0, 0, fmt.Errorf("LOG_FANOUT_MAX_HUBS must be between 1 and 1000, got %d", c.LogFanoutMaxHubs)
 	}
 	return c.LogFanoutBufferLines, idleTTL, c.LogFanoutMaxHubs, nil
+}
+
+// ParseRetention parses a retention such as "7d", "400d", "12h" or "90m".
+// Days are accepted as a suffix because Go's time.ParseDuration stops at hours.
+func ParseRetention(v string) (time.Duration, error) {
+	v = strings.TrimSpace(v)
+	if strings.HasSuffix(v, "d") {
+		n, err := strconv.Atoi(strings.TrimSuffix(v, "d"))
+		if err != nil || n <= 0 {
+			return 0, fmt.Errorf("invalid retention %q: want a positive number of days such as 7d", v)
+		}
+		return time.Duration(n) * 24 * time.Hour, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("invalid retention %q: want a duration such as 7d, 12h", v)
+	}
+	return d, nil
 }

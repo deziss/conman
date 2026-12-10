@@ -420,6 +420,184 @@ Asks the Swarm daemon to roll the service back to its previous spec. Writes an a
 Text frames of log lines in the same `<rfc3339> <line>` form as container logs; `tail` defaults to `100`. The stream is relayed from the first manager that accepts it.
 
 Service changes are recorded as runtime events with `source: "swarm"` (listed under `/scopes/events`). The action is `task_running` when a service's running count rises, `task_shutdown` when it falls with its desired count, and `task_failed` when it falls while the desired count holds. One manager per cluster writes these events, so repeated reports do not duplicate them.
+## Reports and History
+
+Per-agent history and reports. Times are RFC3339 UTC in responses; `t` fields are
+Unix seconds.
+
+**Range parameters (all endpoints in this section):**
+- `range` -- one of `1h`, `3h`, `6h`, `12h`, `24h`, `7d`, `30d`. Default `24h`.
+- `from` and `to` -- RFC3339 instants, as an alternative to `range`.
+
+A request gets `400 {"error": "..."}` when `to` is not after `from`, a time cannot
+be parsed, or the span exceeds 400 days. Every response echoes `from`, `to` and
+`step` (seconds between points; `0` for snapshot reports).
+
+**Access:**
+- `GET /agents/{id}/history` requires the `reports:read` permission and no licence
+  feature, so it is available on every tier.
+- The `/reports/*` endpoints require the `reports:read` permission and the licence
+  feature `reports` (Pro and above). Community receives
+  `403 {"license_required":true,"feature":"reports"}`.
+
+The three list reports (`/reports/images`, `/reports/containers`,
+`/reports/volumes`) also accept `format=csv`, which returns `text/csv` as an
+attachment with one row per container, image event or volume.
+
+### GET /agents/{id}/history
+
+Time series for the agent: container counts by state, image, volume and network
+totals, Docker disk usage, and host CPU, memory, network and disk rates.
+
+**Query Parameters:** `range` or `from`/`to`.
+
+**Response (200):**
+```json
+{
+    "from": "2026-04-07T10:00:00Z",
+    "to": "2026-04-08T10:00:00Z",
+    "step": 300,
+    "source": "5m",
+    "series": {
+        "containers": [{"t": 1700000000, "total": 10, "running": 7, "stopped": 2, "paused": 0, "restarting": 1, "unhealthy": 0}],
+        "images": [{"t": 1700000000, "count": 40, "size": 123, "unused_count": 12, "unused_size": 45, "dangling_count": 3, "dangling_size": 9}],
+        "volumes": [{"t": 1700000000, "count": 8, "size": 1234, "unused_count": 2}],
+        "networks": [{"t": 1700000000, "count": 5}],
+        "disk": [{"t": 1700000000, "host_used": 1, "host_total": 2, "host_percent": 50.0, "images": 1, "containers": 1, "volumes": 1, "build_cache": 1}],
+        "host": [{"t": 1700000000, "cpu_percent": 12.5, "memory_percent": 40.1, "memory_used": 1, "net_rx_rate": 100.0, "net_tx_rate": 50.0, "disk_read_rate": 0, "disk_write_rate": 0, "gpu_util": null, "gpu_memory_used": null}]
+    }
+}
+```
+
+`source` is the tier the data was read from: `raw`, `5m` or `1h`. Sizes are in
+bytes and rates in bytes per second. The `gpu_*` fields are `null` when the host
+has no GPU. Any series may be an empty array.
+
+### GET /agents/{id}/reports/images
+
+Image activity and disk usage over the range. Licence feature `reports`.
+
+**Response (200), trimmed:**
+```json
+{
+    "from": "2026-04-07T10:00:00Z",
+    "to": "2026-04-08T10:00:00Z",
+    "step": 0,
+    "supported": {"build_cache": true, "disk_usage": true},
+    "summary": {
+        "built_count": 3, "built_size": 1, "pulled_count": 2, "loaded_count": 0,
+        "removed_count": 4, "removed_size": 1, "prune_runs": 1, "prune_reclaimed": 1,
+        "images_count": 40, "images_size": 1, "images_unique_size": 1, "layers_size": 1,
+        "unused_count": 12, "unused_size": 1, "dangling_count": 3, "dangling_size": 1
+    },
+    "build_cache": {"total_size": 1, "in_use_size": 1, "reclaimable_size": 1, "records": 10},
+    "events": [{"time": "2026-04-08T09:00:00Z", "image_id": "sha256:...", "ref": "app:1.2", "action": "pulled", "size": 1, "reclaimed": 0}],
+    "unused": [{"id": "sha256:...", "ref": "app:0.9", "size": 1, "created": 1700000000, "dangling": false}]
+}
+```
+
+`action` is one of `built`, `pulled`, `loaded`, `removed` or `pruned`. The
+`build_cache` object is also returned with its created, reused, removed and pruned
+counters, which are omitted here. Use `format=csv` to export the event list.
+
+### GET /agents/{id}/reports/containers
+
+Per-container uptime, restarts, warnings and resource statistics over the range.
+Licence feature `reports`.
+
+**Response (200), trimmed:**
+```json
+{
+    "from": "2026-04-07T10:00:00Z",
+    "to": "2026-04-08T10:00:00Z",
+    "step": 0,
+    "containers": [{
+        "id": "3f2a...",
+        "name": "nginx",
+        "image": "nginx:1.27",
+        "state": "running",
+        "health": "healthy",
+        "started_at": 1700000000,
+        "uptime_seconds": 3600,
+        "uptime_percent": 99.5,
+        "restarts": 2,
+        "restart_count_total": 5,
+        "warnings": [{"level": "warning", "code": "restarting", "message": "container restarted 2 times in the range"}],
+        "events": {"oom": 0, "crashes": 1, "unhealthy": 0, "restarts": 2, "kills": 0},
+        "cpu_percent": {"avg": 1.0, "min": 0.1, "max": 5.0},
+        "memory_bytes": {"avg": 1, "min": 1, "max": 1},
+        "memory_percent": {"avg": 1.0, "min": 1.0, "max": 1.0},
+        "disk_read_rate": {"avg": 0, "min": 0, "max": 0},
+        "disk_write_rate": {"avg": 0, "min": 0, "max": 0},
+        "net_rx_rate": {"avg": 0, "min": 0, "max": 0},
+        "net_tx_rate": {"avg": 0, "min": 0, "max": 0},
+        "gpu_percent": null,
+        "gpu_memory_bytes": null,
+        "size_rw": 0,
+        "samples": 360
+    }]
+}
+```
+
+`warnings[].level` is `error` or `warning`. `warnings[].code` is one of `unhealthy`,
+`restarting`, `exited_nonzero`, `oom_killed`, `restart_loop`, `high_memory` or
+`high_cpu`. Each statistic is an `{avg, min, max}` object, or `null` when the
+container has no samples in the range.
+
+### GET /agents/{id}/reports/containers/{cid}/series
+
+Raw or rolled-up points for one container, for charting. Licence feature `reports`.
+
+**Response (200), trimmed:**
+```json
+{
+    "from": "2026-04-07T10:00:00Z",
+    "to": "2026-04-08T10:00:00Z",
+    "step": 60,
+    "source": "raw",
+    "points": [{"t": 1700000000, "cpu_percent": 1.0, "memory_bytes": 1, "memory_percent": 1.0, "net_rx_rate": 0, "net_tx_rate": 0, "disk_read_rate": 0, "disk_write_rate": 0, "gpu_percent": null, "gpu_memory_bytes": null}]
+}
+```
+
+### GET /agents/{id}/reports/volumes
+
+Volume count, total size, growth and usage over the range. Licence feature `reports`.
+
+**Response (200), trimmed:**
+```json
+{
+    "from": "2026-04-07T10:00:00Z",
+    "to": "2026-04-08T10:00:00Z",
+    "step": 0,
+    "supported": {"sizes": true},
+    "summary": {"count": 8, "total_size": 1, "unused_count": 2, "unused_size": 1},
+    "volumes": [{
+        "name": "pgdata",
+        "driver": "local",
+        "mountpoint": "/var/lib/docker/volumes/pgdata/_data",
+        "size": 1,
+        "size_start": 1,
+        "growth": 0,
+        "ref_count": 1,
+        "used_by": [{"id": "3f2a...", "name": "db", "state": "running"}],
+        "unused": false
+    }]
+}
+```
+
+`size` is `-1` when the size is unknown.
+
+### Current state after proxied mutations
+
+The `POST` operations that change an agent's Docker state are proxied to the agent
+and now refresh that agent's stored state before the response is returned. This
+covers container start, stop, restart, remove and update; image pull and remove;
+volume and network create and remove; the prune endpoints and system prune; and
+network connect and duplicate. Clients that list containers, images, volumes or
+networks right after one of these calls see the change immediately. No client
+change is needed.
+
+---
 
 ## Replica groups (`/api/v1/replica-groups`)
 

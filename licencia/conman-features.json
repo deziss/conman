@@ -79,6 +79,15 @@
       "resetCycle": "NONE"
     },
     {
+      "key": "reports",
+      "name": "Reports and History",
+      "description": "Historical charts for hosts and inventory, plus Images, Containers and Volumes reports with per-container drill-down, warnings and CSV export. Pro and above.",
+      "type": "BOOLEAN",
+      "aggregationType": "SUM",
+      "unitLabel": null,
+      "resetCycle": "NONE"
+    },
+    {
       "key": "file_download",
       "name": "Container File Downloads",
       "description": "Download files out of a running container from the in-browser file explorer.",

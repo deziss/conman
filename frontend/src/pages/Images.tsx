@@ -23,6 +23,7 @@ import { useHostCapability } from '../lib/containerActions';
 import { InspectModal } from '../components/InspectModal';
 import { useSidebar } from '../layouts/DashboardLayout';
 import { useHost } from '../contexts/HostContext';
+import { useCache } from '../contexts/CacheContext';
 import { useTask } from '../contexts/TaskContext';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { LoadingState } from '../components/ui/LoadingState';
@@ -98,6 +99,7 @@ export const Images = () => {
   const removeCap = useHostCapability(currentHost?.id, 'image.remove');
   const updateCheckCap = useHostCapability(currentHost?.id, 'image.update_check');
   const { startTask } = useTask();
+  const { invalidateHost } = useCache();
 
   const handleViewModeChange = (mode: 'table' | 'grid') => {
     setViewMode(mode);
@@ -326,6 +328,7 @@ export const Images = () => {
           task.appendLog(`Docker engine deleted ${count} unused image(s). Space reclaimed: ${mbReclaimed} MB`);
           task.complete(`Pruned ${count} unused image(s) (${mbReclaimed} MB reclaimed)`);
           toast.success(`Pruned ${count} unused image(s), reclaimed ${mbReclaimed} MB`);
+          invalidateHost(currentHost.id);
           fetchImages();
       } catch (err: any) { 
           const msg = err.response?.data?.error || err.message || 'Failed to prune images';
@@ -370,6 +373,7 @@ export const Images = () => {
               delete next[id];
               return next;
           });
+          invalidateHost(currentHost.id);
           fetchImages();
       }
   };

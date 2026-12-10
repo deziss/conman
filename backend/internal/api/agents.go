@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"log"
 	"net/http"
 	"net/url"
@@ -18,9 +19,9 @@ import (
 	"conman-backend/internal/config"
 	"conman-backend/internal/events"
 	"conman-backend/internal/license"
-	"conman-backend/internal/metrics"
 	"conman-backend/internal/models"
 	"conman-backend/internal/observability"
+	"conman-backend/internal/tsdb"
 	"conman-backend/internal/workloads"
 	"conman-backend/pkg/protocol"
 
@@ -38,8 +39,13 @@ import (
 // (data race / "concurrent map iteration and map write" panic on Metrics).
 type persistJob struct {
 	agentID  string
-	snapshot []byte                      // marshaled AgentState to persist (nil = skip)
-	metrics  []protocol.ContainerMetrics // metrics to write (nil = skip)
+	snapshot []byte // marshaled AgentState to persist (nil = skip)
+	// report and event feed the history store. The worker derives samples and
+	// events from them, so per-agent order matters: a shard always handles one
+	// agent's jobs in order.
+	report     *protocol.AgentReport
+	event      *protocol.ContainerEvent
+	receivedAt time.Time
 	// Timestamp writes are explicit so each caller updates exactly the columns
 	// it means to: stamping last_report from a registration, for instance,
 	// would claim a report that never arrived.
@@ -49,10 +55,13 @@ type persistJob struct {
 }
 
 type AgentHandler struct {
-	mu              sync.RWMutex
-	agents          map[string]*AgentState
-	DB              *gorm.DB
-	MetricsStore    *metrics.MetricsStore
+	mu     sync.RWMutex
+	agents map[string]*AgentState
+	DB     *gorm.DB
+	// Store holds agent history (samples, events, rollups). Nil disables history.
+	Store           tsdb.Store
+	deriver         *tsdb.Deriver
+	deriverOnce     sync.Once
 	License         *license.LicenseService
 	Activity        *service.ActivityService
 	proxyHTTPClient *http.Client
@@ -63,10 +72,11 @@ type AgentHandler struct {
 	// wsDialOverride, when set (tests only), replaces the SSRF-checked agent
 	// WebSocket dial so tests can reach an httptest agent on loopback.
 	wsDialOverride func(ctx context.Context, scrapeURL, targetPath string, query url.Values) (*websocket.Conn, *http.Response, error)
-	writeQueue     chan persistJob
-	workerWG       sync.WaitGroup
-	stopCh         chan struct{}
-	closeOnce      sync.Once
+	// writeQueues are sharded by agent ID (see shardFor), one worker per shard.
+	writeQueues []chan persistJob
+	workerWG    sync.WaitGroup
+	stopCh      chan struct{}
+	closeOnce   sync.Once
 	// pollFailing tracks which agents the event poller last failed to reach,
 	// so failures are logged on transitions only. Touched by the poller loop.
 	pollFailing map[string]bool
@@ -119,6 +129,10 @@ type AgentState struct {
 	// means the agent restarted and its sequence numbers started over, so
 	// LastSeq is reset to 0 before anything from the new boot is ingested.
 	BootID string `json:"boot_id,omitempty"`
+	// GPUs and DiskUsage come from the latest report. DiskUsage is kept until
+	// the next disk-usage poll, so it may be older than the rest of the state.
+	GPUs      []protocol.GPUStats       `json:"gpus,omitempty"`
+	DiskUsage *protocol.DiskUsageReport `json:"disk_usage,omitempty"`
 }
 
 // AgentImageResponse is the API response for images with computed usage status.
@@ -216,25 +230,40 @@ func sandboxLabelsFor(pods []protocol.Pod, c protocol.Container) map[string]stri
 }
 
 // NewAgentHandler creates a new agent handler with a background write queue.
-func NewAgentHandler(db *gorm.DB, metricsStore *metrics.MetricsStore, lic *license.LicenseService, activity *service.ActivityService) *AgentHandler {
+func NewAgentHandler(db *gorm.DB, store tsdb.Store, lic *license.LicenseService, activity *service.ActivityService) *AgentHandler {
 	h := &AgentHandler{
-		agents:       make(map[string]*AgentState),
-		DB:           db,
-		MetricsStore: metricsStore,
-		License:      lic,
-		Activity:     activity,
-		writeQueue:   make(chan persistJob, writeQueueSize),
-		stopCh:       make(chan struct{}),
+		agents:      make(map[string]*AgentState),
+		DB:          db,
+		Store:       store,
+		License:     lic,
+		Activity:    activity,
+		writeQueues: make([]chan persistJob, writeWorkers),
+		stopCh:      make(chan struct{}),
+		deriver:     tsdb.NewDeriver(),
+	}
+	for i := range h.writeQueues {
+		h.writeQueues[i] = make(chan persistJob, writeQueueSize)
 	}
 	h.loadAgents()
 
-	// Start write workers
-	for i := 0; i < writeWorkers; i++ {
+	// Start write workers, one per shard.
+	for i := range h.writeQueues {
 		h.workerWG.Add(1)
-		go h.writeWorker()
+		go h.writeWorker(i)
 	}
 
 	return h
+}
+
+// deriverFor returns the history deriver, creating it for handlers built
+// without NewAgentHandler (tests).
+func (h *AgentHandler) deriverFor() *tsdb.Deriver {
+	h.deriverOnce.Do(func() {
+		if h.deriver == nil {
+			h.deriver = tsdb.NewDeriver()
+		}
+	})
+	return h.deriver
 }
 
 // Close stops the write workers and gives queued persist jobs a chance to
@@ -263,19 +292,20 @@ func (h *AgentHandler) Close(ctx context.Context) error {
 	}
 }
 
-// writeWorker processes persist jobs from the write queue until Closed is
+// writeWorker processes persist jobs from one shard's queue until Close is
 // signalled, draining anything already queued first.
-func (h *AgentHandler) writeWorker() {
+func (h *AgentHandler) writeWorker(shard int) {
 	defer h.workerWG.Done()
+	q := h.writeQueues[shard]
 	for {
 		select {
-		case job := <-h.writeQueue:
+		case job := <-q:
 			h.processJob(job)
 		case <-h.stopCh:
 			// Drain already-accepted jobs, then exit.
 			for {
 				select {
-				case job := <-h.writeQueue:
+				case job := <-q:
 					h.processJob(job)
 				default:
 					return
@@ -285,6 +315,17 @@ func (h *AgentHandler) writeWorker() {
 	}
 }
 
+// shardFor maps an agent to a write shard. Every job for one agent lands on the
+// same shard, so its reports and events are derived in arrival order.
+func (h *AgentHandler) shardFor(agentID string) int {
+	if len(h.writeQueues) <= 1 {
+		return 0
+	}
+	f := fnv.New32a()
+	_, _ = f.Write([]byte(agentID))
+	return int(f.Sum32() % uint32(len(h.writeQueues)))
+}
+
 // enqueueWrite hands a persist job to the write workers. It never blocks a
 // request handler: when the queue is saturated the job is dropped with a log
 // line rather than stalling the caller. Jobs go through the queue rather than a
@@ -292,8 +333,13 @@ func (h *AgentHandler) writeWorker() {
 // The bool reports whether the job was accepted, so paths whose write must not
 // be lost can react to a full queue.
 func (h *AgentHandler) enqueueWrite(job persistJob) bool {
+	if len(h.writeQueues) == 0 {
+		// Handlers built without NewAgentHandler have no workers; drop rather than
+		// index an empty slice.
+		return false
+	}
 	select {
-	case h.writeQueue <- job:
+	case h.writeQueues[h.shardFor(job.agentID)] <- job:
 		return true
 	default:
 		log.Printf("Write queue full, dropping persist job for agent %s", job.agentID)
@@ -317,11 +363,27 @@ func (h *AgentHandler) processJob(job persistJob) {
 		h.persistSnapshot(job.agentID, job.snapshot)
 	}
 
-	// Write metrics
-	if h.MetricsStore != nil && len(job.metrics) > 0 {
-		if err := h.MetricsStore.WriteMetrics(job.agentID, job.metrics); err != nil {
-			log.Printf("Write worker: failed to write metrics for agent %s: %v", job.agentID, err)
+	// History: derive samples and events from the report or event, then write.
+	if h.Store != nil {
+		switch {
+		case job.report != nil:
+			h.writeHistory(h.deriverFor().Report(job.agentID, job.report, job.receivedAt))
+		case job.event != nil:
+			h.writeHistory(h.deriverFor().Event(job.agentID, *job.event, job.receivedAt))
 		}
+	}
+}
+
+// writeHistory writes a derived batch. Failures are logged, not retried: the
+// next report re-derives current state anyway.
+func (h *AgentHandler) writeHistory(b *tsdb.Batch) {
+	if b.Empty() {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := h.Store.Write(ctx, b); err != nil {
+		log.Printf("Write worker: failed to write history for agent %s: %v", b.AgentID, err)
 	}
 }
 
@@ -617,6 +679,9 @@ func (h *AgentHandler) RegisterRoutes(r chi.Router, requirePermission func(obj, 
 		r.Use(requirePermission("containers", "write"))
 		r.Post("/agents/{id}/system/prune", h.ProxySystemPrune)
 	})
+
+	// History and reports (reports.go). Gating is per route there.
+	h.registerReportRoutes(r, requirePermission, featureGate)
 }
 
 // RegisterPublicRoutes registers agent API routes that don't require auth (for agent self-registration)
@@ -889,9 +954,12 @@ func (h *AgentHandler) DeleteAgent(w http.ResponseWriter, r *http.Request) {
 	h.DB.Where("agent_id = ?", id).Delete(&models.Agent{})
 	h.DB.Where("agent_id = ?", id).Delete(&models.AgentSnapshot{})
 	h.DB.Where("agent_id = ?", id).Delete(&models.AlertEvent{})
-	if h.MetricsStore != nil {
-		h.MetricsStore.DeleteByAgent(id)
+	if h.Store != nil {
+		if err := h.Store.DeleteAgent(r.Context(), id); err != nil {
+			log.Printf("Failed to delete history for agent %s: %v", id, err)
+		}
 	}
+	h.deriverFor().Forget(id)
 
 	WriteJSON(w, http.StatusOK, map[string]string{"message": "Agent removed"})
 }
@@ -1012,16 +1080,27 @@ func (h *AgentHandler) ReceiveReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var snapshotData []byte
-	var snapErr error
-	var agentSnapshot *AgentState
+	if !h.applyReport(id, &report, time.Now()) {
+		ErrorJSON(w, http.StatusNotFound, "Agent not registered")
+		return
+	}
+	WriteJSON(w, http.StatusAccepted, map[string]string{"status": "accepted"})
+}
+
+// applyReport replaces an agent's live state with report, then queues the
+// snapshot, last_report stamp and history write. It reports false when the
+// agent is not registered (and not recoverable from the database). It is the
+// single state-apply path for pushed reports and for refreshes after a
+// mutation (see proxyMutation).
+func (h *AgentHandler) applyReport(agentID string, report *protocol.AgentReport, receivedAt time.Time) bool {
+	var snapshot *AgentState
 
 	h.mu.Lock()
-	agent, exists := h.agents[id]
+	agent, exists := h.agents[agentID]
 	if !exists {
 		// Try to load from DB (lazy load/recovery)
 		var dbAgent models.Agent
-		if err := h.DB.Where("agent_id = ?", id).First(&dbAgent).Error; err == nil {
+		if err := h.DB.Where("agent_id = ?", agentID).First(&dbAgent).Error; err == nil {
 			var hostInfo *protocol.HostInfo
 			if len(dbAgent.HostInfo) > 0 {
 				json.Unmarshal(dbAgent.HostInfo, &hostInfo)
@@ -1037,7 +1116,7 @@ func (h *AgentHandler) ReceiveReport(w http.ResponseWriter, r *http.Request) {
 				ScrapeURL:     dbAgent.ScrapeURL,
 				Events:        make([]protocol.ContainerEvent, 0),
 			}
-			h.agents[id] = agent
+			h.agents[agentID] = agent
 			exists = true
 		}
 	}
@@ -1054,9 +1133,13 @@ func (h *AgentHandler) ReceiveReport(w http.ResponseWriter, r *http.Request) {
 		agent.Volumes = report.Volumes
 		agent.Pods = report.Pods
 		if h.runtimeEvents != nil {
-			swarmEvents = h.swarmDeltaEvents(agent, report.Services, id, time.Now())
+			swarmEvents = h.swarmDeltaEvents(agent, report.Services, agentID, time.Now())
 		}
 		agent.Services = report.Services
+		agent.GPUs = report.GPUs
+		if report.DiskUsage != nil {
+			agent.DiskUsage = report.DiskUsage
+		}
 		if report.HostInfo != nil {
 			agent.HostInfo = report.HostInfo
 		}
@@ -1077,17 +1160,12 @@ func (h *AgentHandler) ReceiveReport(w http.ResponseWriter, r *http.Request) {
 		// Clone while holding the write lock; marshal after releasing it (see
 		// cloneForSnapshotLocked) so encoding cost does not serialize report
 		// ingestion for every other agent.
-		agentSnapshot = cloneForSnapshotLocked(agent)
+		snapshot = cloneForSnapshotLocked(agent)
 	}
 	h.mu.Unlock()
 
-	if agentSnapshot != nil {
-		snapshotData, snapErr = json.Marshal(agentSnapshot)
-	}
-
 	if !exists {
-		ErrorJSON(w, http.StatusNotFound, "Agent not registered")
-		return
+		return false
 	}
 	for _, ev := range restartEvents {
 		h.runtimeEvents.Enqueue(ev)
@@ -1096,21 +1174,28 @@ func (h *AgentHandler) ReceiveReport(w http.ResponseWriter, r *http.Request) {
 		h.runtimeEvents.Enqueue(ev)
 	}
 
-	if snapErr != nil {
-		log.Printf("Failed to marshal agent snapshot for %s: %v", id, snapErr)
+	var snapshotData []byte
+	if snapshot != nil {
+		data, err := json.Marshal(snapshot)
+		if err != nil {
+			log.Printf("Failed to marshal agent snapshot for %s: %v", agentID, err)
+		} else {
+			snapshotData = data
+		}
 	}
 
 	// Enqueue DB writes via worker pool (non-blocking)
 	now := time.Now()
 	h.enqueueWrite(persistJob{
-		agentID:    id,
+		agentID:    agentID,
 		snapshot:   snapshotData,
-		metrics:    report.Metrics,
 		reportedAt: &now,
+		report:     report,
+		receivedAt: receivedAt,
 	})
 
 	h.updateGauges()
-	WriteJSON(w, http.StatusAccepted, map[string]string{"status": "accepted"})
+	return true
 }
 
 // ReceiveEvent handles container events pushed by an agent.
@@ -1177,6 +1262,13 @@ func (h *AgentHandler) ingestEvent(agentID string, event protocol.ContainerEvent
 	}
 
 	log.Printf("Event from %s: %s %s (attrs: %+v)", agentID[:min(len(agentID), 8)], event.Action, event.ContainerName, event.Attributes)
+
+	// History (image, builder and container events) goes through the same
+	// shard as the agent's reports, so it stays ordered with them.
+	if h.Store != nil {
+		ev := event
+		h.enqueueWrite(persistJob{agentID: agentID, event: &ev, receivedAt: time.Now()})
+	}
 
 	if h.Activity != nil {
 		go h.Activity.IngestSystemEvent(agentID, agentName, event)
@@ -1490,7 +1582,7 @@ func (h *AgentHandler) GetHostImages(w http.ResponseWriter, r *http.Request) {
 func (h *AgentHandler) QueryContainerMetrics(w http.ResponseWriter, r *http.Request) {
 	containerID := chi.URLParam(r, "containerId")
 
-	if h.MetricsStore == nil {
+	if h.Store == nil {
 		ErrorJSON(w, http.StatusServiceUnavailable, "Metrics store not available")
 		return
 	}
@@ -1498,7 +1590,7 @@ func (h *AgentHandler) QueryContainerMetrics(w http.ResponseWriter, r *http.Requ
 	params := h.parseMetricsQuery(r)
 	params.ContainerID = containerID
 
-	results, err := h.MetricsStore.QueryMetrics(params)
+	results, err := h.Store.RawMetrics(r.Context(), params)
 	if err != nil {
 		ErrorJSON(w, http.StatusInternalServerError, "Failed to query metrics: "+err.Error())
 		return
@@ -1512,7 +1604,7 @@ func (h *AgentHandler) QueryContainerMetrics(w http.ResponseWriter, r *http.Requ
 func (h *AgentHandler) QueryAgentMetrics(w http.ResponseWriter, r *http.Request) {
 	agentID := chi.URLParam(r, "id")
 
-	if h.MetricsStore == nil {
+	if h.Store == nil {
 		ErrorJSON(w, http.StatusServiceUnavailable, "Metrics store not available")
 		return
 	}
@@ -1520,7 +1612,7 @@ func (h *AgentHandler) QueryAgentMetrics(w http.ResponseWriter, r *http.Request)
 	params := h.parseMetricsQuery(r)
 	params.AgentID = agentID
 
-	results, err := h.MetricsStore.QueryMetrics(params)
+	results, err := h.Store.RawMetrics(r.Context(), params)
 	if err != nil {
 		ErrorJSON(w, http.StatusInternalServerError, "Failed to query metrics: "+err.Error())
 		return
@@ -1530,8 +1622,8 @@ func (h *AgentHandler) QueryAgentMetrics(w http.ResponseWriter, r *http.Request)
 }
 
 // parseMetricsQuery extracts common query parameters for metrics endpoints.
-func (h *AgentHandler) parseMetricsQuery(r *http.Request) metrics.QueryParams {
-	params := metrics.QueryParams{}
+func (h *AgentHandler) parseMetricsQuery(r *http.Request) tsdb.RawQuery {
+	params := tsdb.RawQuery{}
 
 	if v := r.URL.Query().Get("agent_id"); v != "" {
 		params.AgentID = v

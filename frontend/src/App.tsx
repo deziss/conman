@@ -35,6 +35,7 @@ const Stacks = lazyRetry(() => import('./pages/Stacks').then(m => ({ default: m.
 const Activities = lazyRetry(() => import('./pages/Activities').then(m => ({ default: m.Activities })));
 const Namespaces = lazyRetry(() => import('./pages/Namespaces').then(m => ({ default: m.Namespaces })));
 const NamespaceDetails = lazyRetry(() => import('./pages/NamespaceDetails').then(m => ({ default: m.NamespaceDetails })));
+const Reports = lazyRetry(() => import('./pages/Reports').then(m => ({ default: m.Reports })));
 
 const ProtectedRoute = ({ children }: { children: ReactNode }) => {
   const { isAuthenticated, loading } = useAuth();
@@ -101,6 +102,7 @@ function App() {
                                     <Route path="/namespaces/view" element={<NamespaceDetails />} />
                                     <Route path="/stacks" element={<Stacks />} />
                                     <Route path="/activities" element={<Activities />} /> 
+                                    <Route path="/reports" element={<Reports />} />
                                     <Route path="/hosts" element={<Hosts />} />
                                     <Route path="/hosts/:id" element={<HostDetails />} />
                                     <Route path="/users" element={<Users />} />

@@ -40,6 +40,7 @@ import {
 import {
   ArchiveBoxIcon,
   ArrowLeftOnRectangleIcon,
+  ChartBarSquareIcon,
   BoltIcon,
   ChevronDoubleLeftIcon,
   ChevronDoubleRightIcon,
@@ -86,6 +87,7 @@ const SECTIONS: { title: string; entries: NavEntry[] }[] = [
       { to: '/images', label: 'Images', icon: PhotoIcon },
       { to: '/networks', label: 'Networks', icon: SignalIcon },
       { to: '/volumes', label: 'Volumes', icon: ArchiveBoxIcon },
+      { to: '/reports', label: 'Reports', icon: ChartBarSquareIcon, feature: 'reports' },
     ],
   },
   {

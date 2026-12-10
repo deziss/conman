@@ -77,6 +77,10 @@
       "booleanValue": true
     },
     {
+      "featureKey": "reports",
+      "booleanValue": true
+    },
+    {
       "featureKey": "max_hosts",
       "limitValue": 10
     },

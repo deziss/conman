@@ -9,11 +9,12 @@ import (
 	"conman-backend/internal/events"
 	"conman-backend/internal/license"
 	"conman-backend/internal/logfanout"
-	"conman-backend/internal/metrics"
 	"conman-backend/internal/middleware"
 	"conman-backend/internal/models"
 	"conman-backend/internal/observability"
 	"conman-backend/internal/service"
+	"conman-backend/internal/tsdb"
+	tsdbopen "conman-backend/internal/tsdb/open"
 	"conman-backend/internal/workloads"
 	"context"
 	"crypto/subtle"
@@ -212,25 +213,24 @@ func main() {
 		log.Fatal("Unable to initialize administrator account: ", err)
 	}
 
-	// 4. Init Metrics Store
-	metricsStore := metrics.NewMetricsStore(db, config.AppConfig.DatabaseDriver)
-	if err := metricsStore.InitSchema(); err != nil {
+	// 4. Init the agent history store. SQL (SQLite, PostgreSQL or TimescaleDB) is
+	// the default; METRICS_* in internal/config selects it and its retention.
+	retention, err := historyRetention()
+	if err != nil {
+		log.Fatal(err)
+	}
+	historyStore, err := tsdbopen.Open(tsdbopen.Settings{
+		Backend:   config.AppConfig.MetricsBackend,
+		DSN:       config.AppConfig.MetricsDatabaseDSN,
+		Retention: retention,
+	}, db, config.AppConfig.DatabaseDriver)
+	if err != nil {
+		log.Fatal("Failed to open metrics store: ", err)
+	}
+	if err := historyStore.Init(context.Background()); err != nil {
 		log.Printf("Warning: metrics schema init failed: %v", err)
 	}
-
-	// Metrics cleanup job (every 6 hours, retain 30 days)
-	go func() {
-		ticker := time.NewTicker(6 * time.Hour)
-		defer ticker.Stop()
-		for range ticker.C {
-			rows, err := metricsStore.Cleanup(30 * 24 * time.Hour)
-			if err != nil {
-				log.Printf("Metrics cleanup error: %v", err)
-			} else if rows > 0 {
-				log.Printf("Cleaned up %d old metric points", rows)
-			}
-		}
-	}()
+	log.Printf("Agent history backend: %s", historyStore.Name())
 
 	// 5. Init Casbin (Database Adapter)
 	authz.InitCasbin(db)
@@ -260,12 +260,12 @@ func main() {
 	activityService := service.NewActivityService(db)
 	activityHandler := api.NewActivityHandler(activityService)
 	service.InitScannerService(db, activityService)
-	agentHandler := api.NewAgentHandler(db, metricsStore, licenseService, activityService)
+	agentHandler := api.NewAgentHandler(db, historyStore, licenseService, activityService)
 
 	// Runtime events (Namespaces history and live stream). The writer is
 	// buffered; the stream reads the shared table and is woken by flushes and,
 	// on PostgreSQL, by LISTEN/NOTIFY so other instances' events arrive too.
-	retention, err := events.ParseRetention(config.AppConfig.EventsRetention)
+	eventRetention, err := events.ParseRetention(config.AppConfig.EventsRetention)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -655,6 +655,7 @@ func main() {
 
 	// Start License Service (background validation loop)
 	go licenseService.Start(ctx)
+	go runHistoryMaintenance(ctx, historyStore)
 
 	// Start Alert Evaluator (background, respects shutdown)
 	alertEvaluator := alerts.NewEvaluator(db, agentHandler)
@@ -666,7 +667,7 @@ func main() {
 	// Runtime event writer, live stream and retention (stop with ctx).
 	go runtimeEvents.Run(ctx)
 	go eventStream.Run(ctx)
-	go events.RunRetention(ctx, db, retention, time.Hour)
+	go events.RunRetention(ctx, db, eventRetention, time.Hour)
 
 	// Replica group controller (stops with ctx and releases its lease).
 	go replicaController.Run(ctx)
@@ -714,6 +715,9 @@ func main() {
 	// still exactly shutdownBudget.
 	drainCtx, drainCancel := context.WithTimeout(context.Background(), shutdownDrainBudget)
 	defer drainCancel()
+	if err := historyStore.Close(); err != nil {
+		log.Printf("Metrics store close error: %v", err)
+	}
 	if err := agentHandler.Close(drainCtx); err != nil {
 		log.Printf("Agent write queue drain incomplete: %v", err)
 	}
@@ -733,4 +737,41 @@ func healthDetailAllowed(r *http.Request) bool {
 		return true
 	}
 	return false
+}
+
+// historyRetention reads METRICS_RETENTION_* into a tsdb.Retention.
+func historyRetention() (tsdb.Retention, error) {
+	raw, err := config.ParseRetention(config.AppConfig.MetricsRetentionRaw)
+	if err != nil {
+		return tsdb.Retention{}, fmt.Errorf("METRICS_RETENTION_RAW: %w", err)
+	}
+	fiveMin, err := config.ParseRetention(config.AppConfig.MetricsRetention5m)
+	if err != nil {
+		return tsdb.Retention{}, fmt.Errorf("METRICS_RETENTION_5M: %w", err)
+	}
+	hourly, err := config.ParseRetention(config.AppConfig.MetricsRetention1h)
+	if err != nil {
+		return tsdb.Retention{}, fmt.Errorf("METRICS_RETENTION_1H: %w", err)
+	}
+	return tsdb.Retention{Raw: raw, FiveMinute: fiveMin, Hourly: hourly}, nil
+}
+
+// runHistoryMaintenance computes rollups and enforces retention every five
+// minutes until ctx is cancelled. Several replicas may run it; the store's
+// lock makes only one do the work at a time.
+func runHistoryMaintenance(ctx context.Context, store tsdb.Store) {
+	ticker := time.NewTicker(5 * time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			runCtx, cancel := context.WithTimeout(ctx, 4*time.Minute)
+			if err := store.RunMaintenance(runCtx); err != nil {
+				log.Printf("History maintenance: %v", err)
+			}
+			cancel()
+		}
+	}
 }

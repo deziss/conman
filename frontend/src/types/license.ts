@@ -153,6 +153,7 @@ export const FEATURE_LABELS: Record<string, string> = {
   log_aggregation: 'Consolidated Logs',
   swarm: 'Swarm Services',
   replica_groups: 'Replica Groups',
+  reports: 'Reports',
 };
 
 /**
@@ -180,6 +181,7 @@ export const ALL_FEATURES = [
   'log_aggregation',
   'swarm',
   'replica_groups',
+  'reports',
 ];
 
 /** Human labels for the numeric entitlements Licencia plans can publish. */

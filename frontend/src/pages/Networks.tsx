@@ -18,6 +18,7 @@ import { useHostCapability } from '../lib/containerActions';
 import { toast } from 'react-hot-toast';
 import { InspectModal } from '../components/InspectModal';
 import { useHost } from '../contexts/HostContext';
+import { useCache } from '../contexts/CacheContext';
 import { useTask } from '../contexts/TaskContext';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { Pagination } from '../components/ui/Pagination';
@@ -65,6 +66,7 @@ export const Networks = () => {
   const connectCap = useHostCapability(currentHost?.id, 'network.connect');
   const removeCap = useHostCapability(currentHost?.id, 'network.remove');
   const { startTask } = useTask();
+  const { invalidateHost } = useCache();
   
   // Sort State
   const [sortField, setSortField] = useState<SortField>('name');
@@ -229,6 +231,7 @@ export const Networks = () => {
           task.complete(`Pruned ${count} unused networks`);
           toast.success(`Pruned ${count} unused networks`);
           setConfirmPrune(false);
+          invalidateHost(currentHost.id);
           fetchNetworks();
       } catch (err: any) { 
           const errMsg = err.response?.data?.error || err.message || 'Failed to prune networks';
@@ -251,6 +254,7 @@ export const Networks = () => {
           await api.delete(`/agents/${currentHost.id}/networks/${encodeURIComponent(networkId)}`);
           toast.success('Network removed', { id: toastId });
           setNetworks(prev => prev.filter(n => n.id !== networkId));
+          invalidateHost(currentHost.id);
           fetchNetworks();
       } catch (error: any) {
           const errMsg = error.response?.data?.error || error.response?.data || error.message || 'Failed to remove network. Ensure no containers are using it.';

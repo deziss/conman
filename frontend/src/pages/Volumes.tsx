@@ -68,7 +68,7 @@ export const Volumes = () => {
   const [newVolumeName, setNewVolumeName] = useState('');
   const newVolumeDriver = 'local';
 
-  const { setCache, getCache } = useCache();
+  const { setCache, getCache, invalidateHost } = useCache();
   const cacheKey = `volumes-${currentHost?.id || 'local'}`;
 
   // Volume sizes are a paid entitlement: without `volume_sizes` we skip the
@@ -244,6 +244,7 @@ export const Volumes = () => {
           task.complete(`Pruned ${count} unused volumes`);
           toast.success(`Pruned ${count} unused volumes`);
           setConfirmPrune(false);
+          invalidateHost(currentHost.id);
           fetchVolumes(true);
       } catch (err: any) { 
           const errMsg = err.response?.data?.error || err.message || 'Failed to prune volumes';

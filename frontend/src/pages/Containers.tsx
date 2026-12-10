@@ -29,6 +29,7 @@ import { Link } from 'react-router-dom';
 import { InspectModal } from '../components/InspectModal';
 import { useSidebar } from '../layouts/DashboardLayout';
 import { useHost } from '../contexts/HostContext';
+import { useCache } from '../contexts/CacheContext';
 import { useTask } from '../contexts/TaskContext';
 import { useChartColors } from '../lib/theme';
 import { PageTransition } from '../components/ui/PageTransition';
@@ -128,6 +129,7 @@ export const Containers = () => {
   const { isCollapsed } = useSidebar();
   const { currentHost } = useHost();
   const { startTask } = useTask();
+  const { invalidateHost } = useCache();
   const chartColors = useChartColors();
 
   const handleViewModeChange = (mode: 'table' | 'grid') => {
@@ -237,6 +239,7 @@ export const Containers = () => {
           task.appendLog(`Container ${contName} state updated.`);
           task.complete(`Container ${contName} ${ACTION_PAST[action]} successfully`);
           toast.success(`Container ${ACTION_PAST[action]} successfully`);
+          invalidateHost(currentHost.id);
           fetchContainers();
       } catch (e: any) {
           const errMsg = getApiErrorMessage(e, `Failed to ${action} container`);
@@ -271,6 +274,7 @@ export const Containers = () => {
           task.appendLog(`Docker pruned ${count} stopped containers.`);
           task.complete(`Pruned ${count} stopped containers`);
           toast.success(`Pruned ${count} stopped containers`);
+          invalidateHost(currentHost.id);
           fetchContainers();
       } catch (err: any) {
           const errMsg = err.response?.data?.error || err.message || 'Failed to prune containers';

@@ -34,6 +34,15 @@ func TestAgentProxyStackConfigAndCredentialIsolation(t *testing.T) {
 	var receivedHeaders http.Header
 
 	client := &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/api/refresh" {
+			// Post-mutation refresh is not the request under test; answer it
+			// without recording so the assertions below see the mutation.
+			return &http.Response{
+				StatusCode: http.StatusNotFound,
+				Body:       io.NopCloser(strings.NewReader("")),
+				Request:    r,
+			}, nil
+		}
 		receivedMethod = r.Method
 		receivedPath = r.URL.RequestURI()
 		receivedHeaders = r.Header.Clone()

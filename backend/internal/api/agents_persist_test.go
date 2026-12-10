@@ -130,13 +130,13 @@ func TestEnqueueWriteReportsSaturation(t *testing.T) {
 	// Deliberately no write workers: nothing consumes the buffer, so the queue
 	// is deterministically full instead of racing a worker that might drain it.
 	h := &AgentHandler{
-		agents:     make(map[string]*AgentState),
-		DB:         db,
-		writeQueue: make(chan persistJob, writeQueueSize),
-		stopCh:     make(chan struct{}),
+		agents:      make(map[string]*AgentState),
+		DB:          db,
+		writeQueues: []chan persistJob{make(chan persistJob, writeQueueSize)},
+		stopCh:      make(chan struct{}),
 	}
 	for i := 0; i < writeQueueSize; i++ {
-		h.writeQueue <- persistJob{}
+		h.writeQueues[0] <- persistJob{}
 	}
 	if h.enqueueWrite(persistJob{agentID: "agent-full"}) {
 		t.Fatal("enqueueWrite accepted a job into a full queue")

@@ -144,6 +144,30 @@ Alert channels deliver either through a plain webhook or through [Com0](https://
 
 ---
 
+## Metrics Storage and Retention
+
+Host and container metrics are stored by the server and back the history and
+reports endpoints (see [API](API.md#reports-and-history)). These variables control
+where they are stored and how long each tier is kept.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `METRICS_BACKEND` | `sql` | Metrics store. Allowed value today: `sql`, which stores metrics in the configured SQL database. `clickhouse` is **not yet available**. |
+| `METRICS_DATABASE_DSN` | *(empty)* | Optional separate database for metrics. Must be a PostgreSQL/TimescaleDB DSN in the same format as `DATABASE_DSN` (see [PostgreSQL DSN Format](#postgresql-dsn-format)); it is not a SQLite path. Empty stores metrics in the main database. |
+| `METRICS_RETENTION_RAW` | `7d` | How long raw samples are kept. Accepts `Nd` (days) or a Go duration such as `168h`. |
+| `METRICS_RETENTION_5M` | `90d` | How long the 5-minute rollup tier is kept. Accepts `Nd` or a Go duration. |
+| `METRICS_RETENTION_1H` | `400d` | How long the 1-hour rollup tier is kept. Accepts `Nd` or a Go duration. |
+
+Notes:
+
+- Raw retention (`METRICS_RETENTION_RAW`) governs raw samples. The 5-minute and
+  1-hour rollup tiers are kept for their own retention windows.
+- Image and container event history follows the 1-hour tier
+  (`METRICS_RETENTION_1H`).
+- `METRICS_BACKEND=clickhouse` is not yet available. Leave it at `sql`.
+
+---
+
 ## Agent Configuration
 
 The agent's listener, TLS, transport and scanning settings are security

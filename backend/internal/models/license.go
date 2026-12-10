@@ -58,7 +58,7 @@ var AllFeatureCodes = []string{
 	"trivy", "alerts", "stacks", "multi_host", "update_check", "com0_alerts",
 	"health_recovery", "volume_sizes", "file_download", "live_tuning",
 	"api", "rbac", "sso", "audit_logs", "air_gapped", "workloads", "log_aggregation", "swarm",
-	"replica_groups",
+	"replica_groups", "reports",
 }
 
 // DefaultFeatures returns the fallback feature set for a tier, used when no
@@ -76,9 +76,9 @@ var AllFeatureCodes = []string{
 func DefaultFeatures(tier LicenseTier) []string {
 	switch tier {
 	case TierEnterprise:
-		return []string{"stacks", "alerts", "multi_host", "update_check", "api", "com0_alerts", "trivy", "volume_sizes", "file_download", "live_tuning", "rbac", "audit_logs", "air_gapped", "workloads", "log_aggregation", "swarm", "replica_groups"}
+		return []string{"stacks", "alerts", "multi_host", "update_check", "api", "com0_alerts", "trivy", "volume_sizes", "file_download", "live_tuning", "rbac", "audit_logs", "air_gapped", "workloads", "log_aggregation", "swarm", "replica_groups", "reports"}
 	case TierPro:
-		return []string{"stacks", "alerts", "multi_host", "update_check", "api", "com0_alerts", "trivy", "volume_sizes", "file_download", "live_tuning", "workloads", "log_aggregation", "swarm", "replica_groups"}
+		return []string{"stacks", "alerts", "multi_host", "update_check", "api", "com0_alerts", "trivy", "volume_sizes", "file_download", "live_tuning", "workloads", "log_aggregation", "swarm", "replica_groups", "reports"}
 	default:
 		return []string{"alerts", "trivy", "com0_alerts", "workloads"}
 	}

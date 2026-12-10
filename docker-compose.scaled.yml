@@ -15,7 +15,7 @@
 services:
   # PostgreSQL (required for multi-instance backend)
   conman-db:
-    image: postgres:16-alpine
+    image: timescale/timescaledb:2.17.2-pg16
     container_name: conman-db
     restart: unless-stopped
     environment:
@@ -55,6 +55,13 @@ services:
       AGENT_ALLOW_INSECURE_HTTP: ${AGENT_ALLOW_INSECURE_HTTP:?Set false for HTTPS, or true only for private-network HTTP}
       STATIC_DIR: /app/static
       CORS_ORIGINS: http://localhost:8080,http://localhost:5173
+      # Metrics store. METRICS_BACKEND=clickhouse is not yet available; keep "sql".
+      # METRICS_DATABASE_DSN is an optional separate PostgreSQL/TimescaleDB DSN.
+      METRICS_BACKEND: ${METRICS_BACKEND:-sql}
+      METRICS_DATABASE_DSN: ${METRICS_DATABASE_DSN:-}
+      METRICS_RETENTION_RAW: ${METRICS_RETENTION_RAW:-7d}
+      METRICS_RETENTION_5M: ${METRICS_RETENTION_5M:-90d}
+      METRICS_RETENTION_1H: ${METRICS_RETENTION_1H:-400d}
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:5173/api/v1/health"]
       interval: 10s

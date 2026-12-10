@@ -1,9 +1,12 @@
 package api
 
 import (
+	"bytes"
 	"conman-backend/internal/config"
 	"conman-backend/internal/models"
+	"conman-backend/pkg/protocol"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log"
@@ -76,6 +79,176 @@ func (h *AgentHandler) proxyRequest(w http.ResponseWriter, r *http.Request, meth
 // aborts while the agent is still cloning.
 func (h *AgentHandler) proxyLongRequest(w http.ResponseWriter, r *http.Request, method string, targetPath string) {
 	h.proxyRequestWithClient(w, r, method, targetPath, nil, true)
+}
+
+// agentRefreshTimeout bounds the POST /api/refresh call made after a successful
+// mutation. The agent runs a full collection synchronously, so it is given
+// more room than a list read but still far less than the mutation budgets.
+const agentRefreshTimeout = 10 * time.Second
+
+// agentRefreshMaxBytes caps the refresh response. It matches the push path
+// (ReceiveReport) because the body is the same full AgentReport inventory.
+const agentRefreshMaxBytes = 25 << 20
+
+// refreshAgent asks the agent for a fresh full report and applies it to the
+// live state, so the dashboard stops showing the pre-mutation inventory. It
+// reaches the agent exactly like proxyRequestWithClient does: same scrape URL
+// validation and allowlist, same X-Agent-Token, same transport construction.
+// Any failure (agent without /api/refresh, transport error, bad body) is
+// returned to the caller, which only logs it.
+func (h *AgentHandler) refreshAgent(ctx context.Context, agentID string) error {
+	h.mu.RLock()
+	agent, exists := h.agents[agentID]
+	var scrapeURL string
+	if exists {
+		scrapeURL = agent.ScrapeURL
+	}
+	h.mu.RUnlock()
+	if !exists {
+		return fmt.Errorf("agent %s not registered", agentID)
+	}
+
+	token, allowlist, allowInsecureHTTP := currentAgentSecurityConfig()
+	if !config.IsStrongAgentToken(token) {
+		return fmt.Errorf("agent authentication is not configured")
+	}
+	targetURL, err := buildAgentTargetURL(scrapeURL, "/api/refresh", nil, allowlist, allowInsecureHTTP)
+	if err != nil {
+		return fmt.Errorf("agent scrape URL is not allowed")
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL.String(), http.NoBody)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("X-Agent-Token", token)
+
+	client := h.proxyHTTPClient
+	if client == nil {
+		client = newAgentHTTPClient(targetURL, allowlist, allowInsecureHTTP, agentRefreshTimeout, agentRefreshTimeout)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		return fmt.Errorf("agent refresh returned HTTP %d", resp.StatusCode)
+	}
+
+	var rep protocol.AgentReport
+	if err := json.NewDecoder(io.LimitReader(resp.Body, agentRefreshMaxBytes)).Decode(&rep); err != nil {
+		return fmt.Errorf("decode agent refresh: %w", err)
+	}
+	if !h.applyReport(agentID, &rep, time.Now()) {
+		return fmt.Errorf("agent %s not registered", agentID)
+	}
+	return nil
+}
+
+// bufferedResponse is an in-memory http.ResponseWriter. proxyMutation proxies
+// into it so the agent's answer can be inspected (2xx?) and the state refreshed
+// before anything reaches the browser. It is not an httptest recorder: it lives
+// in production code and has no test-only behaviour.
+type bufferedResponse struct {
+	header      http.Header
+	status      int
+	wroteHeader bool
+	body        bytes.Buffer
+}
+
+func newBufferedResponse() *bufferedResponse {
+	return &bufferedResponse{header: make(http.Header), status: http.StatusOK}
+}
+
+func (b *bufferedResponse) Header() http.Header { return b.header }
+
+func (b *bufferedResponse) WriteHeader(code int) {
+	if b.wroteHeader {
+		return
+	}
+	b.wroteHeader = true
+	b.status = code
+}
+
+func (b *bufferedResponse) Write(p []byte) (int, error) {
+	b.wroteHeader = true
+	return b.body.Write(p)
+}
+
+func (b *bufferedResponse) writeTo(w http.ResponseWriter) {
+	for k, v := range b.header {
+		w.Header()[k] = v
+	}
+	w.WriteHeader(b.status)
+	_, _ = w.Write(b.body.Bytes())
+}
+
+// statusRecorder passes writes straight through to the client while remembering
+// the status, for the long path where buffering the whole response is wrong.
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (s *statusRecorder) WriteHeader(code int) {
+	if s.status == 0 {
+		s.status = code
+	}
+	s.ResponseWriter.WriteHeader(code)
+}
+
+func (s *statusRecorder) Write(p []byte) (int, error) {
+	if s.status == 0 {
+		s.status = http.StatusOK
+	}
+	return s.ResponseWriter.Write(p)
+}
+
+func isSuccessStatus(code int) bool {
+	return code >= 200 && code <= 299
+}
+
+// proxyMutation proxies a state-changing agent call and makes the dashboard see
+// its effect. On a 2xx answer the agent is refreshed synchronously, before the
+// response is written, so a client that receives the response reads fresh
+// state. Refresh failures are logged and never change the response.
+func (h *AgentHandler) proxyMutation(w http.ResponseWriter, r *http.Request, method, targetPath string) {
+	agentID := chi.URLParam(r, "id")
+	rec := newBufferedResponse()
+	h.proxyRequestWithClient(rec, r, method, targetPath, nil, false)
+
+	if isSuccessStatus(rec.status) {
+		// Background-derived: a client that hung up must not cut the refresh short.
+		ctx, cancel := context.WithTimeout(context.Background(), agentRefreshTimeout)
+		if err := h.refreshAgent(ctx, agentID); err != nil {
+			log.Printf("Agent refresh after mutation failed for agent %s: %v", agentID, err)
+		}
+		cancel()
+	}
+	rec.writeTo(w)
+}
+
+// proxyLongMutation is proxyMutation for long-running stack operations. The
+// response streams straight to the client without waiting, and the refresh runs
+// in the background once the operation has completed.
+func (h *AgentHandler) proxyLongMutation(w http.ResponseWriter, r *http.Request, method, targetPath string) {
+	agentID := chi.URLParam(r, "id")
+	sr := &statusRecorder{ResponseWriter: w}
+	h.proxyRequestWithClient(sr, r, method, targetPath, nil, true)
+
+	if isSuccessStatus(sr.status) {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), agentRefreshTimeout)
+			defer cancel()
+			if err := h.refreshAgent(ctx, agentID); err != nil {
+				log.Printf("Agent refresh after long mutation failed for agent %s: %v", agentID, err)
+			}
+		}()
+	}
 }
 
 func currentAgentSecurityConfig() (token, allowlist string, allowInsecureHTTP bool) {
@@ -307,7 +480,7 @@ func (h *AgentHandler) ProxyStartContainer(w http.ResponseWriter, r *http.Reques
 		go h.Activity.RecordActivity(agentID, "", "container", "started", "info", containerID, "", "user:"+user, "user", fmt.Sprintf("User %s started container", user), "", "", nil, time.Now())
 	}
 	path := fmt.Sprintf("/api/containers/start?id=%s", url.QueryEscape(containerID))
-	h.proxyRequest(w, r, "POST", path)
+	h.proxyMutation(w, r, "POST", path)
 }
 
 func (h *AgentHandler) ProxyStopContainer(w http.ResponseWriter, r *http.Request) {
@@ -319,7 +492,7 @@ func (h *AgentHandler) ProxyStopContainer(w http.ResponseWriter, r *http.Request
 		go h.Activity.RecordActivity(agentID, "", "container", "stopped", "info", containerID, "", "user:"+user, "user", fmt.Sprintf("User %s stopped container", user), "", "", nil, time.Now())
 	}
 	path := fmt.Sprintf("/api/containers/stop?id=%s", url.QueryEscape(containerID))
-	h.proxyRequest(w, r, "POST", path)
+	h.proxyMutation(w, r, "POST", path)
 }
 
 func (h *AgentHandler) ProxyRestartContainer(w http.ResponseWriter, r *http.Request) {
@@ -331,7 +504,7 @@ func (h *AgentHandler) ProxyRestartContainer(w http.ResponseWriter, r *http.Requ
 		go h.Activity.RecordActivity(agentID, "", "container", "restarted", "info", containerID, "", "user:"+user, "user", fmt.Sprintf("User %s restarted container", user), "", "", nil, time.Now())
 	}
 	path := fmt.Sprintf("/api/containers/restart?id=%s", url.QueryEscape(containerID))
-	h.proxyRequest(w, r, "POST", path)
+	h.proxyMutation(w, r, "POST", path)
 }
 
 // recordContainerAction writes the user-action audit row and the activity
@@ -389,7 +562,7 @@ func (h *AgentHandler) ProxyRemoveContainer(w http.ResponseWriter, r *http.Reque
 		go h.Activity.RecordActivity(agentID, "", "container", "deleted", "warning", containerID, "", "user:"+user, "user", fmt.Sprintf("User %s removed container", user), "", "", nil, time.Now())
 	}
 	path := fmt.Sprintf("/api/containers/remove?id=%s", url.QueryEscape(containerID))
-	h.proxyRequest(w, r, "DELETE", path)
+	h.proxyMutation(w, r, "DELETE", path)
 }
 
 // -- Image Proxies --
@@ -401,7 +574,7 @@ func (h *AgentHandler) ProxyPullImage(w http.ResponseWriter, r *http.Request) {
 		go h.Activity.RecordActivity(agentID, "", "image", "pulled", "info", "", "", "user:"+user, "user", fmt.Sprintf("User %s requested image pull", user), "", "", nil, time.Now())
 	}
 	// Body contains { image: "name" }
-	h.proxyRequest(w, r, "POST", "/api/images/pull")
+	h.proxyMutation(w, r, "POST", "/api/images/pull")
 }
 
 func cleanImageIDParam(r *http.Request) string {
@@ -431,7 +604,7 @@ func (h *AgentHandler) ProxyRemoveImage(w http.ResponseWriter, r *http.Request) 
 		go h.Activity.RecordActivity(agentID, "", "image", "deleted", "warning", imageID, "", "user:"+user, "user", fmt.Sprintf("User %s removed image", user), "", "", nil, time.Now())
 	}
 	path := fmt.Sprintf("/api/images/remove?id=%s", url.QueryEscape(imageID))
-	h.proxyRequest(w, r, "DELETE", path)
+	h.proxyMutation(w, r, "DELETE", path)
 }
 
 func (h *AgentHandler) ProxyCheckImageUpdate(w http.ResponseWriter, r *http.Request) {
@@ -447,25 +620,25 @@ func (h *AgentHandler) ProxyListStacks(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *AgentHandler) ProxyCreateStack(w http.ResponseWriter, r *http.Request) {
-	h.proxyRequest(w, r, "POST", "/api/stacks")
+	h.proxyMutation(w, r, "POST", "/api/stacks")
 }
 
 func (h *AgentHandler) ProxyUpStack(w http.ResponseWriter, r *http.Request) {
 	stackName := chi.URLParam(r, "stackName")
 	path := fmt.Sprintf("/api/stacks/up?name=%s", url.QueryEscape(stackName))
-	h.proxyRequest(w, r, "POST", path)
+	h.proxyMutation(w, r, "POST", path)
 }
 
 func (h *AgentHandler) ProxyRestartStack(w http.ResponseWriter, r *http.Request) {
 	stackName := chi.URLParam(r, "stackName")
 	path := fmt.Sprintf("/api/stacks/restart?name=%s", url.QueryEscape(stackName))
-	h.proxyRequest(w, r, "POST", path)
+	h.proxyMutation(w, r, "POST", path)
 }
 
 func (h *AgentHandler) ProxyRemoveStack(w http.ResponseWriter, r *http.Request) {
 	stackName := chi.URLParam(r, "stackName")
 	path := fmt.Sprintf("/api/stacks/remove?name=%s", url.QueryEscape(stackName))
-	h.proxyRequest(w, r, "DELETE", path)
+	h.proxyMutation(w, r, "DELETE", path)
 }
 
 // ProxyScaleStack forwards a per-service replica change for a compose stack.
@@ -507,7 +680,7 @@ func (h *AgentHandler) ProxyUpdateStackConfig(w http.ResponseWriter, r *http.Req
 	agentID := chi.URLParam(r, "id")
 	user := getUserEmail(r)
 
-	h.proxyRequest(w, r, "POST", "/api/stacks/config")
+	h.proxyMutation(w, r, "POST", "/api/stacks/config")
 
 	if h.Activity != nil {
 		h.Activity.RecordUserAction(user, agentID, "", stackName, "stack.reconfigure")
@@ -561,7 +734,7 @@ func (h *AgentHandler) ProxyImportStackGit(w http.ResponseWriter, r *http.Reques
 func (h *AgentHandler) ProxyCommitStackImport(w http.ResponseWriter, r *http.Request) {
 	agentID := chi.URLParam(r, "id")
 	user := getUserEmail(r)
-	h.proxyLongRequest(w, r, "POST", "/api/stacks/import/commit")
+	h.proxyLongMutation(w, r, "POST", "/api/stacks/import/commit")
 	if h.Activity != nil {
 		go h.Activity.RecordActivity(agentID, "", "stack", "imported", "info", "", "", "user:"+user, "user", fmt.Sprintf("User %s imported a stack", user), "", "", nil, time.Now())
 	}
@@ -596,7 +769,7 @@ func (h *AgentHandler) ProxyAdoptContainerToStack(w http.ResponseWriter, r *http
 	agentID := chi.URLParam(r, "id")
 	user := getUserEmail(r)
 
-	h.proxyRequest(w, r, "POST", "/api/containers/adopt-stack")
+	h.proxyMutation(w, r, "POST", "/api/containers/adopt-stack")
 
 	if h.Activity != nil {
 		h.Activity.RecordUserAction(user, agentID, containerID, "", "container.adopt_stack")
@@ -605,13 +778,13 @@ func (h *AgentHandler) ProxyAdoptContainerToStack(w http.ResponseWriter, r *http
 }
 
 func (h *AgentHandler) ProxyCreateVolume(w http.ResponseWriter, r *http.Request) {
-	h.proxyRequest(w, r, "POST", "/api/volumes/create")
+	h.proxyMutation(w, r, "POST", "/api/volumes/create")
 }
 
 func (h *AgentHandler) ProxyRemoveVolume(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
 	path := fmt.Sprintf("/api/volumes/remove?name=%s", url.QueryEscape(name))
-	h.proxyRequest(w, r, "DELETE", path)
+	h.proxyMutation(w, r, "DELETE", path)
 }
 
 func (h *AgentHandler) ProxyBrowseVolume(w http.ResponseWriter, r *http.Request) {
@@ -623,25 +796,25 @@ func (h *AgentHandler) ProxyBrowseVolume(w http.ResponseWriter, r *http.Request)
 // -- Network Proxies --
 
 func (h *AgentHandler) ProxyCreateNetwork(w http.ResponseWriter, r *http.Request) {
-	h.proxyRequest(w, r, "POST", "/api/networks/create")
+	h.proxyMutation(w, r, "POST", "/api/networks/create")
 }
 
 func (h *AgentHandler) ProxyRemoveNetwork(w http.ResponseWriter, r *http.Request) {
 	networkID := chi.URLParam(r, "networkId")
 	path := fmt.Sprintf("/api/networks/remove?id=%s", url.QueryEscape(networkID))
-	h.proxyRequest(w, r, "DELETE", path)
+	h.proxyMutation(w, r, "DELETE", path)
 }
 
 func (h *AgentHandler) ProxyConnectNetwork(w http.ResponseWriter, r *http.Request) {
 	networkID := chi.URLParam(r, "networkId")
 	path := fmt.Sprintf("/api/networks/connect?id=%s", url.QueryEscape(networkID))
-	h.proxyRequest(w, r, "POST", path)
+	h.proxyMutation(w, r, "POST", path)
 }
 
 func (h *AgentHandler) ProxyDuplicateNetwork(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "networkId")
 	path := fmt.Sprintf("/api/networks/duplicate?id=%s", url.QueryEscape(id))
-	h.proxyRequest(w, r, "POST", path)
+	h.proxyMutation(w, r, "POST", path)
 }
 
 // -- File Download Proxy --
@@ -673,7 +846,7 @@ func (h *AgentHandler) ProxyUpdateContainer(w http.ResponseWriter, r *http.Reque
 		go h.Activity.RecordActivity(agentID, "", "container", "updated", "info", containerID, "", "user:"+user, "user", fmt.Sprintf("User %s updated container %s resources", user, containerID), "", "", nil, time.Now())
 	}
 	path := fmt.Sprintf("/api/containers/update?id=%s", url.QueryEscape(containerID))
-	h.proxyRequest(w, r, "POST", path)
+	h.proxyMutation(w, r, "POST", path)
 }
 
 // -- Inspect Proxies (Moved from agents.go) --
@@ -715,23 +888,23 @@ func (h *AgentHandler) ProxySystemDF(w http.ResponseWriter, r *http.Request) {
 
 // Prune Proxies
 func (h *AgentHandler) ProxyPruneContainers(w http.ResponseWriter, r *http.Request) {
-	h.proxyRequest(w, r, "POST", "/api/containers/prune")
+	h.proxyMutation(w, r, "POST", "/api/containers/prune")
 }
 
 func (h *AgentHandler) ProxyPruneImages(w http.ResponseWriter, r *http.Request) {
-	h.proxyRequest(w, r, "POST", "/api/images/prune")
+	h.proxyMutation(w, r, "POST", "/api/images/prune")
 }
 
 func (h *AgentHandler) ProxyPruneVolumes(w http.ResponseWriter, r *http.Request) {
-	h.proxyRequest(w, r, "POST", "/api/volumes/prune")
+	h.proxyMutation(w, r, "POST", "/api/volumes/prune")
 }
 
 func (h *AgentHandler) ProxyPruneNetworks(w http.ResponseWriter, r *http.Request) {
-	h.proxyRequest(w, r, "POST", "/api/networks/prune")
+	h.proxyMutation(w, r, "POST", "/api/networks/prune")
 }
 
 func (h *AgentHandler) ProxySystemPrune(w http.ResponseWriter, r *http.Request) {
-	h.proxyRequest(w, r, "POST", "/api/system/prune")
+	h.proxyMutation(w, r, "POST", "/api/system/prune")
 }
 
 func (h *AgentHandler) ProxyContainerTop(w http.ResponseWriter, r *http.Request) {
