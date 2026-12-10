@@ -63,6 +63,8 @@ type Agent struct {
 
 	// Report buffer for offline resilience
 	buffer *ReportBuffer
+	// ext holds the reports/history state: inspect cache, GPU, disk usage.
+	ext agentExtras
 }
 
 // New creates a new agent instance
@@ -103,7 +105,7 @@ func New(cfg *Config) (*Agent, error) {
 		return nil, fmt.Errorf("failed to connect to runtime (%s): %w", cfg.RuntimeType, err)
 	}
 
-	return &Agent{
+	a := &Agent{
 		cfg:        cfg,
 		runtime:    runtimeProvider,
 		serverPins: newServerAddressPins(),
@@ -115,7 +117,9 @@ func New(cfg *Config) (*Agent, error) {
 		buffer:     NewReportBuffer(),
 		stackStore: stack.NewStorage(""),
 		staging:    stack.NewStagingStore(),
-	}, nil
+	}
+	a.ext.configure(cfg.InspectInterval, cfg.CollectGPU)
+	return a, nil
 }
 
 // Run starts the agent
@@ -189,6 +193,13 @@ func (a *Agent) Run(ctx context.Context) error {
 		}()
 	}
 
+	// Poll system df for the reports (one-shot attachment, see agentExtras).
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		a.runDiskUsagePoller(ctx)
+	}()
+
 	// Wait for all goroutines
 	wg.Wait()
 	return nil
@@ -247,11 +258,14 @@ func (a *Agent) collect(ctx context.Context) {
 	if err := a.collectSystemStats(ctx); err != nil {
 		log.Printf("Error collecting system stats: %v", err)
 	}
+	a.collectHostIO(ctx)
+	a.collectHostGPUs(ctx)
 
 	if a.cfg.CollectContainers {
 		if err := a.collectContainers(ctx); err != nil {
 			log.Printf("Error collecting containers: %v", err)
 		}
+		a.refreshContainerFacts(ctx)
 	}
 
 	if a.cfg.CollectImages {
@@ -292,6 +306,7 @@ func (a *Agent) runMetricsCollector(ctx context.Context) {
 			if err := a.collectMetrics(ctx); err != nil {
 				log.Printf("Error collecting metrics: %v", err)
 			}
+			a.applyGPUMetrics(ctx)
 		}
 	}
 }
@@ -339,6 +354,7 @@ func (a *Agent) scrapeHandler() http.Handler {
 	mux.HandleFunc("/api/volumes", a.handleVolumes)
 	mux.HandleFunc("/api/metrics", a.handleMetrics)
 	mux.HandleFunc("/api/report", a.handleFullReport)
+	mux.HandleFunc("/api/refresh", a.handleRefresh)
 
 	// Inspection Endpoints
 	mux.HandleFunc("/api/containers/inspect", a.handleInspectContainer)
@@ -612,7 +628,7 @@ func (a *Agent) handleFullReport(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *Agent) buildReport() *protocol.AgentReport {
-	return &protocol.AgentReport{
+	report := &protocol.AgentReport{
 		AgentID:    a.cfg.AgentID,
 		AgentName:  a.cfg.AgentName,
 		Timestamp:  time.Now(),
@@ -626,6 +642,8 @@ func (a *Agent) buildReport() *protocol.AgentReport {
 		Networks:   a.networks,
 		Volumes:    a.volumes,
 	}
+	a.ext.attachReportExtras(report)
+	return report
 }
 
 // handlePromMetrics returns Prometheus-text-format operational metrics for the agent.

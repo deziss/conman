@@ -51,6 +51,14 @@ services:
       - COLLECT_METRICS=true
       - COLLECT_EVENTS=true
 
+      # Reports and history. INSPECT_INTERVAL bounds how stale cached container
+      # facts (restart count, exit code, health) may be; DISK_USAGE_INTERVAL sets
+      # how often system df runs. COLLECT_GPU=auto enables NVIDIA telemetry only
+      # when nvidia-smi is found inside the container.
+      - INSPECT_INTERVAL=60s
+      - DISK_USAGE_INTERVAL=5m
+      - COLLECT_GPU=auto
+
       # Allow-list of directories a client may import a stack from (path-list
       # separated: ':' here, ';' on Windows). Left empty, only the agent's own
       # stack storage root is importable, which is the safe default.
@@ -78,6 +86,15 @@ services:
         limits:
           memory: 64M
           cpus: '0.1'
+      # NVIDIA GPU telemetry (optional). Needs the NVIDIA Container Toolkit on the
+      # host and nvidia-smi in the agent image. Either request the GPUs at service
+      # level (`gpus: all`, next to `restart`) or reserve them under resources:
+      #   reservations:
+      #     devices:
+      #       - driver: nvidia
+      #         count: all
+      #         capabilities: [gpu]
+    # gpus: all
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://localhost:9090/health"]
       interval: 30s

@@ -17,6 +17,13 @@ type AgentReport struct {
 	Pods       []Pod              `json:"pods,omitempty"`
 	// Services are reported by Swarm manager nodes only (raw facts).
 	Services []SwarmService `json:"services,omitempty"`
+	// GPUs is per-device NVIDIA telemetry; empty when the host has no GPU or
+	// the agent has no nvidia-smi.
+	GPUs []GPUStats `json:"gpus,omitempty"`
+	// DiskUsage is the runtime's disk-usage breakdown. It is expensive to
+	// compute, so agents attach it only to the report after each
+	// DISK_USAGE_INTERVAL poll; nil means "not refreshed this time", not zero.
+	DiskUsage *DiskUsageReport `json:"disk_usage,omitempty"`
 }
 
 // HostInfo contains information about the container runtime host
@@ -61,8 +68,15 @@ type Container struct {
 	IPAddress    string            `json:"ip_address,omitempty"`
 	Namespace    string            `json:"namespace,omitempty"`
 	RestartCount int               `json:"restart_count,omitempty"`
-	PodID        string            `json:"pod_id,omitempty"`
-	PodName      string            `json:"pod_name,omitempty"`
+	// Runtime facts from inspect (cached on the agent, so they may lag the
+	// list by up to INSPECT_INTERVAL). Zero values mean "unknown".
+	StartedAt  int64  `json:"started_at,omitempty"`  // unix seconds
+	FinishedAt int64  `json:"finished_at,omitempty"` // unix seconds
+	ExitCode   int    `json:"exit_code,omitempty"`
+	OOMKilled  bool   `json:"oom_killed,omitempty"`
+	Health     string `json:"health,omitempty"` // healthy, unhealthy, starting, or empty when no healthcheck
+	PodID      string `json:"pod_id,omitempty"`
+	PodName    string `json:"pod_name,omitempty"`
 }
 
 // Port represents a container port mapping
@@ -178,6 +192,72 @@ type ContainerMetrics struct {
 
 	// PIDs
 	PIDs uint64 `json:"pids"`
+
+	// GPU (NVIDIA only; zero when no GPU process belongs to the container)
+	GPUPercent    float64 `json:"gpu_percent,omitempty"`
+	GPUMemoryUsed uint64  `json:"gpu_memory_used,omitempty"`
+}
+
+// GPUStats is one NVIDIA device's utilisation sample.
+type GPUStats struct {
+	Index        int     `json:"index"`
+	UUID         string  `json:"uuid"`
+	Name         string  `json:"name"`
+	UtilPercent  float64 `json:"util_percent"`
+	MemoryUsed   uint64  `json:"memory_used"`
+	MemoryTotal  uint64  `json:"memory_total"`
+	TemperatureC float64 `json:"temperature_c,omitempty"`
+	PowerW       float64 `json:"power_w,omitempty"`
+}
+
+// DiskUsageReport is the runtime's `system df` view, kept raw: the backend
+// derives build-cache reuse, reclaimed bytes and volume growth from successive
+// reports.
+type DiskUsageReport struct {
+	CollectedAt    time.Time            `json:"collected_at"`
+	LayersSize     int64                `json:"layers_size"`
+	ImagesSize     int64                `json:"images_size"`
+	ContainersSize int64                `json:"containers_size"`
+	VolumesSize    int64                `json:"volumes_size"`
+	BuildCacheSize int64                `json:"build_cache_size"`
+	Volumes        []VolumeDiskUsage    `json:"volumes,omitempty"`
+	Images         []ImageDiskUsage     `json:"images,omitempty"`
+	Containers     []ContainerDiskUsage `json:"containers,omitempty"`
+	BuildCache     []BuildCacheRecord   `json:"build_cache,omitempty"`
+}
+
+// VolumeDiskUsage is one volume's size as reported by the runtime.
+type VolumeDiskUsage struct {
+	Name     string `json:"name"`
+	Size     int64  `json:"size"`      // -1 when the runtime could not size it
+	RefCount int64  `json:"ref_count"` // containers referencing the volume
+}
+
+// ImageDiskUsage separates an image's own bytes from layers it shares.
+type ImageDiskUsage struct {
+	ID         string `json:"id"`
+	Size       int64  `json:"size"`
+	SharedSize int64  `json:"shared_size"`
+	Containers int64  `json:"containers"`
+}
+
+// ContainerDiskUsage is a container's writable-layer size.
+type ContainerDiskUsage struct {
+	ID     string `json:"id"`
+	SizeRw int64  `json:"size_rw"`
+}
+
+// BuildCacheRecord is one BuildKit cache entry.
+type BuildCacheRecord struct {
+	ID          string    `json:"id"`
+	Type        string    `json:"type"`
+	Description string    `json:"description,omitempty"`
+	Size        int64     `json:"size"`
+	InUse       bool      `json:"in_use"`
+	Shared      bool      `json:"shared"`
+	UsageCount  int       `json:"usage_count"`
+	CreatedAt   time.Time `json:"created_at"`
+	LastUsedAt  time.Time `json:"last_used_at,omitempty"`
 }
 
 // ContainerEvent represents a container lifecycle event
@@ -233,6 +313,11 @@ type SystemStats struct {
 	DiskTotal     uint64  `json:"disk_total"`
 	DiskUsed      uint64  `json:"disk_used"`
 	DiskPercent   float64 `json:"disk_percent"`
+	// Cumulative host counters since boot; the backend turns them into rates.
+	NetworkRx uint64 `json:"network_rx,omitempty"`
+	NetworkTx uint64 `json:"network_tx,omitempty"`
+	DiskRead  uint64 `json:"disk_read,omitempty"`
+	DiskWrite uint64 `json:"disk_write,omitempty"`
 }
 
 // Capability keys reported in HostInfo.Capabilities. The agent reports what the

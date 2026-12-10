@@ -42,6 +42,9 @@ type Config struct {
 	// Collection intervals
 	CollectInterval   time.Duration `json:"collect_interval"`
 	MetricsInterval   time.Duration `json:"metrics_interval"`
+	InspectInterval   time.Duration `json:"inspect_interval"`    // INSPECT_INTERVAL: max age of cached container inspect facts
+	DiskUsageInterval time.Duration `json:"disk_usage_interval"` // DISK_USAGE_INTERVAL: how often system df is polled
+	CollectGPU        string        `json:"collect_gpu"`         // COLLECT_GPU: auto|true|false (nvidia-smi)
 	HeartbeatInterval time.Duration `json:"heartbeat_interval"`
 
 	// Scrape server settings (when mode is scrape or hybrid)
@@ -110,6 +113,9 @@ func LoadConfig() (*Config, error) {
 		Mode:                         AgentMode(getEnv("AGENT_MODE", "hybrid")),
 		CollectInterval:              parseDuration(getEnv("COLLECT_INTERVAL", "10s")),
 		MetricsInterval:              parseDuration(getEnv("METRICS_INTERVAL", "5s")),
+		InspectInterval:              parseDuration(getEnv("INSPECT_INTERVAL", "60s")),
+		DiskUsageInterval:            parseDuration(getEnv("DISK_USAGE_INTERVAL", "5m")),
+		CollectGPU:                   getEnv("COLLECT_GPU", "auto"),
 		HeartbeatInterval:            parseDuration(getEnv("HEARTBEAT_INTERVAL", "30s")),
 		ScrapeEnabled:                parseBool(getEnv("SCRAPE_ENABLED", "true")),
 		ScrapePort:                   parseInt(getEnv("SCRAPE_PORT", "5073")),

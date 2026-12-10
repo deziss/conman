@@ -221,6 +221,9 @@ func (a *Agent) runEventWatcher(ctx context.Context) {
 				// Keep the event in the agent ring (served by GET /api/events), then
 				// queue it for push. The queue drains through runEventPusher with retry.
 				stored := a.events.Add(containerEvent)
+				if eventType == "container" {
+					a.invalidateContainerFacts(event.ContainerID)
+				}
 				if a.cfg.PushEnabled {
 					a.enqueuePush(stored)
 				}
@@ -365,6 +368,7 @@ func (a *Agent) pushReport(ctx context.Context) error {
 	a.mu.Lock()
 	a.lastReport = time.Now()
 	a.mu.Unlock()
+	a.ext.markDiskUsageDelivered(report.DiskUsage)
 
 	return nil
 }

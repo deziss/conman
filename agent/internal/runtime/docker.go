@@ -29,6 +29,8 @@ var _ ContainerRuntime = (*DockerProvider)(nil)
 
 type DockerProvider struct {
 	cli *client.Client
+	// cpu holds the previous CPU sample per container for delta CPU%.
+	cpu cpuSampleCache
 }
 
 func NewDockerProvider(host string) (*DockerProvider, error) {
@@ -235,6 +237,7 @@ func (d *DockerProvider) InspectContainer(ctx context.Context, id string) (*prot
 	if c.State != nil {
 		status = c.State.Status
 	}
+	f := FactsFromInspect(c)
 
 	return &protocol.Container{
 		ID:           c.ID,
@@ -250,6 +253,11 @@ func (d *DockerProvider) InspectContainer(ctx context.Context, id string) (*prot
 		NetworkMode:  string(c.HostConfig.NetworkMode),
 		Mounts:       mounts,
 		RestartCount: c.RestartCount,
+		StartedAt:    f.StartedAt,
+		FinishedAt:   f.FinishedAt,
+		ExitCode:     f.ExitCode,
+		OOMKilled:    f.OOMKilled,
+		Health:       f.Health,
 	}, nil
 }
 
@@ -258,7 +266,6 @@ func (d *DockerProvider) RemoveContainer(ctx context.Context, id string, force b
 }
 
 func (d *DockerProvider) ContainerStats(ctx context.Context, id string) (*protocol.ContainerMetrics, error) {
-	// Note: This is a simplified one-shot implementation
 	stats, err := d.cli.ContainerStatsOneShot(ctx, id)
 	if err != nil {
 		return nil, err
@@ -270,31 +277,16 @@ func (d *DockerProvider) ContainerStats(ctx context.Context, id string) (*protoc
 		return nil, err
 	}
 
-	// Simplified calculation for this example
-	cpuPercent := 0.0
-	if s.CPUStats.SystemUsage > 0 {
-		cpuPercent = (float64(s.CPUStats.CPUUsage.TotalUsage-s.PreCPUStats.CPUUsage.TotalUsage) /
-			float64(s.CPUStats.SystemUsage-s.PreCPUStats.SystemUsage)) *
-			float64(s.CPUStats.OnlineCPUs) * 100.0
+	now := time.Now()
+	// One-shot samples carry no pre-CPU reading, so CPU% is computed against the
+	// previous sample for this container (see metricsFromStats).
+	prev, ok := d.cpu.swap(id, now, s.CPUStats.CPUUsage.TotalUsage, s.CPUStats.SystemUsage)
+	var prevSample *cpuSample
+	if ok {
+		prevSample = &prev
 	}
-
-	memPercent := 0.0
-	if s.MemoryStats.Limit > 0 {
-		memPercent = float64(s.MemoryStats.Usage) / float64(s.MemoryStats.Limit) * 100
-	}
-
-	return &protocol.ContainerMetrics{
-		ContainerID:   id,
-		Timestamp:     time.Now(),
-		CPUPercent:    cpuPercent,
-		CPUUsage:      s.CPUStats.CPUUsage.TotalUsage,
-		SystemCPU:     s.CPUStats.SystemUsage,
-		OnlineCPUs:    s.CPUStats.OnlineCPUs,
-		MemoryUsage:   s.MemoryStats.Usage,
-		MemoryLimit:   s.MemoryStats.Limit,
-		MemoryPercent: memPercent,
-		MemoryCache:   s.MemoryStats.Stats["cache"],
-	}, nil
+	m := metricsFromStats(id, s, now, prevSample)
+	return &m, nil
 }
 
 func (d *DockerProvider) ListImages(ctx context.Context, all bool) ([]protocol.Image, error) {
@@ -843,7 +835,7 @@ func (d *DockerProvider) WatchEvents(ctx context.Context) (<-chan protocol.Conta
 				}
 				return
 			case event := <-dockerEvents:
-				if event.Type == "container" {
+				if forwardedDockerEventType(string(event.Type)) {
 					var eventTs time.Time
 					if event.TimeNano > 0 {
 						eventTs = time.Unix(0, event.TimeNano)
@@ -854,6 +846,7 @@ func (d *DockerProvider) WatchEvents(ctx context.Context) (<-chan protocol.Conta
 					}
 
 					eventsCh <- protocol.ContainerEvent{
+						Type:          string(event.Type),
 						ContainerID:   event.Actor.ID,
 						ContainerName: event.Actor.Attributes["name"],
 						Action:        string(event.Action),
