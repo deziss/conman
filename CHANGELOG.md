@@ -4,6 +4,44 @@ All notable changes to the Conman project are documented in this file.
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-11
+
+### Added
+
+- **Reports (Pro and Enterprise).** A Reports page for a time range from 1 hour to 30 days or a custom range, exportable as CSV.
+  - **Images:** the image inventory, builds, and build-cache usage for each host. A "built" image is inferred from the inventory diff, not reported by the runtime.
+  - **Containers:** uptime, restarts, warnings, and average, minimum and maximum CPU, memory, disk, network and GPU use over the range.
+  - **Volumes:** host path, size, and the containers that use each volume.
+  - Gated by the `reports` feature, with Casbin `reports:read` for viewers.
+- **Dashboard history for every tier.** The dashboard shows host and container history for the selected range. `GET /api/v1/agents/{id}/history` is not feature-gated, so Community sees it too.
+- **Time-series storage.** Samples and events are written through `tsdb.Store`, selected by `METRICS_BACKEND`:
+  - **SQLite or PostgreSQL** is the default and needs no extra service. Rollups (`*_5m` and `*_1h` tables) and retention are run by the backend itself, at boot and every 5 minutes.
+  - **TimescaleDB** adds hypertables and, when `timescaledb.license = 'timescale'` is set, compression and retention policies. The Apache `-oss` build keeps the Go-side retention.
+  - **ClickHouse** is optional, enabled with `METRICS_BACKEND=clickhouse`, and uses materialized views and TTL for rollups.
+  - The compose files use the Timescale image for PostgreSQL, and the ClickHouse service sits behind a `clickhouse` compose profile.
+  - Raw metrics are kept for 7 days (previously 30), with 5-minute and 1-hour rollups kept longer.
+- **Agent collection.**
+  - Container network I/O, block I/O and PID counts are now populated (they were always zero). The backend turns the cumulative counters into rates.
+  - Inspect facts (restart count, uptime, health and exit state) are reported as raw values, and the backend derives rates and warnings from them.
+  - Disk usage (`system df`) is polled on `DISK_USAGE_INTERVAL`, so the Docker disk split and volume sizes are current.
+  - NVIDIA GPU utilisation and memory are reported per host, and per container where the GPU is attributed to a process. The agent container needs GPU device access for this; without it the GPU fields stay empty.
+  - Image, volume, network and builder events are reported as runtime events.
+  - `POST /api/refresh` on the agent makes it collect and push immediately.
+
+### Fixed
+
+- Lists no longer go stale after a prune or any other mutation. Mutating agent proxies (container, image, volume, network, stack and all five prunes) refresh the agent's state before responding, so the dashboard shows the post-mutation inventory at once.
+- Host samples are attributed to the agent that sent them.
+- Container CPU percentage was cumulative since container start. It is now computed from the delta between samples, so it reads as current use.
+
+### Upgrade notes
+
+- **Licencia:** the new `reports` feature code must be applied to the Licencia catalogue, or paid plans will not receive the Reports feature. Use `licencia/conman-features.json` for the feature catalogue, `licencia/conman-plans.json` with `licencia/apply-licencia-catalogue.ps1` for the plans, and the per-plan `conman-plan-*-entitlements.json` files for each plan's entitlements.
+- **Raw metric retention is now 7 days** (it was 30). Older history is kept at 5-minute and 1-hour resolution. Expect the long range views to be built from rollups after upgrade.
+- **Database schema:** the `container_metrics` table gains columns for the new counters and inspect facts. The startup `AutoMigrate` adds them. On PostgreSQL the existing volume is compatible with the Timescale image (PostgreSQL 16), so the compose file can switch images without a dump and restore. Take a backup before upgrading, as with any schema change.
+- **Agent GPU metrics** need GPU access in the agent container. Without it the GPU fields are empty.
+- Protocol additions are optional, so agents and backends of either version interoperate. Hosts still running an older agent do not report the new counters, so their Reports and history data stays incomplete until the agent is upgraded.
+
 ## [2.2.0] - 2026-12-11
 
 ### Added
