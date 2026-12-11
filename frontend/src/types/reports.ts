@@ -41,9 +41,10 @@ export interface HistoryNetworkPoint {
 
 export interface HistoryDiskPoint {
   t: number;
-  host_used: number;
-  host_total: number;
-  host_percent: number;
+  /** null for a bucket that has inventory samples but no host sample */
+  host_used: number | null;
+  host_total: number | null;
+  host_percent: number | null;
   images: number;
   containers: number;
   volumes: number;
@@ -52,13 +53,14 @@ export interface HistoryDiskPoint {
 
 export interface HistoryHostPoint {
   t: number;
-  cpu_percent: number;
-  memory_percent: number;
-  memory_used: number;
-  net_rx_rate: number;
-  net_tx_rate: number;
-  disk_read_rate: number;
-  disk_write_rate: number;
+  /** every field is null when the bucket has no value for it (no GPU, no sample) */
+  cpu_percent: number | null;
+  memory_percent: number | null;
+  memory_used: number | null;
+  net_rx_rate: number | null;
+  net_tx_rate: number | null;
+  disk_read_rate: number | null;
+  disk_write_rate: number | null;
   gpu_util: number | null;
   gpu_memory_used: number | null;
 }
@@ -183,10 +185,11 @@ export interface ContainerReport {
   image: string;
   state: string;
   health: string;
-  /** unix seconds */
-  started_at: number;
+  /** unix seconds, null when the runtime did not report a start time */
+  started_at: number | null;
   uptime_seconds: number;
-  uptime_percent: number;
+  /** null when the window has no state samples for the container */
+  uptime_percent: number | null;
   restarts: number;
   restart_count_total: number;
   warnings: ContainerWarning[];

@@ -28,7 +28,7 @@ const sortValue = (c: ContainerReport, key: SortKey): number | string => {
   switch (key) {
     case 'name': return c.name.toLowerCase();
     case 'state': return c.state;
-    case 'uptime_percent': return c.uptime_percent;
+    case 'uptime_percent': return c.uptime_percent ?? -1;
     case 'restarts': return c.restarts;
     case 'warnings': return c.warnings.length;
     case 'cpu': return c.cpu_percent?.avg ?? -1;

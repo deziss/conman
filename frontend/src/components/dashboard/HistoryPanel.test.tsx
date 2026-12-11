@@ -80,6 +80,26 @@ describe('HistoryPanel', () => {
     await waitFor(() => expect(screen.getByText('GPU')).toBeInTheDocument());
   });
 
+  it('renders buckets where host and disk values are null', async () => {
+    getHistory.mockResolvedValue({
+      ...populated,
+      series: {
+        ...populated.series,
+        disk: [{ ...populated.series.disk[0], host_used: null, host_total: null, host_percent: null }],
+        host: [{
+          t: 1700000000, cpu_percent: null, memory_percent: null, memory_used: null,
+          net_rx_rate: null, net_tx_rate: null, disk_read_rate: null, disk_write_rate: null,
+          gpu_util: null, gpu_memory_used: null,
+        }],
+      },
+    });
+    renderPanel('host-1');
+    await waitFor(() => expect(screen.getByText('Host disk')).toBeInTheDocument());
+    expect(screen.getByText('CPU and memory')).toBeInTheDocument();
+    expect(screen.queryByText('GPU')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('does not request history without a host', () => {
     renderPanel();
     expect(getHistory).not.toHaveBeenCalled();
