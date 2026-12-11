@@ -272,3 +272,41 @@ func TestClampFutureTimestamp(t *testing.T) {
 		t.Fatal("zero timestamp must map to now")
 	}
 }
+
+// Every sample a report produces must carry the agent ID: the history queries
+// filter on it, so a sample without one is written but can never be read back
+// (and rollups would pool such samples across agents).
+func TestReportSamplesCarryAgentID(t *testing.T) {
+	d := NewDeriver()
+	recv := t0.Add(time.Hour)
+	stats := func(rx uint64) *protocol.SystemStats {
+		return &protocol.SystemStats{CPUPercent: 10, MemoryPercent: 20, DiskPercent: 30, NetworkRx: rx, NetworkTx: rx, DiskRead: rx, DiskWrite: rx}
+	}
+	first := d.Report("agent-7", &protocol.AgentReport{Timestamp: t0, Stats: stats(1000)}, recv)
+	b := d.Report("agent-7", &protocol.AgentReport{
+		Timestamp:  t0.Add(10 * time.Second),
+		Stats:      stats(2000),
+		Metrics:    []protocol.ContainerMetrics{ctrMetric("c", t0.Add(10*time.Second), 1)},
+		Containers: []protocol.Container{{ID: "c", Name: "c", State: "running"}},
+		GPUs:       []protocol.GPUStats{{Index: 0, UtilPercent: 50}},
+	}, recv)
+
+	if len(b.HostSamples) != 1 || b.HostSamples[0].AgentID != "agent-7" {
+		t.Fatalf("host samples = %+v, want one with AgentID agent-7", b.HostSamples)
+	}
+	if got := b.HostSamples[0].NetRxRate; got == nil || *got != 100 {
+		t.Fatalf("host net rx rate = %v, want 100 B/s", got)
+	}
+	if len(b.ContainerSamples) != 1 || b.ContainerSamples[0].AgentID != "agent-7" {
+		t.Fatalf("container samples = %+v", b.ContainerSamples)
+	}
+	if len(b.StateSamples) != 1 || b.StateSamples[0].AgentID != "agent-7" {
+		t.Fatalf("state samples = %+v", b.StateSamples)
+	}
+	if len(b.GPUSamples) != 1 || b.GPUSamples[0].AgentID != "agent-7" {
+		t.Fatalf("gpu samples = %+v", b.GPUSamples)
+	}
+	if len(first.Inventory) != 1 || first.Inventory[0].AgentID != "agent-7" {
+		t.Fatalf("inventory = %+v", first.Inventory)
+	}
+}

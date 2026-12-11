@@ -216,6 +216,7 @@ func (d *Deriver) Report(agentID string, r *protocol.AgentReport, received time.
 		s := r.Stats
 		hs := HostSample{
 			Time:          at,
+			AgentID:       agentID,
 			CPUPercent:    s.CPUPercent,
 			MemoryPercent: s.MemoryPercent,
 			MemoryUsed:    float64(s.MemoryUsed),
