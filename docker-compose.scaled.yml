@@ -55,8 +55,8 @@ services:
       AGENT_ALLOW_INSECURE_HTTP: ${AGENT_ALLOW_INSECURE_HTTP:?Set false for HTTPS, or true only for private-network HTTP}
       STATIC_DIR: /app/static
       CORS_ORIGINS: http://localhost:8080,http://localhost:5173
-      # Metrics store. METRICS_BACKEND=clickhouse is not yet available; keep "sql".
-      # METRICS_DATABASE_DSN is an optional separate PostgreSQL/TimescaleDB DSN.
+      # Metrics store: "sql" (default, this PostgreSQL/TimescaleDB) or "clickhouse".
+      # METRICS_DATABASE_DSN: optional separate PostgreSQL/TimescaleDB or clickhouse:// DSN.
       METRICS_BACKEND: ${METRICS_BACKEND:-sql}
       METRICS_DATABASE_DSN: ${METRICS_DATABASE_DSN:-}
       METRICS_RETENTION_RAW: ${METRICS_RETENTION_RAW:-7d}
