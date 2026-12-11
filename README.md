@@ -95,6 +95,7 @@ mTLS between agent and server, no SSO, no image signing, and no management opera
 | **Vulnerability scanning** | On-demand and scheduled Trivy scans with CVE breakdown and severity filtering. |
 | **RBAC and audit log** | Casbin-backed roles across every resource, plus an activity log of who did what. |
 | **Metrics and API** | Prometheus endpoint, a documented REST API, and scoped API keys with expiry. |
+| **Reports and history** | Dashboard history of containers, images, volumes, networks, disk and host CPU/memory/network/GPU over a range you pick, on every edition; a Reports page (Pro and above) for images, containers and volumes with CSV export. See [Reports and history](#reports-and-history). |
 
 ### Runtime support
 
@@ -119,6 +120,19 @@ actual matrix, read off the runtime implementations.
 | Image update checks | yes | yes | **no** | yes |
 | Live container events | yes | yes | **no** | yes (all watched namespaces) |
 | Swarm services (scale, restart, rollback, logs) | yes (manager hosts) | no | no | no |
+
+| Per-container live stats | yes | yes | **no** | **no** |
+| Start / stop / restart / kill / remove | yes | yes | yes | **stop and remove only** |
+| Live logs | yes | yes | **no** | **no** |
+| Exec terminal | yes | yes | **no** | **no** |
+| File browse / download | yes | yes | **no** | **no** |
+| Networks | yes | yes | partial (create works, listing does not) | **no** (containerd has no built-in networking) |
+| Volumes | yes | yes | partial (create/remove work, listing does not) | **no** |
+| Compose stacks | yes | yes | yes | only with `nerdctl` installed |
+| Image update checks | yes | **no** (always "no update") | **no** | **no** |
+| Live container events | yes | yes | **no** | yes |
+| GPU metrics (NVIDIA) | host and per container | host and per container | host only | host only |
+| Build cache and volume sizes | yes | yes | **no** | **no** |
 
 Two things to take away:
 
@@ -344,6 +358,51 @@ The agent needs `pid: host`, `CAP_SYS_PTRACE` and an unconfined AppArmor profile
 when containerized; see [INSTALLATION.md](docs/INSTALLATION.md#containerd-agent-requirements)
 and [SECURITY.md](docs/SECURITY.md#containerd-agent-is-node-root).
 
+## Reports and history
+
+The server keeps a time series of what each agent reports, so you can look back instead of only at the present.
+
+- **Dashboard history (every edition).** A History panel on the dashboard, with a time-range picker, charts containers by state, images (count and size, total and unused), volumes, networks, disk (host usage, plus how Docker splits it between images, containers, volumes and build cache) and host CPU, memory, network and GPU.
+- **Reports page (Pro and above).** Three tabs for the selected host and range:
+  - **Images** — built, pulled, removed and pruned images, build-cache use and what was reclaimed, on-disk versus unique size, and unused or dangling images.
+  - **Containers** — uptime now and over the window, restarts, current warnings (unhealthy, restarting, restart loop, non-zero exit, OOM-killed, memory or CPU at 90% or more), and avg/min/max CPU, memory, disk I/O, network and GPU, with a per-container drill-down chart.
+  - **Volumes** — size, host path, growth over the window, and the containers that use each volume. Dashboard history charts only the totals across volumes.
+- **Ranges.** 1h, 3h, 6h, 12h, 24h, 7d and 30d, or a custom from/to of up to 400 days. The range lives in the URL, so a view can be bookmarked.
+- **CSV.** Each of the three reports exports to CSV.
+
+Reports need the `reports` licence feature and the `reports:read` permission; dashboard history needs only the permission. Under Community the Reports page shows an upgrade prompt and `/reports/*` answers `403`.
+
+**What each runtime can report.** Where an agent cannot collect something, the Reports page says "Not available on this runtime" instead of showing zeros.
+
+- **Per-container series** (CPU, memory, network, disk I/O) need live container stats, so they come from Docker and Podman over its API socket. containerd and Podman in CLI mode have no per-container stats, so those hosts get inventory and host-level history only.
+- **GPU** is NVIDIA only and read with `nvidia-smi`, which the agent must be able to run. In a container that means the NVIDIA Container Toolkit with `gpus: all` or a device reservation; the commented example in `docker-compose.agent.yml` shows both. Per-container attribution maps each GPU process to its container through the runtime's `top` call, which needs Docker or Podman over the socket and does **not** need `pid: host`. On the other runtimes you get host-level GPU only. Set `COLLECT_GPU=false` to turn it off.
+- **Build cache and volume sizes** come from the runtime's `system df`, polled every `DISK_USAGE_INTERVAL` (default `5m`) because it is expensive. Docker and Podman over its socket support it; Podman in CLI mode and containerd do not (`SystemDiskUsage` is unsupported), and Podman has no BuildKit cache, so expect little or no build-cache data there.
+Image builds are inferred, not reported by the runtime: an image that appears with no registry digest and that was not pulled or loaded is counted as built locally.
+
+Agent-side settings (`INSPECT_INTERVAL`, `DISK_USAGE_INTERVAL`, `COLLECT_GPU`) are in the [Configuration reference](docs/CONFIGURATION.md#collection-settings).
+
+## Time-series storage
+
+History is stored by the server, not by the agents, in three tiers: raw samples, 5-minute rollups and 1-hour rollups. Ranges up to six hours read raw samples, up to seven days read the 5-minute tier, and longer ranges read the 1-hour tier.
+
+| Backend | How to get it | Notes |
+|---|---|---|
+| **Main database** (default) | Nothing to set | SQLite or PostgreSQL, whichever `DATABASE_DRIVER` selects. Rollups and retention run in a Go job on the server. |
+| **TimescaleDB** | Run PostgreSQL on a TimescaleDB image (the bundled Postgres compose files already use one) | Detected automatically. The time tables become hypertables. On the Timescale Licence build, compression (after one day) and retention policies are added as well. The Apache-only `-oss` image keeps the hypertables and falls back to the Go retention job, because those policies are not part of the Apache build. If the extension cannot load, for example on an existing Postgres volume that was not started with `shared_preload_libraries = 'timescaledb'`, the store logs it and runs on plain PostgreSQL. |
+| **ClickHouse** (optional) | `METRICS_BACKEND=clickhouse` and `METRICS_DATABASE_DSN=clickhouse://USER:PASS@HOST:9000/DB` | Apache-2.0. Retention by `TTL`, rollups by materialized views. `docker compose -f docker-compose.simple.yml --profile clickhouse up -d` starts a pinned, low-memory instance for the DSN to point at. |
+
+`METRICS_DATABASE_DSN` on the default backend points history at a separate PostgreSQL or TimescaleDB database instead of the main one. Retention is set per tier:
+
+| Variable | Default |
+|---|---|
+| `METRICS_RETENTION_RAW` | `7d` |
+| `METRICS_RETENTION_5M` | `90d` |
+| `METRICS_RETENTION_1H` | `400d` |
+
+Details, DSN formats and the licensing notes are in the [Configuration reference](docs/CONFIGURATION.md#metrics-storage-and-retention).
+
+**No Redis is needed.** History lives in the database. Rollups and retention run inside it (ClickHouse `TTL` and materialized views) or in a Go job that takes a PostgreSQL advisory lock, so only one server replica does the work. Duplicate writes from scaled replicas are absorbed by unique keys (`ON CONFLICT DO NOTHING`, `ReplacingMergeTree` on ClickHouse), and the per-agent write ordering the history needs comes from in-process sharded queues. A cache or queue in front would add a stateful dependency without fixing anything these already cover.
+
 ## Moving stacks in and out
 
 A stack is a directory: a Compose file plus whatever it builds or mounts. ConMan moves those directories in and out of a host without you SSH-ing in.
@@ -372,11 +431,13 @@ Conman is free and open source under the AGPL-3.0. Some features are gated behin
 | Hosts | 1 | 10 | Unlimited |
 | Containers, images, networks, volumes | ✅ | ✅ | ✅ |
 | Logs, terminal, file browser | ✅ | ✅ | ✅ |
+| Dashboard history (containers, images, volumes, networks, disk, host) | ✅ | ✅ | ✅ |
 | Alert rules and webhook channels | ✅ | ✅ | ✅ |
 | Trivy vulnerability scanning | ✅ | ✅ | ✅ |
 | Com0 delivery (WhatsApp, SMS, Email, Push, ...) | ✅ | ✅ | ✅ |
 | Compose stacks | — | ✅ | ✅ |
 | Volume size reporting (SIZE column) | — | ✅ | ✅ |
+| Reports page (images, containers, volumes, CSV export) | — | ✅ | ✅ |
 | Container file downloads | — | ✅ | ✅ |
 | Live resource tuning | — | ✅ | ✅ |
 | Image update checking | — | ✅ | ✅ |
@@ -448,7 +509,7 @@ conman/
       authz/               # Casbin RBAC
       config/              # Viper configuration
       license/             # tier and feature gating
-      metrics/             # time-series metrics store
+      tsdb/                # time-series history store (SQL, ClickHouse)
       middleware/          # auth, agent PSK, license gates
       models/              # GORM models
       observability/       # Prometheus instrumentation

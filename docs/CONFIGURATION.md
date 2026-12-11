@@ -281,6 +281,17 @@ works; the table below is the reference for the variables themselves.
 | `COLLECT_VOLUMES` | `true` | Enable volume collection |
 | `COLLECT_METRICS` | `true` | Enable CPU/memory metrics collection |
 | `COLLECT_EVENTS` | `true` | Enable Docker/containerd event watching |
+| `INSPECT_INTERVAL` | `60s` | Longest a cached container inspect result (restart count, exit code, OOM-killed, health, GPU request) is trusted. A container is also re-inspected when first seen, when its status changes and when an event arrives for it, so this only bounds staleness. Accepts Go durations. |
+| `DISK_USAGE_INTERVAL` | `5m` | How often the agent runs the runtime's `system df` for volume sizes, per-image and per-container sizes and the build cache. It is expensive, so it is polled on its own timer and attached to one report per poll. Docker and Podman over its socket only; containerd and Podman CLI mode never send it. Accepts Go durations. |
+| `COLLECT_GPU` | `auto` | NVIDIA GPU telemetry through `nvidia-smi`: `auto` collects only when `nvidia-smi` is found on the agent's `PATH`, `true` always tries (and logs once if it fails), `false` never does. See [GPU telemetry](#gpu-telemetry). |
+
+These three feed the history and reports pages (see [Metrics Storage and Retention](#metrics-storage-and-retention)).
+
+#### GPU telemetry
+
+The agent runs `nvidia-smi` for host GPU utilisation, memory, temperature and power. For a container-based agent the NVIDIA Container Toolkit must be installed on the host and the agent container must be given the GPUs (`gpus: all` or a `deploy.resources.reservations.devices` entry with `driver: nvidia`); `docker-compose.agent.yml` has a commented example. A packaged (systemd) agent needs only the NVIDIA driver on the host.
+
+Per-container GPU usage is attributed by matching `nvidia-smi` compute-process PIDs to each container's `top` output, which reports host PIDs, so the agent does **not** need `pid: host`. It needs a runtime that supports `top` (Docker, or Podman over its socket). On other runtimes, and for MIG or vGPU setups that expose no per-process data, only host-level GPU is reported.
 
 ### Scrape Server Settings
 

@@ -33,9 +33,11 @@ cd frontend && npm run build
 ```
 Container Runtime (Docker/Podman/containerd)
     -> Agent (collects containers, images, metrics, networks, volumes)
-    -> Backend (receives reports via WebSocket, stores in AgentState)
+    -> Backend (receives reports via HTTP POST /api/v1/agents/{id}/report, stores in AgentState, derives history into internal/tsdb)
     -> Frontend (fetches from /api/v1/agents/{id}/*)
 ```
+
+Reports are an agent **push** over HTTP, not a WebSocket. The pull side is narrower: the event poller (`api/event_poller.go`) asks scrape/hybrid agents for `GET /api/events` every 5s, and after a mutation the backend pulls a fresh full report with `POST /api/refresh` (see "Reports / history" below). WebSockets remain for exec, logs and live stats.
 
 ### Key Pattern: Agent-Based Endpoints
 The frontend primarily uses agent-based API endpoints (`/api/v1/agents/{id}/...`), NOT the local Docker endpoints (`/api/v1/docker/...`). When adding features that need computed/enriched data:
@@ -72,6 +74,21 @@ Import is deliberately two calls (`agent/internal/agent/api_import_export.go`): 
 - Replica groups: `backend/internal/replicas/` (pure `planner.go`, `validate.go`, `controller.go`) with `models.ReplicaGroup` and `api/replica_groups.go` (`/api/v1/replica-groups*`, gated `replica_groups` Pro+, Casbin `replicagroups`). The controller holds the `replica-controller` lease, reconciles every 15s from the workloads read model, and acts only on containers labelled `io.conman.replicagroup` + `io.conman.namespace` of a stored group; every action is a `replica_controller` runtime event. `POST /validate` takes an optional `id` so an edit does not flag its own name as a duplicate. It keeps copies running and is not a scheduler: never add service discovery, load balancing or cross-host failover without a plan.
 - API: `/api/v1/scopes*`, gated by `workloads` (every tier) and `workloads:read`. Frontend: `pages/Namespaces.tsx`, `pages/NamespaceDetails.tsx`, `components/workloads/*`; cross-host container route `/hosts/:agentId/containers/:id`.
 
+### Reports / history
+
+Agents report; the backend derives history from those reports. Per-agent samples and events go through `tsdb.Deriver` into a `tsdb.Store` (`METRICS_BACKEND`: `sql`, the default, or `clickhouse`). Invariants that are easy to break and not obvious from the code:
+
+- **Write workers are sharded by agent ID.** `AgentHandler.writeQueues` is one queue per worker and `shardFor` hashes the agent ID, so all of one agent's reports *and* events land on the same worker in arrival order. The `Deriver` keeps per-agent baselines (previous counters, image set, build cache) and needs that order. Do not replace it with one shared queue, and do not write history from any other goroutine; events enter through `ingestEvent` on the same shard.
+- **Replays produce no diffs.** A report whose timestamp is older than the newest one already seen for that agent (the agent's buffer flushing after an outage) is written at its own timestamp but updates no baseline and yields no built/removed/build-cache diffs. Timestamps more than a minute ahead of the backend clock are clamped.
+- **`DiskUsage` is one-shot.** The agent attaches `AgentReport.DiskUsage` only to the first report after each `DISK_USAGE_INTERVAL` poll (`agentExtras.diskPending`). `nil` means "not refreshed this time", never "no volumes / no build cache". The backend keeps the last non-nil value in `AgentState.DiskUsage`; `GPUs` are replaced on every report. Runtimes without `system df` (containerd, Podman CLI) never send it.
+- **`proxyMutation` refreshes state before responding.** Every mutating agent proxy in `agent_proxy.go` (container/image/volume/network/stack operations and all five prunes) must use `proxyMutation`, not `proxyRequest`. It proxies into a buffered response and, on a 2xx, calls the agent's `POST /api/refresh` (10s budget), feeds the result through `applyReport`, then writes the response. Without it the dashboard shows the pre-mutation inventory for up to about 20s (agent collect tick plus push tick). Long stack operations use `proxyLongMutation`, which refreshes in the background. Refresh failures are only logged. `applyReport` is the single state-apply path for pushes and refreshes. On the frontend, call `invalidateHost(hostId)` from `CacheContext` after a mutation and refetch with `forceRefresh`.
+- **"Built" images are a heuristic.** `diffImages` calls a newly appeared image `built` when it has no `RepoDigests` and no pull/load event for it was seen in the last 15 minutes (`recentWindow`); with `RepoDigests` it is `pulled`. It is inferred from the inventory diff, not reported by the runtime, so do not present it as exact.
+- **Licence and RBAC split.** `/reports/*` sits behind `RequireFeature("reports")` plus `reports:read` (Pro and above). `GET /agents/{id}/history` is deliberately **not** feature-gated, only `reports:read`, because dashboard history is a Community feature. Both are registered in `registerReportRoutes`. The `reports` resource is in the viewer bootstrap policy in `authz/casbin.go`, which runs on every start, so existing installs pick it up.
+- **Rollups are written by Go on every SQL backend, including Timescale.** `sqlstore/rollup.go` fills `*_5m`/`*_1h` and enforces retention under `pg_try_advisory_lock`; `runHistoryMaintenance` runs it at boot and every 5 minutes. Timescale only adds hypertables, and, when `timescaledb.license = 'timescale'`, compression and retention policies; the Apache `-oss` build keeps the Go retention. There are no continuous aggregates because the rollup tables must stay plain tables with the same columns on every backend. ClickHouse uses materialized views and `TTL` instead. `PlanFor` picks the source: raw up to 6h, 5m up to 7d, else 1h.
+- **Per-container GPU attribution** maps `nvidia-smi` compute-process PIDs to containers via the runtime's `ContainerTop` (host PIDs), trying containers that requested GPUs (inspect cache) first and a rate-limited full scan for the rest. That is why the agent needs GPU device access but not `pid: host`, and why containerd and Podman CLI only get host-level GPU.
+- **Protocol additions are `omitempty` raw facts** so old agents and new backends interoperate in both directions; derived values (rates, warnings, uptime) are computed in the backend.
+- **Tests.** `tsdb/storetest` always runs against SQLite; it runs against PostgreSQL, Timescale and ClickHouse only when `CONMAN_TEST_PG_DSN`, `CONMAN_TEST_TIMESCALE_DSN` or `CONMAN_TEST_CLICKHOUSE_DSN` is set.
+
 ### Authentication
 - JWT-based auth via `POST /api/v1/auth/login` with `{"username": "...", "password": "..."}`
 - Agent auth via PSK token (`X-Agent-Token` header)
@@ -90,7 +107,8 @@ Import is deliberately two calls (`agent/internal/agent/api_import_export.go`): 
 - `internal/service/registry.go` - Image update checking
 - `internal/middleware/` - Auth, RBAC middleware
 - `internal/config/` - App configuration
-- `internal/metrics/` - Metrics storage (time-series)
+- `internal/tsdb/` - Agent history store (replaced `internal/metrics/`): `store.go` (`Store` interface), `derive.go` (`Deriver`: rates, image built/pulled/removed and build-cache diffs), `types.go` (`Batch`, row types, `Retention`, `PlanFor`), `sqlstore/` (SQLite/PostgreSQL/Timescale through GORM: `store.go`, `series.go`, `rollup.go`, `timescale.go`), `chstore/` (ClickHouse), `open/` (factory driven by `METRICS_BACKEND`/`METRICS_DATABASE_DSN`), `storetest/` (the contract suite every backend must pass)
+- `internal/api/reports.go` - `GET /agents/{id}/history` and `/agents/{id}/reports/{images,containers,volumes}` (+ `containers/{cid}/series`), range parsing, "warnings now", CSV export
 - `pkg/protocol/types.go` - Shared types between agent and backend (Container, Image, ContainerMetrics, etc.)
 
 ### Agent (`agent/`)
@@ -98,6 +116,11 @@ Import is deliberately two calls (`agent/internal/agent/api_import_export.go`): 
 - `internal/agent/api.go` - Agent HTTP API handlers
 - `internal/agent/api_import_export.go` - Stack import/export handlers (`/api/stacks/import/*`, `/api/stacks/export/*`), `writeStackError` status mapping, `importRoots()` (`CONMAN_IMPORT_ROOTS`)
 - `internal/agent/collector.go` - Collects containers, images, networks, volumes from runtime
+- `internal/agent/api_refresh.go` - `POST /api/refresh`: runs one collection synchronously and returns the full report (the backend calls it after a mutation)
+- `internal/agent/inspect_cache.go` - Per-container inspect facts (restart count, exit code, OOM, health, GPU request), refreshed on first sight, `Status` change, event, or `INSPECT_INTERVAL`
+- `internal/agent/disk_usage.go` - `system df` poller (`DISK_USAGE_INTERVAL`) and `mapDiskUsage` (volume/image/container sizes, build cache)
+- `internal/agent/gpu_collect.go`, `internal/agent/agent_extras.go` - NVIDIA collection glue (`COLLECT_GPU`) and the state that attaches GPUs and the pending `DiskUsage` to each report
+- `internal/gpu/` - `nvidia-smi` runner and parsers (host devices, compute processes, PID to container attribution); CGO-free on purpose
 - `internal/stack/` - Managed stack storage and the import/export engine:
   - `storage.go` - `Storage{BaseDir}` (stacks live under `CONMAN_DATA_DIR/stacks`), `ValidStackName`, registry
   - `safepath.go` - Import limits (`MaxArchiveEntries`/`MaxArchiveFileBytes`/`MaxArchiveTotalBytes`/`MaxArchiveRatio`), junk filtering (`IsJunkPath`), internal bookkeeping (`IsInternalStackFile`), `IsComposeFileName`, `NormalizeProjectName`, `SafeRelativePath`, `EnsureContained`, `ResolveContained`
@@ -126,6 +149,7 @@ Import is deliberately two calls (`agent/internal/agent/api_import_export.go`): 
 - `src/components/` - Reusable components (InspectModal, Terminal, FileBrowser, etc.)
 - `src/components/stacks/` - `StackConfigEditorModal`, `ImportStackModal` (zip / folder / git tabs → preview → deploy), `ExportStackModal` (zip download or git push, with the environment policy and its secrets confirmation)
 - `src/contexts/` - React contexts (Auth, Host, Theme, Settings, Cache)
+- `src/pages/Reports.tsx` + `src/components/reports/` (Images | Containers | Volumes tabs, CSV export; gated by `hasFeature('reports')`), `src/components/dashboard/HistoryPanel.tsx` (dashboard history, all tiers), `src/hooks/useTimeRange.ts` + `src/components/ui/TimeRangePicker.tsx` (range kept in the URL), `src/services/reports.ts`
 - `src/services/api.ts` - Axios HTTP client
 - `src/layouts/DashboardLayout.tsx` - Main layout with sidebar
 
@@ -140,12 +164,13 @@ Licencia returns a *plan slug* (`pro`, `conman-enterprise`, or a custom name suc
 | Tier | Max Hosts | Feature Codes |
 |---|---|---|
 | `community` | 1 | `alerts`, `trivy`, `com0_alerts`, `workloads` |
-| `pro` | 10 | community + `stacks`, `multi_host`, `update_check`, `api`, `log_aggregation`, `swarm`, `replica_groups` |
+| `pro` | 10 | community + `stacks`, `multi_host`, `update_check`, `api`, `log_aggregation`, `swarm`, `replica_groups`, `reports` |
 | `enterprise` | unlimited | all pro features + `rbac`, `audit_logs`, `air_gapped` |
 
 `DefaultFeatures` is only the fallback: Licencia plan entitlements always override it, and the community baseline is always kept so a paid plan can never be worse than Community because someone unchecked a feature in the plan editor. An absent numeric limit means **unlimited**, not zero - Licencia omits null limits, so Enterprise legitimately arrives with no `max_hosts` key.
 
-Only these codes gate behaviour: `stacks`, `trivy`, `com0_alerts`, `api`, `rbac`, `audit_logs`, `update_check`, `workloads`, `log_aggregation`, `swarm`, `replica_groups` (see `middleware.RequireFeature` call sites in `cmd/server/main.go`, `api/stacks.go`, `api/agents.go`, `api/scanner.go`, plus `api/alerts.go` for Com0). Everything else in `AllFeatureCodes` is metadata the UI renders and nothing enforces:
+Only these codes gate behaviour: `stacks`, `trivy`, `com0_alerts`, `api`, `rbac`, `audit_logs`, `update_check`, `workloads`, `log_aggregation`, `swarm`, `replica_groups`, `reports` (see `middleware.RequireFeature` call sites in `cmd/server/main.go`, `api/stacks.go`, `api/agents.go`, `api/reports.go`, `api/scanner.go`, plus `api/alerts.go` for Com0). Everything else in `AllFeatureCodes` is metadata the UI renders and nothing enforces:
+
 
 - `multi_host` — the real gate is the `max_hosts` limit via `LicenseState.CanAddHost`; the boolean is inert.
 - `alerts` — webhook alerts work on every tier; Community includes it in `DefaultFeatures`.
@@ -186,7 +211,7 @@ Two different feature-gating patterns are in play:
 ```go
 licenseService := license.NewLicenseService(db)
 go licenseService.Start(ctx)
-agentHandler := api.NewAgentHandler(db, metricsStore, licenseService, activityService)
+agentHandler := api.NewAgentHandler(db, historyStore, licenseService, activityService)
 // Protected routes:
 r.Use(middleware.NewLicenseMiddleware(licenseService))
 // Feature-gated route groups:
