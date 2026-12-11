@@ -152,6 +152,7 @@ export const FEATURE_LABELS: Record<string, string> = {
   workloads: 'Namespaces & Workloads',
   log_aggregation: 'Consolidated Logs',
   swarm: 'Swarm Services',
+  replica_groups: 'Replica Groups',
 };
 
 /**
@@ -178,6 +179,7 @@ export const ALL_FEATURES = [
   'workloads',
   'log_aggregation',
   'swarm',
+  'replica_groups',
 ];
 
 /** Human labels for the numeric entitlements Licencia plans can publish. */

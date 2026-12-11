@@ -159,6 +159,14 @@ describe('getContainerActions: swarm and replica groups', () => {
     expect(acts.stop.enabled).toBe(true);
   });
 
+  it('warns that the replica controller restarts a stopped or killed member', () => {
+    const member = { name: 'grp-2', image: 'x', ownership: { kind: 'replica_group' as const, workload: 'grp' } };
+    const acts = getContainerActions(member, host());
+    expect(acts.stop.warning).toMatch(/replica controller will restart/);
+    expect(acts.kill.warning).toMatch(/replica controller will restart/);
+    expect(acts.restart.warning).toBeUndefined();
+  });
+
   it('leaves compose and podman-pod containers unrestricted by ownership', () => {
     const compose = { name: 'db', image: 'pg', ownership: { kind: 'compose' as const } };
     const pod = { name: 'p', image: 'x', ownership: { kind: 'podman_pod' as const } };

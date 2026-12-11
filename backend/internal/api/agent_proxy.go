@@ -179,6 +179,9 @@ func (h *AgentHandler) dialAgentWebSocket(r *http.Request, scrapeURL, targetPath
 // request, such as the consolidated-log hubs. ctx bounds the dial only; the
 // returned connection is closed by its owner.
 func (h *AgentHandler) dialAgentWebSocketCtx(ctx context.Context, scrapeURL, targetPath string, query url.Values) (*websocket.Conn, *http.Response, error) {
+	if h.wsDialOverride != nil {
+		return h.wsDialOverride(ctx, scrapeURL, targetPath, query)
+	}
 	token, allowlist, allowInsecureHTTP := currentAgentSecurityConfig()
 	if !config.IsStrongAgentToken(token) {
 		return nil, nil, fmt.Errorf("agent authentication is not configured")

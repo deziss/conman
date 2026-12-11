@@ -421,6 +421,120 @@ Text frames of log lines in the same `<rfc3339> <line>` form as container logs; 
 
 Service changes are recorded as runtime events with `source: "swarm"` (listed under `/scopes/events`). The action is `task_running` when a service's running count rises, `task_shutdown` when it falls with its desired count, and `task_failed` when it falls while the desired count holds. One manager per cluster writes these events, so repeated reports do not duplicate them.
 
+## Replica groups (`/api/v1/replica-groups`)
+
+Feature `replica_groups` (Pro and Enterprise). Reads need `replicagroups:read` (viewer and up), writes need `replicagroups:write` (operator and up). A replica group keeps N copies of one container on the hosts you choose. It is not a scheduler: there is no service discovery, no load balancing, and no cross-host failover. A replica on an unreachable host is reported and left alone, not moved.
+
+Every replica carries the labels `io.conman.namespace`, `io.conman.replicagroup`, `io.conman.replica` (its index) and `io.conman.generation`, and is named `<namespace>-<group>-<index>`. Its Namespaces scope is `conman/<namespace>`, and its workload is the group, with kind `replica_group`.
+
+A background controller reconciles every group every 15 seconds, and only the holder of the `replica-controller` lease acts. Each action is written to `/scopes/events` with `source: "replica_controller"` and action `replica_create`, `replica_start`, `replica_remove` or `replica_failed`. The controller does nothing when the licence does not grant `replica_groups`.
+
+### Group fields
+
+`name` and `namespace` match `^[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?$`. `namespace` defaults to `default`. The name is unique within a namespace and cannot be changed after create.
+
+```json
+{
+  "name": "web", "namespace": "shop",
+  "template": {
+    "image": "nginx:1.27", "cmd": [], "env": ["MODE=prod"],
+    "ports": [{"container_port": 80, "host_port": 0, "protocol": "tcp"}],
+    "volumes": ["/srv/web:/usr/share/nginx/html:ro"],
+    "labels": {"team": "shop"},
+    "resources": {"cpus": 0.5, "memory_mb": 256},
+    "restart_policy": "unless-stopped", "network": ""
+  },
+  "placement": {"host_ids": ["h1", "h2"], "strategy": "spread"},
+  "desired": 2,
+  "update": {"max_unavailable": 1, "pause_seconds": 0}
+}
+```
+
+- `template.image` is required. `env` entries are `KEY=VALUE`. `ports` are 1-65535 with `host_port` 0 meaning any free port. `protocol` is `tcp` or `udp`. `volumes` use docker syntax `src:dst[:ro|rw]`, with an absolute destination. Label keys starting with `io.conman.` are rejected. `restart_policy` is `no`, `on-failure`, `always` or `unless-stopped` (the default).
+- `placement.host_ids` is one or more agent ids. `strategy` is `spread` (fewest replicas of the group, ties to the earlier host) or `pack` (the first host in the list).
+- `desired` is 0-100. `update.max_unavailable` is at least 1 (default 1) and bounds how many replicas may be not running during a rolling replacement. `update.pause_seconds` is at least 0.
+- `paused` is read-only here. Use `/pause` and `/resume`.
+
+### GroupView
+
+Every route that returns a group returns a GroupView: the group fields above, plus `id`, `generation`, `paused`, `created_by`, `created_at` and `updated_at`, and a `status` object.
+
+```json
+{
+  "id": 3, "name": "web", "namespace": "shop", "template": {"...": "..."},
+  "placement": {"host_ids": ["h1", "h2"], "strategy": "spread"},
+  "desired": 2, "update": {"max_unavailable": 1, "pause_seconds": 0},
+  "paused": false, "generation": 2, "created_by": "admin@example.com",
+  "created_at": "2026-12-11T12:00:00Z", "updated_at": "2026-12-11T12:05:00Z",
+  "status": {
+    "running": 2, "ready": 1, "updated": 2,
+    "replicas": [
+      {"index": 0, "agent_id": "h1", "host_name": "web-1", "container_id": "9f2c...", "state": "running", "generation": 2, "restart_count": 0},
+      {"index": 1, "agent_id": "h2", "host_name": "web-2", "container_id": "1ab3...", "state": "running", "generation": 1, "restart_count": 1}
+    ],
+    "scope_key": "conman/shop",
+    "controller": {"holder": "web-1-4242-7c1d9e0a", "live": true, "last_reconcile_at": "2026-12-11T12:05:10Z"}
+  }
+}
+```
+
+- `running` counts replicas whose state is `running`. `updated` counts replicas at the group's current generation. `ready` counts replicas that are both running and at the current generation.
+- `replicas` lists every container of the group, sorted by index, with its `state` as the runtime reports it.
+- `controller.holder` is the instance holding the lease, and `live` says whether that lease is current. `last_reconcile_at` is known only to the instance that holds the lease, so it is `null` when the holder is another instance.
+
+### Routes
+
+| Method and path | Body | Response |
+|---|---|---|
+| `GET /replica-groups` | | `200 {"groups": [GroupView]}`, unfiltered |
+| `POST /replica-groups` | group fields (no id or generation) | `201 GroupView` |
+| `GET /replica-groups/{id}` | | `200 GroupView` |
+| `PUT /replica-groups/{id}` | `{template, placement, update, desired}` | `200 GroupView`. A change to `template` or `placement` bumps `generation`, and the controller rolls the replicas. A change to `desired` or `update` does not |
+| `POST /replica-groups/{id}/scale` | `{"replicas": N}` | `200 GroupView`. `N` is 0-100 |
+| `POST /replica-groups/{id}/restart` | none | `200 GroupView`. Bumps `generation`, so every replica is replaced in turn within `max_unavailable` |
+| `POST /replica-groups/{id}/pause` | none | `200 GroupView`. The controller takes no action while paused |
+| `POST /replica-groups/{id}/resume` | none | `200 GroupView` |
+| `DELETE /replica-groups/{id}?containers=keep\|remove` | none | `200 {"deleted": true, "containers": "keep"\|"remove", "left": [container ids]}` |
+| `POST /replica-groups/validate` | group fields, optional `id` of the group being edited | `200 {"ok": bool, "errors": [FieldError]}`. Nothing is written |
+
+`scale` checks only the count and the fixed host port rule, so a scale-down is not blocked by an unrelated problem in the group.
+
+### Delete
+
+`DELETE` first pauses the group, so the controller cannot recreate anything while containers are removed.
+
+- `containers=remove` (the default) removes the replicas on reachable hosts. Replicas on unreachable hosts are left, and their ids are listed in `left`. If any removal fails, the response is `502` with a message, the group stays paused, and the delete can be retried.
+- `containers=keep` deletes the group and leaves every container running. All of them are listed in `left`. The containers keep their `io.conman.*` labels and show up under `conman/<namespace>` with no group to reconcile them.
+
+### Errors
+
+Validation problems return `400` with a summary and one entry per field:
+
+```json
+{
+  "error": "invalid replica group",
+  "errors": [
+    {"field": "template.ports[0].host_port", "message": "fixed host port 8080 needs one host per replica: desired 3 exceeds the 2 hosts in placement"},
+    {"field": "placement.host_ids[1]", "message": "host h2 cannot create containers: this host does not report the container.create capability"}
+  ]
+}
+```
+
+- `field` is a dotted path into the group. Indexes appear in brackets, as in `template.ports[1].host_port`.
+- Checked on create, update and validate: `name` and `namespace` format; `template.image` required; `template.env[i]` as `KEY=VALUE`; port ranges and protocol; `template.volumes[i]`; `template.labels.<key>` for reserved keys; `template.resources.*` not negative; `template.restart_policy`; `placement.host_ids` non-empty, known to the server, unique, and each with `container.create`; `placement.strategy`; `desired` 0-100; `update.max_unavailable` at least 1; `update.pause_seconds` at least 0.
+- Fixed host ports (`host_port` other than 0): one replica per host, so `desired` may not exceed the number of hosts in placement. A fixed port also may not clash with another group that has replicas on the same host.
+- A containerd host without nerdctl takes only host networking and no published ports. Each such host in placement is reported under `template.ports` or `template.network`.
+- A duplicate name returns `409` with the same `error` and `errors` shape, with `field: "name"`.
+- `POST /validate` returns `200` with `ok: false` for the same problems. Pass the group's `id` to exclude the group itself from the duplicate check.
+- An unknown id returns `404 {"error": "replica group not found"}`. A non-numeric id returns `400`.
+- A missing or non-Pro licence returns `403 {"license_required": true, "feature": "replica_groups"}`.
+
+### Limitations
+
+- The controller reconciles on a 15-second tick. It does not react to container `die` events, so a crashed replica is restarted within one tick plus its backoff (10 s, doubling to a 5 min cap).
+- Creating a replica does not pull its image. A missing image fails the create, which is reported as `replica_failed`, and the controller tries again on the next tick.
+- A fixed host port that another workload already holds on a host fails at the agent. It is reported as `replica_failed`, not caught at validation time.
+
 ## Containers (Local Docker)
 
 ### GET /docker/containers

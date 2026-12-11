@@ -69,6 +69,10 @@ func InitCasbin(db *gorm.DB) {
 	// restart and roll back (swarm:write is the operator grant).
 	Enforcer.AddPolicy("viewer", "swarm", "read")
 	Enforcer.AddPolicy("operator", "swarm", "*")
+	// Replica groups: viewers read; operators also create, edit, scale,
+	// restart, pause and delete (replicagroups:write is the operator grant).
+	Enforcer.AddPolicy("viewer", "replicagroups", "read")
+	Enforcer.AddPolicy("operator", "replicagroups", "*")
 	Enforcer.SavePolicy()
 }
 

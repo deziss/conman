@@ -29,6 +29,8 @@ import (
 	"syscall"
 	"time"
 
+	"conman-backend/internal/lease"
+	"conman-backend/internal/replicas"
 	"github.com/go-chi/chi/v5"
 	chiMiddleware "github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
@@ -199,7 +201,7 @@ func main() {
 	}
 
 	// Auto Migrate
-	err = db.AutoMigrate(&models.User{}, &models.APIKey{}, &models.Environment{}, &models.Agent{}, &models.Stack{}, &models.AgentSnapshot{}, &models.AlertRule{}, &models.AlertChannel{}, &models.AlertEvent{}, &models.LicenseCache{}, &models.Activity{}, &models.VulnerabilityReport{}, &models.Com0Delivery{}, &models.RuntimeEvent{}, &models.ControllerLease{})
+	err = db.AutoMigrate(&models.User{}, &models.APIKey{}, &models.Environment{}, &models.Agent{}, &models.Stack{}, &models.AgentSnapshot{}, &models.AlertRule{}, &models.AlertChannel{}, &models.AlertEvent{}, &models.LicenseCache{}, &models.Activity{}, &models.VulnerabilityReport{}, &models.Com0Delivery{}, &models.RuntimeEvent{}, &models.ControllerLease{}, &models.ReplicaGroup{})
 	if err != nil {
 		log.Fatal("Failed to migrate database:", err)
 	}
@@ -279,8 +281,23 @@ func main() {
 	if config.AppConfig.DatabaseDriver != "postgres" {
 		fleetSource = agentHandler
 	}
-	readModel := workloads.NewReadModel(fleetSource, workloads.DBEvents{DB: db}, workloads.DefaultCacheTTL)
+	// Replica groups join the scope view so a group with no running container
+	// still appears in its conman/<namespace> scope.
+	readModel := workloads.NewReadModel(workloads.WithGroups{Source: fleetSource, Groups: workloads.DBGroups{DB: db}}, workloads.DBEvents{DB: db}, workloads.DefaultCacheTTL)
 	scopesHandler := api.NewScopesHandler(db, readModel, eventStream)
+
+	// Replica group controller (Pro+). Only the holder of the replica-controller
+	// lease acts, so several backend instances can run it safely. The licence
+	// check stops it acting when the feature is not entitled.
+	replicaController := replicas.NewController(
+		replicas.ListGroups(db), fleetSource, api.NewReplicaAgentClient(agentHandler),
+		runtimeEvents, lease.New(db), replicas.NewHolderID(),
+	)
+	replicaController.Entitled = func() bool {
+		st := licenseService.GetState()
+		return st != nil && st.HasFeature("replica_groups")
+	}
+	replicaGroupHandler := api.NewReplicaGroupHandler(db, agentHandler, fleetSource, replicaController)
 
 	// Consolidated live logs (log_aggregation). Hubs are per instance; the
 	// limits are validated at boot so a bad value stops the server.
@@ -463,6 +480,9 @@ func main() {
 
 			// Docker Swarm services (Pro+): cluster view, scale, restart, rollback, logs.
 			api.NewSwarmHandler(agentHandler).RegisterRoutes(r, mw.RequirePermission, middleware.RequireFeature)
+
+			// Replica groups (Pro+): N copies of one container on chosen hosts.
+			replicaGroupHandler.RegisterRoutes(r, mw.RequirePermission, middleware.RequireFeature)
 
 			// Activity Log (Full-System Events, OOM Kills, User Audit) — Enterprise feature
 			// The trail records logins (with IPs), API-key lifecycle and config
@@ -647,6 +667,9 @@ func main() {
 	go runtimeEvents.Run(ctx)
 	go eventStream.Run(ctx)
 	go events.RunRetention(ctx, db, retention, time.Hour)
+
+	// Replica group controller (stops with ctx and releases its lease).
+	go replicaController.Run(ctx)
 
 	// Auto-detect local host
 	go service.DetectAndRegisterLocalAgent(db, agentHandler)

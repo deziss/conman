@@ -194,6 +194,15 @@
       "aggregationType": "SUM",
       "unitLabel": null,
       "resetCycle": "NONE"
+    },
+    {
+      "key": "replica_groups",
+      "name": "Replica Groups",
+      "description": "Keep N copies of one container on hosts you choose, with rolling restarts, scale, pause and automatic replacement of crashed replicas. Not a scheduler: no service discovery, load balancing or cross-host failover. Pro and Enterprise.",
+      "type": "BOOLEAN",
+      "aggregationType": "SUM",
+      "unitLabel": null,
+      "resetCycle": "NONE"
     }
   ]
 }

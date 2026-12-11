@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+
 	"strconv"
 	"sync"
 	"time"
@@ -59,10 +60,13 @@ type AgentHandler struct {
 	// is about to use, so tests can assert which timeout budget a handler
 	// actually selected. Production never sets it.
 	proxyClientProbe func(client *http.Client)
-	writeQueue       chan persistJob
-	workerWG         sync.WaitGroup
-	stopCh           chan struct{}
-	closeOnce        sync.Once
+	// wsDialOverride, when set (tests only), replaces the SSRF-checked agent
+	// WebSocket dial so tests can reach an httptest agent on loopback.
+	wsDialOverride func(ctx context.Context, scrapeURL, targetPath string, query url.Values) (*websocket.Conn, *http.Response, error)
+	writeQueue     chan persistJob
+	workerWG       sync.WaitGroup
+	stopCh         chan struct{}
+	closeOnce      sync.Once
 	// pollFailing tracks which agents the event poller last failed to reach,
 	// so failures are logged on transitions only. Touched by the poller loop.
 	pollFailing map[string]bool

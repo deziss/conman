@@ -71,6 +71,10 @@
     {
       "featureKey": "swarm",
       "booleanValue": true
+    },
+    {
+      "featureKey": "replica_groups",
+      "booleanValue": true
     }
   ]
 }

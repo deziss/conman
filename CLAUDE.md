@@ -69,6 +69,7 @@ Import is deliberately two calls (`agent/internal/agent/api_import_export.go`): 
 - `backend/internal/lease/` holds `controller_leases` with fencing tokens. Any background controller that writes to agents must hold a lease, because `docker-compose.scaled.yml` runs several backends.
 - Consolidated logs: agent `WS /api/logs/multi` (≤200 targets, add/remove control frames, 2000 lines/s/container cap) → `backend/internal/logfanout` hubs (one per scope+filters, k-way merge with 300ms watermark, ring buffer, idle TTL; per instance, never shared) → browser `WS /api/v1/scopes/logs`, gated by `log_aggregation` (Pro+) and `containers:read`. Frontend `components/workloads/ScopeLogViewer.tsx`.
 - Swarm services: any Docker **manager** agent reports `AgentReport.Services` (`agent/internal/runtime/swarm.go`, capability `swarm.services`, manager-only; Podman and containerd report it unsupported). `backend/internal/api/swarm.go` dedupes clusters by `ClusterID`, routes writes (`/api/v1/swarm/clusters/{clusterId}/services/{serviceId}/scale|restart|rollback`, logs WS) to any reachable manager with failover, and elects one reporter per cluster for `source: swarm` runtime events. Gated by `swarm` (Pro+); Casbin `swarm` read for viewer, write for operator. Workers cannot read the cluster ID, so their containers fall back to `swarm/<hostId>/<stack>` scopes. Never run `docker swarm init` on a developer's own daemon to test this.
+- Replica groups: `backend/internal/replicas/` (pure `planner.go`, `validate.go`, `controller.go`) with `models.ReplicaGroup` and `api/replica_groups.go` (`/api/v1/replica-groups*`, gated `replica_groups` Pro+, Casbin `replicagroups`). The controller holds the `replica-controller` lease, reconciles every 15s from the workloads read model, and acts only on containers labelled `io.conman.replicagroup` + `io.conman.namespace` of a stored group; every action is a `replica_controller` runtime event. `POST /validate` takes an optional `id` so an edit does not flag its own name as a duplicate. It keeps copies running and is not a scheduler: never add service discovery, load balancing or cross-host failover without a plan.
 - API: `/api/v1/scopes*`, gated by `workloads` (every tier) and `workloads:read`. Frontend: `pages/Namespaces.tsx`, `pages/NamespaceDetails.tsx`, `components/workloads/*`; cross-host container route `/hosts/:agentId/containers/:id`.
 
 ### Authentication
@@ -139,12 +140,12 @@ Licencia returns a *plan slug* (`pro`, `conman-enterprise`, or a custom name suc
 | Tier | Max Hosts | Feature Codes |
 |---|---|---|
 | `community` | 1 | `alerts`, `trivy`, `com0_alerts`, `workloads` |
-| `pro` | 10 | community + `stacks`, `multi_host`, `update_check`, `api`, `log_aggregation`, `swarm` |
+| `pro` | 10 | community + `stacks`, `multi_host`, `update_check`, `api`, `log_aggregation`, `swarm`, `replica_groups` |
 | `enterprise` | unlimited | all pro features + `rbac`, `audit_logs`, `air_gapped` |
 
 `DefaultFeatures` is only the fallback: Licencia plan entitlements always override it, and the community baseline is always kept so a paid plan can never be worse than Community because someone unchecked a feature in the plan editor. An absent numeric limit means **unlimited**, not zero - Licencia omits null limits, so Enterprise legitimately arrives with no `max_hosts` key.
 
-Only these codes gate behaviour: `stacks`, `trivy`, `com0_alerts`, `api`, `rbac`, `audit_logs`, `update_check`, `workloads`, `log_aggregation`, `swarm` (see `middleware.RequireFeature` call sites in `cmd/server/main.go`, `api/stacks.go`, `api/agents.go`, `api/scanner.go`, plus `api/alerts.go` for Com0). Everything else in `AllFeatureCodes` is metadata the UI renders and nothing enforces:
+Only these codes gate behaviour: `stacks`, `trivy`, `com0_alerts`, `api`, `rbac`, `audit_logs`, `update_check`, `workloads`, `log_aggregation`, `swarm`, `replica_groups` (see `middleware.RequireFeature` call sites in `cmd/server/main.go`, `api/stacks.go`, `api/agents.go`, `api/scanner.go`, plus `api/alerts.go` for Com0). Everything else in `AllFeatureCodes` is metadata the UI renders and nothing enforces:
 
 - `multi_host` — the real gate is the `max_hosts` limit via `LicenseState.CanAddHost`; the boolean is inert.
 - `alerts` — webhook alerts work on every tier; Community includes it in `DefaultFeatures`.

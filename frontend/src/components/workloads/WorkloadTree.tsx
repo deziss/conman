@@ -13,6 +13,9 @@ import { ConfirmModal } from '../ui/ConfirmModal';
 import { OwnershipBadge } from './OwnershipBadge';
 import { KubectlHint } from './KubectlHint';
 import { SwarmServiceRow, type SwarmScopeContext } from '../swarm/SwarmServiceRow';
+import { ReplicaGroupRow } from './ReplicaGroupRow';
+import type { ReplicaGroupView } from '../../types/replicaGroups';
+import { findReplicaGroup } from '../../lib/replicaGroups';
 
 type RowAction = Extract<ContainerActionKey, 'start' | 'stop' | 'restart' | 'kill' | 'remove'>;
 
@@ -44,9 +47,18 @@ interface WorkloadTreeProps {
   onChanged?: () => void;
   /** Set for swarm scopes: workloads of kind "service" get swarm controls instead of the log and count cells. */
   swarm?: SwarmScopeContext;
+  /** Set for conman scopes: workloads of kind "replica_group" get their group's controls under the header. */
+  replica?: ReplicaTreeContext;
 }
 
-export const WorkloadTree = ({ scopeKey, workloads, hosts, onOpenPod, onOpenWorkloadLogs, onChanged, swarm }: WorkloadTreeProps) => {
+/** Replica groups of one conman namespace, and whether the licence allows managing them. */
+export interface ReplicaTreeContext {
+  namespace: string;
+  groups: ReplicaGroupView[];
+  entitled: boolean;
+}
+
+export const WorkloadTree = ({ scopeKey, workloads, hosts, onOpenPod, onOpenWorkloadLogs, onChanged, swarm, replica }: WorkloadTreeProps) => {
   const [pending, setPending] = useState<{ container: ScopeContainer; action: RowAction } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -96,6 +108,7 @@ export const WorkloadTree = ({ scopeKey, workloads, hosts, onOpenPod, onOpenWork
             onOpenWorkloadLogs={onOpenWorkloadLogs}
             onAction={requestAction}
             swarm={swarm}
+            replica={replica}
             onChanged={onChanged}
           />
         ))}
@@ -128,13 +141,15 @@ interface WorkloadNodeProps {
   onOpenWorkloadLogs?: (workload: string) => void;
   onAction: (container: ScopeContainer, action: RowAction) => void;
   swarm?: SwarmScopeContext;
+  replica?: ReplicaTreeContext;
   onChanged?: () => void;
 }
 
-const WorkloadNode = ({ scopeKey, workload, hosts, onOpenPod, onOpenWorkloadLogs, onAction, swarm, onChanged }: WorkloadNodeProps) => {
+const WorkloadNode = ({ scopeKey, workload, hosts, onOpenPod, onOpenWorkloadLogs, onAction, swarm, replica, onChanged }: WorkloadNodeProps) => {
   const [open, setOpen] = useState(true);
   const desired = workload.desired === null ? '—' : workload.desired;
   const swarmService = swarm !== undefined && workload.kind === 'service';
+  const group = replica && workload.kind === 'replica_group' ? findReplicaGroup(replica.groups, replica.namespace, workload.name) : undefined;
   return (
     <li>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-surface px-3 py-2">
@@ -184,6 +199,11 @@ const WorkloadNode = ({ scopeKey, workload, hosts, onOpenPod, onOpenWorkloadLogs
           </>
         )}
       </div>
+      {group && (
+        <div className="px-3 pb-2">
+          <ReplicaGroupRow group={group} hosts={hosts} entitled={replica?.entitled ?? false} onChanged={onChanged} />
+        </div>
+      )}
       {open && (
         <div className="space-y-px pb-2 pl-9 pr-3 pt-1">
           {workload.pods.map((pod) => (

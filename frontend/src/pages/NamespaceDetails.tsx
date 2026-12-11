@@ -19,6 +19,10 @@ import { KubectlHint } from '../components/workloads/KubectlHint';
 import type { SwarmScopeContext } from '../components/swarm/SwarmServiceRow';
 import type { SwarmCluster, SwarmClustersResponse } from '../types/swarm';
 import { Loading } from '../components/ui/Loading';
+import { ReplicaGroupRow } from '../components/workloads/ReplicaGroupRow';
+import type { ReplicaTreeContext } from '../components/workloads/WorkloadTree';
+import { listReplicaGroups, replicaNamespaceFromKey } from '../lib/replicaGroups';
+import type { ReplicaGroupView } from '../types/replicaGroups';
 
 const TABS = [
   { id: 'overview', label: 'Overview' },
@@ -72,6 +76,30 @@ export const NamespaceDetails = () => {
     const timer = setInterval(loadSwarm, SCOPE_POLL_MS);
     return () => clearInterval(timer);
   }, [swarmScope, swarmEntitled, loadSwarm]);
+
+  // Conman namespaces (`conman/<ns>`) carry replica groups. The API lists all of them; keep this namespace's.
+  const replicaScope = key.startsWith('conman/');
+  const replicaNamespace = replicaNamespaceFromKey(key);
+  const replicaEntitled = hasFeature('replica_groups');
+  const [replicaGroups, setReplicaGroups] = useState<ReplicaGroupView[] | null>(null);
+  const [replicaError, setReplicaError] = useState<string | null>(null);
+
+  const loadReplicas = useCallback(async () => {
+    try {
+      const all = await listReplicaGroups();
+      setReplicaGroups(all.filter((g) => g.namespace === replicaNamespace));
+      setReplicaError(null);
+    } catch (err) {
+      setReplicaError(getApiErrorMessage(err, 'Could not load replica groups'));
+    }
+  }, [replicaNamespace]);
+
+  useEffect(() => {
+    if (!replicaScope || !replicaEntitled) return;
+    void loadReplicas();
+    const timer = setInterval(loadReplicas, SCOPE_POLL_MS);
+    return () => clearInterval(timer);
+  }, [replicaScope, replicaEntitled, loadReplicas]);
 
   const load = useCallback(async () => {
     if (!key) return;
@@ -130,6 +158,15 @@ export const NamespaceDetails = () => {
   }
 
   const { scope, workloads } = detail;
+
+  // A group whose workload is missing from the snapshot (for example, zero running containers and no
+  // workload row) still gets a row, above the tree.
+  const replicaStandalone = replicaScope && replicaEntitled
+    ? (replicaGroups ?? []).filter((g) => !workloads.some((w) => w.kind === 'replica_group' && w.name === g.name))
+    : [];
+  const replicaTree: ReplicaTreeContext | undefined = replicaScope
+    ? { namespace: replicaNamespace, groups: replicaGroups ?? [], entitled: replicaEntitled }
+    : undefined;
 
   const swarm: SwarmScopeContext | undefined = swarmScope
     ? {
@@ -202,6 +239,30 @@ export const NamespaceDetails = () => {
             {swarmScope && !swarmEntitled && (
               <p className="mb-3 text-xs text-ink-muted">Swarm service controls are not included in this licence.</p>
             )}
+            {replicaScope && replicaError && (
+              <p role="alert" className="mb-3 rounded-ui border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning">
+                {replicaError}
+              </p>
+            )}
+            {replicaScope && !replicaEntitled && (
+              <p className="mb-3 text-xs text-ink-muted">Replica group controls are not included in this licence.</p>
+            )}
+            {replicaStandalone.length > 0 && (
+              <div className="mb-3 space-y-2">
+                {replicaStandalone.map((g) => (
+                  <ReplicaGroupRow
+                    key={g.id}
+                    group={g}
+                    hosts={hosts}
+                    entitled={replicaEntitled}
+                    onChanged={() => {
+                      void load();
+                      void loadReplicas();
+                    }}
+                  />
+                ))}
+              </div>
+            )}
             <WorkloadTree
               scopeKey={key}
               workloads={workloads}
@@ -211,8 +272,10 @@ export const NamespaceDetails = () => {
               onChanged={() => {
                 void load();
                 void loadSwarm();
+                void loadReplicas();
               }}
               swarm={swarm}
+              replica={replicaTree}
             />
           </>
         )}

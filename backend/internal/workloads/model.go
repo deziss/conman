@@ -38,6 +38,17 @@ type Host struct {
 type Fleet struct {
 	Hosts []Host
 	AsOf  time.Time
+	// ReplicaGroups are the conman replica groups. A group appears in its
+	// namespace even with no running container, so a scaled-to-zero group is
+	// visible.
+	ReplicaGroups []ReplicaGroupRef
+}
+
+// ReplicaGroupRef is the part of a replica group the read model needs.
+type ReplicaGroupRef struct {
+	Namespace string
+	Name      string
+	Desired   int
 }
 
 // Fact is one stored runtime event as the health rollup needs it.

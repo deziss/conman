@@ -22,7 +22,7 @@ const (
 	WorkloadDaemonSet   = "DaemonSet"
 	WorkloadJob         = "Job"
 	WorkloadService     = "Service"
-	WorkloadReplicaGrp  = "ReplicaGroup"
+	WorkloadReplicaGrp  = WorkloadKindReplicaGroup
 )
 
 // Label keys the derivation reads.

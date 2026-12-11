@@ -179,8 +179,11 @@ export function getContainerActions(
     } else if (kind === 'replica_group') {
       if (action === 'remove') {
         block(
-          `Part of replica group ${owner?.workload ?? podLabel}; scale down the group instead`,
+          `Part of replica group ${owner?.workload ?? podLabel}; the controller re-creates a removed replica. To remove one for good, scale down the group`,
+          'Use Scale on the replica group',
         );
+      } else if (action === 'stop' || action === 'kill') {
+        warning = 'The replica controller will restart it';
       }
     }
 

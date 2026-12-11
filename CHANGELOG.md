@@ -4,6 +4,34 @@ All notable changes to the Conman project are documented in this file.
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-11
+
+### Added
+
+- **Replica groups.** Keep N copies of one container running on hosts you choose. This is not a scheduler: no service discovery, no load balancing, and a replica on an unreachable host is reported, not moved.
+  - A group has a container template (image, command, env, ports, volumes, labels, CPU and memory, restart policy, network), a placement (hosts, `spread` or `pack`), a desired count (0-100), an update budget (`max_unavailable`, pause between batches) and a paused flag.
+  - Replicas are named `<namespace>-<group>-<index>` and labelled `io.conman.{namespace,replicagroup,replica,generation}`. They appear in the `conman/<namespace>` scope, and a group with no running containers still shows there.
+  - **Controller.** One backend instance reconciles every 15 s, holding the `replica-controller` lease with a fencing token. It renews the lease before every action, and re-reads the group so a group deleted or paused mid-pass gets no further actions. It creates missing indices, removes the highest extras, replaces stale generations within the update budget, restarts exited replicas with backoff (10 s to 5 min) and moves replicas off hosts removed from the placement. Every action is a `replica_controller` runtime event.
+  - **Actions:** create, edit (a template or placement change rolls out a new generation), scale, rolling restart, pause and resume, and delete (keep or remove the containers).
+  - **Validation:** name rules, duplicate names, image and ports, fixed host ports that would collide, hosts without `container.create`, and containerd hosts without nerdctl (host network only, no published ports). `POST /api/v1/replica-groups/validate` runs these checks without saving.
+  - **Dashboard:** a "New replica group" button and a Replica groups filter on Namespaces, plus group rows in the namespace view with counts, the replica list and actions. Container actions explain that stopping a replica gets it restarted and removing one means scaling down.
+- **`replica_groups` feature** on Pro and Enterprise, with the Casbin object `replicagroups` (read for viewers, write for operators).
+- Tests for the Swarm service log streams on the agent and the server.
+
+### Fixed
+
+- The bundled Pro plan catalogue now lists `swarm`, matching the Licencia plan.
+- A Swarm container that carries a pod name now merges into its service's workload, so it no longer creates a duplicate workload.
+- Replica-group ownership reports `workload_kind: "replica_group"`, matching the scope's workload kind.
+
+### Known limits
+
+- Reconciliation runs on the 15 s tick only; container exit events do not trigger it early.
+- The controller does not pull images first. A create that fails is recorded as `replica_failed` and retried on the next tick.
+- `ready` means running at the current generation; health checks are not consulted.
+- Not yet exercised on real hosts; the controller is tested against a fake agent.
+- Ownership is by namespace and group name. A new group with the same namespace and name as a deleted group adopts the containers that delete kept, and rolls them if their generation differs.
+
 ## [2.1.0] - 2026-12-11
 
 ### Added

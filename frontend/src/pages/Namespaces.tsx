@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import clsx from 'clsx';
+import toast from 'react-hot-toast';
 import api, { getApiErrorMessage } from '../services/api';
 import { useHost } from '../contexts/HostContext';
 import { useLicense } from '../contexts/LicenseContext';
@@ -14,8 +15,10 @@ import {
   groupScopes,
   namespaceDetailPath,
 } from '../lib/scopes';
-import { blockTargetIce, buttonVariants, controlBase, focusRing } from '../lib/ui';
+import { blockTargetIce, buttonVariants, controlBase, focusRing, inlineAction } from '../lib/ui';
 import { Loading } from '../components/ui/Loading';
+import { ReplicaGroupForm } from '../components/workloads/ReplicaGroupForm';
+import { canWriteReplicaGroups, replicaAccessBlockReason } from '../lib/replicaGroups';
 
 
 const KIND_VALUES = SCOPE_KIND_ORDER;
@@ -25,6 +28,9 @@ export const Namespaces = () => {
   const { hosts } = useHost();
   const entitled = hasFeature('workloads');
   const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const [createOpen, setCreateOpen] = useState(false);
+  const replicaBlock = replicaAccessBlockReason({ entitled: hasFeature('replica_groups'), canWrite: canWriteReplicaGroups() });
 
   const kind = (params.get('kind') ?? '') as ScopeKind | '';
   const host = params.get('host') ?? '';
@@ -99,6 +105,28 @@ export const Namespaces = () => {
             {updatedAt !== null && <> · updated {formatAgo(new Date(updatedAt).toISOString())}</>} · refreshes every 10 s
           </p>
         </div>
+        <div className="flex flex-col items-end gap-1">
+          <button
+            type="button"
+            onClick={() => setCreateOpen(true)}
+            disabled={replicaBlock !== null}
+            title={replicaBlock ?? 'Create a group of replicated containers'}
+            className={buttonVariants({ variant: 'primary', size: 'sm' })}
+          >
+            New replica group
+          </button>
+          {replicaBlock && (
+            <p className="text-xs text-ink-muted">
+              {replicaBlock}
+              {!hasFeature('replica_groups') && (
+                <>
+                  {' · '}
+                  <Link to="/settings" className={inlineAction()}>Licence settings</Link>
+                </>
+              )}
+            </p>
+          )}
+        </div>
       </header>
 
       {error && (
@@ -119,6 +147,18 @@ export const Namespaces = () => {
           )}
         >
           Swarm
+        </button>
+        <button
+          type="button"
+          aria-pressed={kind === 'conman'}
+          onClick={() => setFilter('kind', kind === 'conman' ? '' : 'conman')}
+          className={clsx(
+            'rounded-full border px-3 py-1 text-xs transition-colors',
+            kind === 'conman' ? 'border-ice bg-ice-muted text-ice' : 'border-border text-ink-muted hover:text-ink',
+            focusRing,
+          )}
+        >
+          Replica groups
         </button>
         <label className="flex w-44 flex-col gap-1 text-xs text-ink-muted">
           Kind
@@ -171,6 +211,19 @@ export const Namespaces = () => {
       )}
       {scopes !== null && scopes.length > 0 && groups.length === 0 && (
         <p className="text-sm text-ink-muted">No namespaces match these filters.</p>
+      )}
+
+      {createOpen && (
+        <ReplicaGroupForm
+          mode="create"
+          hosts={hosts}
+          onClose={() => setCreateOpen(false)}
+          onSaved={(saved) => {
+            setCreateOpen(false);
+            toast.success(`${saved.name} created in ${saved.namespace}`);
+            navigate(namespaceDetailPath(`conman/${saved.namespace}`));
+          }}
+        />
       )}
 
       {groups.length > 0 && (

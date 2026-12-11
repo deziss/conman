@@ -73,6 +73,10 @@
       "booleanValue": true
     },
     {
+      "featureKey": "replica_groups",
+      "booleanValue": true
+    },
+    {
       "featureKey": "max_hosts",
       "limitValue": 10
     },

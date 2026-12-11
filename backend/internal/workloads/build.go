@@ -119,6 +119,7 @@ func Build(fleet Fleet, facts []Fact, lastEvent map[string]time.Time, now time.T
 	// no container on any reporting host still appears, so a scaled-to-zero or
 	// not-yet-started service is visible in its scope.
 	applySwarmServices(fleet, accs)
+	applyReplicaGroups(fleet.ReplicaGroups, accs)
 
 	// Restart and OOM counts are attributed by the scope recorded on the event
 	// itself, so a container that vanished from the report still counts.
@@ -179,14 +180,7 @@ func (a *scopeAcc) add(h Host, c protocol.Container, pl Placement, st *ctrStats,
 	if name == "" {
 		name = c.Name
 	}
-	kind := owner.WorkloadKind
-	if kind == "" {
-		kind = "Container"
-	}
-	if owner.Kind == KindSwarm {
-		kind = WorkloadKindService
-	}
-	w := a.workload(kind, name, owner)
+	w := a.workload(containerKind(owner, "Container"), name, owner)
 	w.view.Containers = append(w.view.Containers, cv)
 }
 
@@ -195,11 +189,7 @@ func (a *scopeAcc) addPodContainer(h Host, c protocol.Container, owner Ownership
 	if name == "" {
 		name = owner.Pod
 	}
-	kind := owner.WorkloadKind
-	if kind == "" {
-		kind = "Pod"
-	}
-	w := a.workload(kind, name, owner)
+	w := a.workload(containerKind(owner, "Pod"), name, owner)
 
 	podKey := h.ID + "/" + owner.Pod
 	pod := w.pods[podKey]
@@ -332,6 +322,28 @@ func derivedPodState(containers []ContainerView) string {
 // scope. Lowercase on purpose: the dashboard keys its swarm controls on it.
 const WorkloadKindService = "service"
 
+// WorkloadKindReplicaGroup is the workload kind of a conman replica group. It
+// matches the Kind a group's ownership reports, so containers and the group
+// itself land in one workload.
+const WorkloadKindReplicaGroup = "replica_group"
+
+// containerKind is the workload kind a container's owner maps to. Swarm
+// containers are always the lowercase service kind, whether or not they carry a
+// pod, so the same service merges into one workload. Other owners keep the kind
+// they report, or fallback when they report none.
+func containerKind(owner Ownership, fallback string) string {
+	switch owner.Kind {
+	case KindSwarm:
+		return WorkloadKindService
+	case KindReplicaGroup:
+		return WorkloadKindReplicaGroup
+	}
+	if owner.WorkloadKind != "" {
+		return owner.WorkloadKind
+	}
+	return fallback
+}
+
 // applySwarmServices adds one workload per Swarm service, keyed by the exact
 // cluster id the managers reported. Managers of one cluster all report the same
 // services, so a service is taken once, from the manager with the newest report.
@@ -379,6 +391,31 @@ func applySwarmServices(fleet Fleet, accs map[string]*scopeAcc) {
 		}
 		w := acc.workload(WorkloadKindService, e.svc.Name, owner)
 		desired := e.svc.Desired
+		w.view.Desired = &desired
+	}
+}
+
+// applyReplicaGroups adds one workload per replica group to its conman/<ns>
+// scope, carrying the group's desired count. The containers of a group merge
+// into that workload through the same owner key, so a group with no containers
+// is still listed.
+func applyReplicaGroups(groups []ReplicaGroupRef, accs map[string]*scopeAcc) {
+	for _, g := range groups {
+		key := "conman/" + g.Namespace
+		acc := accs[key]
+		if acc == nil {
+			acc = &scopeAcc{
+				summary:   ScopeSummary{Key: key, Kind: KindConman, Name: g.Namespace},
+				hosts:     make(map[string]HostRef),
+				allFresh:  true,
+				workloads: make(map[string]*wlAcc),
+				pods:      make(map[string]bool),
+			}
+			accs[key] = acc
+		}
+		owner := Ownership{Kind: KindReplicaGroup, Scope: g.Namespace, Workload: g.Name, WorkloadKind: WorkloadReplicaGrp}
+		w := acc.workload(WorkloadKindReplicaGroup, g.Name, owner)
+		desired := g.Desired
 		w.view.Desired = &desired
 	}
 }
