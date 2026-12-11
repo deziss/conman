@@ -86,6 +86,7 @@ mTLS between agent and server, no SSO, no image signing, and no management opera
 | **Live logs and terminal** | Streaming logs with search and structured parsing, plus a real `xterm.js` shell into any running container. |
 | **Images, networks, volumes** | Pull, tag, and prune images; inspect networks and IPAM config; see volume sizes and what references them. |
 | **Compose stacks & live reconfiguration** | Deploy, live-edit YAML manifests and .env files with atomic state convergence and rollback, persistent stack storage, and HMAC-signed webhooks. |
+| **Namespaces** | One view per Kubernetes namespace, Swarm stack, Compose project, Podman pod or containerd namespace, across every host. Workload, then pod, then container, with restarts, OOMs, CrashLoop detection and a stored event timeline. Kubernetes-owned containers get container-level actions plus copyable `kubectl` hints; conman never talks to the Kubernetes API. |
 | **Stack import and export** | Bring a stack in from a `.zip`, a folder on the host, or a git repository — previewed before anything is written — and take it back out as a zip or a git push. |
 | **Alerting** | Rules on agent heartbeat, container state, and resource thresholds, dispatched to Slack, Discord, or any webhook. |
 | **Vulnerability scanning** | On-demand and scheduled Trivy scans with CVE breakdown and severity filtering. |

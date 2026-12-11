@@ -33,7 +33,8 @@
           "rbac": false,
           "sso": false,
           "audit_logs": false,
-          "air_gapped": false
+          "air_gapped": false,
+          "workloads": true
         },
         "limits": {
           "max_hosts": 1,
@@ -71,7 +72,8 @@
           "rbac": false,
           "sso": false,
           "audit_logs": false,
-          "air_gapped": false
+          "air_gapped": false,
+          "workloads": true
         },
         "limits": {
           "max_hosts": 10,
@@ -111,7 +113,8 @@
           "rbac": true,
           "sso": false,
           "audit_logs": true,
-          "air_gapped": true
+          "air_gapped": true,
+          "workloads": true
         },
         "limits": {},
         "metered": {},

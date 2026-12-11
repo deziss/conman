@@ -57,11 +57,14 @@ func InitCasbin(db *gorm.DB) {
 	// Read-only visibility for sensitive resource groups. Secret-bearing
 	// stack environment retrieval uses a separate object with no viewer grant,
 	// and the audit trail is admin-only.
-	for _, resource := range []string{"environments", "stacks", "alerts", "scanner", "license"} {
+	for _, resource := range []string{"environments", "stacks", "alerts", "scanner", "license", "workloads"} {
 		Enforcer.AddPolicy("viewer", resource, "read")
 	}
-	// operator has read/write access to containers
+	// operator has read/write access to containers and read access to the
+	// Namespaces (workloads) view. Scale and restart actions reuse the
+	// containers object, so workloads stays read-only.
 	Enforcer.AddPolicy("operator", "containers", "*")
+	Enforcer.AddPolicy("operator", "workloads", "read")
 	Enforcer.SavePolicy()
 }
 

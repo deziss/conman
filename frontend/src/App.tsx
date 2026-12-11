@@ -33,6 +33,8 @@ const Profile = lazyRetry(() => import('./pages/Profile').then(m => ({ default: 
 const Settings = lazyRetry(() => import('./pages/Settings').then(m => ({ default: m.Settings })));
 const Stacks = lazyRetry(() => import('./pages/Stacks').then(m => ({ default: m.Stacks })));
 const Activities = lazyRetry(() => import('./pages/Activities').then(m => ({ default: m.Activities })));
+const Namespaces = lazyRetry(() => import('./pages/Namespaces').then(m => ({ default: m.Namespaces })));
+const NamespaceDetails = lazyRetry(() => import('./pages/NamespaceDetails').then(m => ({ default: m.NamespaceDetails })));
 
 const ProtectedRoute = ({ children }: { children: ReactNode }) => {
   const { isAuthenticated, loading } = useAuth();
@@ -89,11 +91,14 @@ function App() {
                                     <Route path="/containers" element={<Containers />} />
                                     <Route path="/containers/:id" element={<ContainerDetails />} />
                                     <Route path="/containers/:id/logs" element={<ContainerLogsPage />} />
+                                    <Route path="/hosts/:agentId/containers/:id" element={<ContainerDetails />} />
                                     <Route path="/images" element={<Images />} />
                                     <Route path="/images/:id" element={<ImageDetailsPage />} />
                                     <Route path="/networks" element={<Networks />} />
                                     <Route path="/networks/:id" element={<NetworkDetailsPage />} />
                                     <Route path="/volumes" element={<Volumes />} />
+                                    <Route path="/namespaces" element={<Namespaces />} />
+                                    <Route path="/namespaces/view" element={<NamespaceDetails />} />
                                     <Route path="/stacks" element={<Stacks />} />
                                     <Route path="/activities" element={<Activities />} /> 
                                     <Route path="/hosts" element={<Hosts />} />

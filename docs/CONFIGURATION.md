@@ -22,6 +22,7 @@ For Docker Compose, set them in the `environment` section or a `.env` file.
 | `AGENT_SCRAPE_ALLOWLIST` | *(empty)* | Comma-separated exact agent hostnames/IPs or CIDRs permitted as scrape destinations. Unlisted hosts are rejected. |
 | `AGENT_ALLOW_INSECURE_HTTP` | `false` | Explicit opt-in for private-network HTTP scrape targets only. Remote agents should use HTTPS with a valid certificate. |
 | `METRICS_PUBLIC` | `false` | Serve `GET /metrics` without authentication. Left at `false`, `/metrics` answers only loopback callers or requests with a valid `X-Master-Key`; setting `true` exposes request rates, agent/container counts and host inventory to anyone who can reach the port. A startup warning is logged when enabled. |
+| `EVENTS_RETENTION` | `7d` | How long runtime events (container start/die/OOM history behind the Namespaces view) are kept. Accepts a day count (`7d`, `30d`) or a Go duration (`36h`). Pruned hourly. Invalid values stop the server at boot. The audit log (`activities`) is separate and not affected. |
 | `ADMIN_EMAIL` | `admin@example.com` | Email for the first administrator when bootstrapping an empty database. |
 | `ADMIN_PASSWORD` | *(empty)* | Required only when no administrator exists. Must be at least 16 characters, use at least 3 character classes, and fit bcrypt's 72-byte limit. It is never reapplied to existing accounts. |
 | `CORS_ORIGINS` | `http://localhost:5173` | Comma-separated allowed CORS origins |

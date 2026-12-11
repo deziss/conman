@@ -6,12 +6,14 @@ import (
 	"conman-backend/internal/authz"
 	"conman-backend/internal/buildinfo"
 	"conman-backend/internal/config"
+	"conman-backend/internal/events"
 	"conman-backend/internal/license"
 	"conman-backend/internal/metrics"
 	"conman-backend/internal/middleware"
 	"conman-backend/internal/models"
 	"conman-backend/internal/observability"
 	"conman-backend/internal/service"
+	"conman-backend/internal/workloads"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -196,7 +198,7 @@ func main() {
 	}
 
 	// Auto Migrate
-	err = db.AutoMigrate(&models.User{}, &models.APIKey{}, &models.Environment{}, &models.Agent{}, &models.Stack{}, &models.AgentSnapshot{}, &models.AlertRule{}, &models.AlertChannel{}, &models.AlertEvent{}, &models.LicenseCache{}, &models.Activity{}, &models.VulnerabilityReport{}, &models.Com0Delivery{})
+	err = db.AutoMigrate(&models.User{}, &models.APIKey{}, &models.Environment{}, &models.Agent{}, &models.Stack{}, &models.AgentSnapshot{}, &models.AlertRule{}, &models.AlertChannel{}, &models.AlertEvent{}, &models.LicenseCache{}, &models.Activity{}, &models.VulnerabilityReport{}, &models.Com0Delivery{}, &models.RuntimeEvent{}, &models.ControllerLease{})
 	if err != nil {
 		log.Fatal("Failed to migrate database:", err)
 	}
@@ -256,6 +258,28 @@ func main() {
 	activityHandler := api.NewActivityHandler(activityService)
 	service.InitScannerService(db, activityService)
 	agentHandler := api.NewAgentHandler(db, metricsStore, licenseService, activityService)
+
+	// Runtime events (Namespaces history and live stream). The writer is
+	// buffered; the stream reads the shared table and is woken by flushes and,
+	// on PostgreSQL, by LISTEN/NOTIFY so other instances' events arrive too.
+	retention, err := events.ParseRetention(config.AppConfig.EventsRetention)
+	if err != nil {
+		log.Fatal(err)
+	}
+	runtimeEvents := events.NewStore(db, config.AppConfig.DatabaseDriver, events.Options{})
+	eventStream := events.NewStream(db, config.AppConfig.DatabaseDriver, config.AppConfig.DatabaseDSN)
+	runtimeEvents.SetNotifier(eventStream.Wake)
+	agentHandler.SetRuntimeEvents(runtimeEvents)
+
+	// SQLite is a single instance, so its in-memory agent state is authoritative
+	// and fresher than the snapshot table. Any other driver reads the shared
+	// snapshots so every instance returns the same scopes.
+	var fleetSource workloads.FleetSource = workloads.DBFleet{DB: db}
+	if config.AppConfig.DatabaseDriver != "postgres" {
+		fleetSource = agentHandler
+	}
+	readModel := workloads.NewReadModel(fleetSource, workloads.DBEvents{DB: db}, workloads.DefaultCacheTTL)
+	scopesHandler := api.NewScopesHandler(db, readModel, eventStream)
 
 	// API v1 Group
 	r.Route("/api/v1", func(r chi.Router) {
@@ -413,6 +437,9 @@ func main() {
 
 			// Agent Management (Multi-Host)
 			agentHandler.RegisterRoutes(r, mw.RequirePermission, middleware.RequireFeature)
+
+			// Namespaces / workloads view (community: all tiers)
+			scopesHandler.RegisterRoutes(r, mw.RequirePermission, middleware.RequireFeature)
 
 			// Activity Log (Full-System Events, OOM Kills, User Audit) — Enterprise feature
 			// The trail records logins (with IPs), API-key lifecycle and config
@@ -592,6 +619,11 @@ func main() {
 
 	// Pull runtime events from scrape and hybrid agents (stops with ctx).
 	go agentHandler.RunEventPoller(ctx)
+
+	// Runtime event writer, live stream and retention (stop with ctx).
+	go runtimeEvents.Run(ctx)
+	go eventStream.Run(ctx)
+	go events.RunRetention(ctx, db, retention, time.Hour)
 
 	// Auto-detect local host
 	go service.DetectAndRegisterLocalAgent(db, agentHandler)

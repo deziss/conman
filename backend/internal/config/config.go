@@ -34,6 +34,7 @@ type Config struct {
 	Com0WebhookSecret      string   `mapstructure:"COM0_WEBHOOK_SECRET"`
 	MetricsPublic          bool     `mapstructure:"METRICS_PUBLIC"` // Serve /metrics without auth (default false)
 	TrivyOffline           bool     `mapstructure:"CONMAN_TRIVY_OFFLINE"`
+	EventsRetention        string   `mapstructure:"EVENTS_RETENTION"` // runtime event history, e.g. 7d (default)
 }
 
 var AppConfig *Config
@@ -58,9 +59,10 @@ func LoadConfig() {
 	viper.SetDefault("AGENT_TOKEN", "")
 	viper.SetDefault("AGENT_SCRAPE_ALLOWLIST", "")
 	viper.SetDefault("AGENT_ALLOW_INSECURE_HTTP", false)
-	viper.SetDefault("LICENSE_KEY", "")      // Empty means Community/Free tier
-	viper.SetDefault("LICENCIA_URL", "")     // Licencia server URL (empty = offline mode)
-	viper.SetDefault("LICENCIA_API_KEY", "") // Licencia API key with license:validate scope
+	viper.SetDefault("EVENTS_RETENTION", "7d") // see events.ParseRetention
+	viper.SetDefault("LICENSE_KEY", "")        // Empty means Community/Free tier
+	viper.SetDefault("LICENCIA_URL", "")       // Licencia server URL (empty = offline mode)
+	viper.SetDefault("LICENCIA_API_KEY", "")   // Licencia API key with license:validate scope
 	// The tenant slug identifies whose signing keys authenticate Licencia's
 	// responses. "deziss" owns the conman product; it is not derivable from
 	// the product slug, so it has to be configured.

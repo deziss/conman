@@ -4,6 +4,35 @@ All notable changes to the Conman project are documented in this file.
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-11
+
+### Added
+
+- **Namespaces section.** A new Namespaces page (Manage, after Containers) groups every container across hosts into one primary scope:
+  - Kubernetes namespace, keyed by cluster
+  - Swarm stack
+  - conman group
+  - Podman pod
+  - Compose project, keyed by host
+  - non-default containerd namespace
+  - standalone
+
+  Each scope shows running/total, pods, workloads, restarts and OOMs in the last hour, a CrashLoop badge, the last event, and whether the data is stale.
+- **Namespace detail.** Overview, Workloads (workload → pod → container, with ownership badges, actions gated by host capability and owner, and copyable `kubectl` hints for Kubernetes-owned workloads), Events (history plus a live stream, filterable by pod, container and action), and a pod drawer. Kubernetes workload kind is inferred from pod sandbox labels and marked as inferred; conman never talks to the Kubernetes API.
+- **Runtime event history.** Container events are stored in a new indexed `runtime_events` table, tagged with scope, workload and pod, and pruned after `EVENTS_RETENTION` (default `7d`). Restart-count increases in agent reports are recorded too, so restart counts survive lost events.
+- **Runtime events for every edition.** Container detail pages show runtime events when the Enterprise audit log is not licensed.
+- **API.** `GET /api/v1/scopes`, `/scopes/detail`, `/scopes/events`, `WS /scopes/events/stream`, `/scopes/kubectl-hints` and `/agents/{id}/containers/{cid}/runtime-events`. All are behind the new `workloads` feature, included on every tier, and the `workloads:read` permission.
+- **Cross-host container links.** `/hosts/:agentId/containers/:id` opens a container on any host without switching the current host.
+- **Multi-instance groundwork.** See `docs/adr/0001-fleet-state-across-backend-instances.md`:
+  - On Postgres, the read model comes from the shared snapshot table.
+  - Live events cross instances through `LISTEN/NOTIFY`.
+  - A `controller_leases` table with fencing tokens is in place for the replica controller.
+
+### Known limits
+
+- The Postgres multi-instance path has unit tests only. It has not been exercised against two running backends.
+- Desired replica counts are not shown yet. They arrive with Swarm services and replica groups.
+
 ## [1.8.0] - 2026-12-11
 
 ### Added

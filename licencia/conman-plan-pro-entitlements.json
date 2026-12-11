@@ -61,6 +61,10 @@
       "booleanValue": false
     },
     {
+      "featureKey": "workloads",
+      "booleanValue": true
+    },
+    {
       "featureKey": "max_hosts",
       "limitValue": 10
     },

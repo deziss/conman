@@ -15,6 +15,7 @@ import (
 	"conman-backend/internal/alerts"
 	"conman-backend/internal/buildinfo"
 	"conman-backend/internal/config"
+	"conman-backend/internal/events"
 	"conman-backend/internal/license"
 	"conman-backend/internal/metrics"
 	"conman-backend/internal/models"
@@ -65,6 +66,18 @@ type AgentHandler struct {
 	// pollFailing tracks which agents the event poller last failed to reach,
 	// so failures are logged on transitions only. Touched by the poller loop.
 	pollFailing map[string]bool
+	// runtimeEvents receives scope-tagged copies of every ingested runtime
+	// event for the Namespaces views. Nil until SetRuntimeEvents is called
+	// (tests and deployments that do not use workloads skip it).
+	runtimeEvents *events.Store
+}
+
+// SetRuntimeEvents attaches the buffered runtime-event writer. Ingest keeps
+// working without it; only the Namespaces history is missing.
+func (h *AgentHandler) SetRuntimeEvents(store *events.Store) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.runtimeEvents = store
 }
 
 // AgentState holds the current state of a registered agent
@@ -1022,8 +1035,12 @@ func (h *AgentHandler) ReceiveReport(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	var restartEvents []models.RuntimeEvent
 	if exists {
 		agent.LastReport = time.Now()
+		if h.runtimeEvents != nil {
+			restartEvents = restartDeltaEvents(agent, report.Containers, time.Now())
+		}
 		agent.Containers = report.Containers
 		agent.Images = report.Images
 		agent.Networks = report.Networks
@@ -1060,6 +1077,9 @@ func (h *AgentHandler) ReceiveReport(w http.ResponseWriter, r *http.Request) {
 	if !exists {
 		ErrorJSON(w, http.StatusNotFound, "Agent not registered")
 		return
+	}
+	for _, ev := range restartEvents {
+		h.runtimeEvents.Enqueue(ev)
 	}
 
 	if snapErr != nil {
@@ -1128,7 +1148,19 @@ func (h *AgentHandler) ingestEvent(agentID string, event protocol.ContainerEvent
 	if len(agent.Events) > 100 {
 		agent.Events = agent.Events[len(agent.Events)-100:]
 	}
+	// The scope is computed here, from the container as it was last reported,
+	// so the stored row never needs a live join. Activity ingest is unchanged.
+	var stored *models.RuntimeEvent
+	if h.runtimeEvents != nil {
+		if row, ok := buildRuntimeEvent(agent, agentID, event, time.Now()); ok {
+			stored = &row
+		}
+	}
 	h.mu.Unlock()
+
+	if stored != nil {
+		h.runtimeEvents.Enqueue(*stored)
+	}
 
 	log.Printf("Event from %s: %s %s (attrs: %+v)", agentID[:min(len(agentID), 8)], event.Action, event.ContainerName, event.Attributes)
 
@@ -1136,6 +1168,126 @@ func (h *AgentHandler) ingestEvent(agentID string, event protocol.ContainerEvent
 		go h.Activity.IngestSystemEvent(agentID, agentName, event)
 	}
 	return true
+}
+
+// buildRuntimeEvent turns one runtime event into its stored form, tagged with
+// the scope and workload of its container. It returns false for sandbox and
+// infra containers and for events that name no container. The caller holds
+// h.mu.
+func buildRuntimeEvent(agent *AgentState, agentID string, event protocol.ContainerEvent, now time.Time) (models.RuntimeEvent, bool) {
+	if event.ContainerID == "" {
+		return models.RuntimeEvent{}, false
+	}
+	c, found := findContainer(agent.Containers, event.ContainerID)
+	if !found {
+		c = protocol.Container{ID: event.ContainerID, Name: event.ContainerName, Namespace: event.Namespace}
+	}
+	pl := workloads.Classify(workloads.Input{
+		HostID:      agentID,
+		HostName:    agent.Name,
+		RuntimeType: agent.RuntimeType,
+		HostInfo:    agent.HostInfo,
+		Container:   c,
+		Sandbox:     workloads.SandboxLabels(agent.Pods, c),
+		Attrs:       event.Attributes,
+	})
+	if pl.Hidden {
+		return models.RuntimeEvent{}, false
+	}
+
+	ts := event.Timestamp
+	if ts.IsZero() {
+		ts = now
+	}
+	name := event.ContainerName
+	if name == "" {
+		name = c.Name
+	}
+	runtimeNS := event.Namespace
+	if runtimeNS == "" {
+		runtimeNS = c.Namespace
+	}
+	row := models.RuntimeEvent{
+		AgentID:       agentID,
+		Seq:           event.Seq,
+		HostName:      agent.Name,
+		TS:            ts.UTC(),
+		ScopeKey:      pl.Key,
+		Workload:      pl.Owner.Workload,
+		Pod:           pl.Owner.Pod,
+		ContainerID:   event.ContainerID,
+		ContainerName: name,
+		RuntimeNS:     runtimeNS,
+		Action:        event.Action,
+		Reason:        event.Attributes["reason"],
+		Source:        "runtime",
+		AttrsJSON:     eventAttrsJSON(event.Attributes),
+	}
+	if code, err := strconv.Atoi(event.Attributes["exitCode"]); err == nil {
+		row.ExitCode = &code
+	}
+	return row, true
+}
+
+// eventAttrsJSON keeps the few attributes worth a column-free record. Docker
+// events carry every label on the container, which would bloat each row.
+func eventAttrsJSON(attrs map[string]string) string {
+	keep := map[string]string{}
+	for _, k := range []string{"exitCode", "signal", "image", "name"} {
+		if v, ok := attrs[k]; ok {
+			keep[k] = v
+		}
+	}
+	if len(keep) == 0 {
+		return ""
+	}
+	b, err := json.Marshal(keep)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+// restartDeltaEvents reports containers whose RestartCount grew since the last
+// report. The runtime's own restart events can be lost (buffer overflow, agent
+// restart), and RestartCount is the durable record, so the increase is stored
+// as a report-sourced restart. The caller holds h.mu and passes the containers
+// the agent is about to replace.
+func restartDeltaEvents(agent *AgentState, next []protocol.Container, now time.Time) []models.RuntimeEvent {
+	prev := make(map[string]int, len(agent.Containers))
+	for _, c := range agent.Containers {
+		prev[c.ID] = c.RestartCount
+	}
+	var out []models.RuntimeEvent
+	for _, c := range next {
+		before, seen := prev[c.ID]
+		if !seen || c.RestartCount <= before {
+			continue
+		}
+		row, ok := buildRuntimeEvent(agent, agent.ID, protocol.ContainerEvent{
+			ContainerID:   c.ID,
+			ContainerName: c.Name,
+			Namespace:     c.Namespace,
+			Action:        "restart",
+			Timestamp:     now,
+			Attributes:    map[string]string{"reason": fmt.Sprintf("restart_count +%d", c.RestartCount-before)},
+		}, now)
+		if !ok {
+			continue
+		}
+		row.Source = "report"
+		out = append(out, row)
+	}
+	return out
+}
+
+func findContainer(containers []protocol.Container, id string) (protocol.Container, bool) {
+	for _, c := range containers {
+		if c.ID == id {
+			return c, true
+		}
+	}
+	return protocol.Container{}, false
 }
 
 // GetAgentContainers returns containers from a specific agent with merged metrics.

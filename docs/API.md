@@ -274,6 +274,80 @@ They live with the rest of the stack documentation in
 
 ---
 
+## Namespaces (Workloads)
+
+Scopes group containers across hosts by Kubernetes namespace, Swarm stack, conman replica group, Podman pod, compose project, containerd namespace, or standalone host. Every route requires a valid JWT, the `workloads` feature (granted on every tier, Community included), and the `workloads:read` permission (viewer, operator and admin). Pass scope keys URL-encoded in the `key` query parameter. Key forms: `k8s/<cluster>/<namespace>`, `swarm/<clusterId>/<stack|_services>`, `conman/<namespace>`, `podman/<hostId>/<pod>`, `compose/<hostId>/<project>`, `containerd/<hostId>/<namespace>`, `standalone/<hostId>`.
+
+Sandboxes and pause or infra containers are not listed. Freshness (`fresh`) is true when every contributing host reported within the last 2 minutes. Views are cached for about 3 seconds. Restart and OOM counts cover the last hour; `crashloop` means three or more `die` events for one container within 10 minutes.
+
+### GET /scopes
+
+Query: `kind` (optional, exact match), `host` (optional agent id).
+
+```json
+{"scopes": [{
+  "key": "k8s/prod/payments", "kind": "k8s", "cluster": "prod", "name": "payments",
+  "hosts": [{"id": "h1", "name": "node-a"}],
+  "containers": {"running": 3, "total": 4},
+  "pods": 2, "workloads": 1,
+  "restarts_1h": 1, "ooms_1h": 0, "crashloop": false,
+  "last_event_at": "2026-12-11T12:00:00Z", "fresh": true
+}]}
+```
+
+`cluster` is the agent's `CLUSTER_NAME` for `k8s` scopes and the swarm cluster id for `swarm` scopes, empty otherwise. `last_event_at` is null when a scope has no stored events.
+
+### GET /scopes/detail?key=
+
+```json
+{"scope": { "...as above..." },
+ "workloads": [{
+   "name": "api", "kind": "Deployment", "inferred": true, "owner_kind": "kubelet",
+   "desired": null, "running": 2,
+   "pods": [{"name": "api-7f9c6d8b5-x2k4q", "uid": "u1", "namespace": "payments",
+             "host_id": "h1", "host_name": "node-a", "state": "SANDBOX_READY", "restarts": 0,
+             "labels": {"pod-template-hash": "7f9c6d8b5"},
+             "containers": [{"...container..."}]}],
+   "containers": []
+ }]}
+```
+
+A container is `{"id","name","host_id","host_name","state","status","image","restart_count","namespace","ownership":{"kind","scope","workload","workload_kind","inferred","pod"},"crashloop"}`. Pod containers appear under `pods[].containers`; other containers under `containers`. `desired` is null in this release because replica targets are not yet read from the runtime. Returns `404` for an unknown key.
+
+### GET /scopes/events?key=&pod=&container=&action=&since=&limit=
+
+Newest first. `key` is required. `since` is RFC 3339. `limit` defaults to 200 and is capped at 1000 (values above the cap or below 1 are `400`). `container` matches a container name or id.
+
+```json
+{"events": [{"id": 42, "ts": "2026-12-11T11:58:00Z", "host_id": "h1", "host_name": "node-a",
+  "scope_key": "k8s/prod/payments", "workload": "api", "pod": "api-7f9c6d8b5-x2k4q",
+  "container_id": "3f2a...", "container_name": "app", "runtime_ns": "k8s.io",
+  "action": "die", "exit_code": 137, "reason": "", "source": "runtime"}]}
+```
+
+`source` is `runtime` (engine or containerd event), or `report` (a restart derived from a `RestartCount` increase in an agent report).
+
+### GET /agents/{id}/containers/{containerId}/runtime-events?limit=
+
+Same event shape, for one container on one host. Same `limit` rules.
+
+### WS /scopes/events/stream?key=&token=
+
+Browsers cannot set headers on the handshake, so authenticate with `?token=`. Text frames:
+
+- `{"type":"event","event":{...}}`, one per new event for the scope, in stored order.
+- `{"type":"error","message":"..."}`, then the server closes. Sent for a missing `key` or when the live stream is unavailable.
+
+Events are delivered from the shared event table, so a subscriber on one backend instance receives events written by another. A slow client drops events rather than stalling others.
+
+### GET /scopes/kubectl-hints?key=&pod=&workload=
+
+`key` is required; `pod` and `workload` are optional. Only `k8s` scopes produce hints; other scopes return an empty list. Names that are not DNS-1123 labels are omitted from the commands. The workload kind is taken from the current view, so rollout and scale hints appear only for Deployments, StatefulSets and DaemonSets.
+
+```json
+{"hints": [{"label": "List pods", "command": "kubectl get pods -n payments -o wide"}]}
+```
+
 ## Containers (Local Docker)
 
 ### GET /docker/containers

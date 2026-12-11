@@ -149,6 +149,7 @@ export const FEATURE_LABELS: Record<string, string> = {
   sso: 'Single Sign-On',
   audit_logs: 'Audit Logs',
   air_gapped: 'Air-Gapped Operation',
+  workloads: 'Namespaces & Workloads',
 };
 
 /**
@@ -172,6 +173,7 @@ export const ALL_FEATURES = [
   'sso',
   'audit_logs',
   'air_gapped',
+  'workloads',
 ];
 
 /** Human labels for the numeric entitlements Licencia plans can publish. */

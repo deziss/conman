@@ -1,6 +1,8 @@
 import { isConmanSystemContainer } from '../utils/systemProtection';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { GlassCard } from '../components/ui/GlassCard';
+import { RuntimeEventsPanel } from '../components/workloads/RuntimeEventsPanel';
+import { resolveRouteHost } from '../lib/hostResolution';
 import { Terminal } from '../components/Terminal';
 import { FileBrowser } from '../components/FileBrowser';
 import { ContainerLogs } from '../components/ContainerLogs';
@@ -272,7 +274,10 @@ const NetworkCard = ({ name, network }: {
 );
 
 export const ContainerDetails = () => {
-    const { id } = useParams<{ id: string }>();
+    const { id, agentId } = useParams<{ id: string; agentId?: string }>();
+    const [searchParams] = useSearchParams();
+    // containerd namespace pin from the cross-host link (?ns=); absent for Docker and legacy links.
+    const nsParam = searchParams.get('ns') ?? undefined;
     const [container, setContainer] = useState<ContainerDetails | null>(null);
     const [loading, setLoading] = useState(true);
     // Background refresh in flight *while* existing details are on screen. Kept
@@ -289,9 +294,13 @@ export const ContainerDetails = () => {
     const [adopting, setAdopting] = useState(false);
     const wsRef = useRef<WebSocket | null>(null);
 
-    const { currentHost, loading: hostsLoading } = useHost();
+    const { currentHost: globalHost, hosts, loading: hostsLoading } = useHost();
+    // A cross-host route names its agent in the path; only the legacy route falls back to the global selection.
+    const currentHost = resolveRouteHost(hosts, agentId, globalHost);
+    const routeHostMissing = Boolean(agentId) && !hostsLoading && currentHost === null;
     const { hasFeature } = useLicense();
     const liveTuningEntitled = hasFeature('live_tuning');
+    const auditEntitled = hasFeature('audit_logs');
 
     const handleAdoptStack = async () => {
         if (!currentHost || !container) return;
@@ -328,7 +337,7 @@ export const ContainerDetails = () => {
 
         try {
              // Unified API Fetch
-             const { data } = await api.get(`/agents/${currentHost.id}/containers/${id}`);
+             const { data } = await api.get(`/agents/${currentHost.id}/containers/${id}`, { params: nsParam ? { ns: nsParam } : undefined });
              // If we need custom mapping for agent containers vs local?
              // The unified API should ideally return consistent structure.
              // But if `data` is raw docker JSON from agent, we might need mapping depending on how backend proxies it.
@@ -448,7 +457,7 @@ export const ContainerDetails = () => {
                 if (wsRef.current) wsRef.current.close();
             };
         }
-    }, [id, currentHost]);
+    }, [id, currentHost, nsParam]);
 
     // Derived State
     const envVars = container?.Config?.Env?.map(e => {
@@ -512,6 +521,7 @@ export const ContainerDetails = () => {
         }
     };
 
+    if (routeHostMissing) return <div className="text-center mt-20 text-ink-muted">That host is not in this dashboard. Check the host list.</div>;
     if (loading) {
         return (
             <div className="max-w-7xl mx-auto space-y-6 pb-20 animate-pulse" aria-busy="true">
@@ -705,7 +715,7 @@ export const ContainerDetails = () => {
                                 : "text-ink-muted hover:text-ink hover:bg-surface/60 dark:hover:bg-surface/5"
                         )}
                     >
-                        {tab.charAt(0).toUpperCase() + tab.slice(1)}
+                        {tab === 'activity' ? (auditEntitled ? 'Activity' : 'Events') : tab.charAt(0).toUpperCase() + tab.slice(1)}
                     </button>
                 ))}
             </div>
@@ -832,11 +842,16 @@ export const ContainerDetails = () => {
           {/* Activity Tab */}
           {activeTab === 'activity' && (
               <div className="h-full">
-                  <ActivityTimeline 
-                    agentId={currentHost?.id}
-                    targetName={container.Name}
-                    compact
-                  />
+                  {auditEntitled || !currentHost ? (
+                    <ActivityTimeline 
+                      agentId={currentHost?.id}
+                      targetName={container.Name}
+                      compact
+                    />
+                  ) : (
+                    // Without audit_logs the audit endpoint 403s; the runtime's own events are the honest fallback.
+                    <RuntimeEventsPanel hostId={currentHost.id} containerId={container.Id} />
+                  )}
               </div>
           )}
 

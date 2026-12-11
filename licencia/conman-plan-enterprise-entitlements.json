@@ -59,6 +59,10 @@
     {
       "featureKey": "air_gapped",
       "booleanValue": true
+    },
+    {
+      "featureKey": "workloads",
+      "booleanValue": true
     }
   ]
 }

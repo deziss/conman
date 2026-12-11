@@ -37,7 +37,8 @@ vi.mock('../contexts/LicenseContext', () => ({
 
 vi.mock('react-router-dom', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-router-dom')>();
-  return { ...actual, useParams: () => ({ id: 'abc123' }) };
+  // useSearchParams reads the optional ?ns= pin; this suite renders without a router.
+  return { ...actual, useParams: () => ({ id: 'abc123' }), useSearchParams: () => [new URLSearchParams(), vi.fn()] };
 });
 
 // Heavy children are irrelevant to header gating.

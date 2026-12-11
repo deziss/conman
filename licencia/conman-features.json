@@ -167,6 +167,15 @@
       "aggregationType": "SUM",
       "unitLabel": "messages",
       "resetCycle": "MONTHLY"
+    },
+    {
+      "key": "workloads",
+      "name": "Namespaces & Workload View",
+      "description": "Group containers by Kubernetes namespace, Swarm stack, compose project, Podman pod and containerd namespace across hosts, with ownership, restart and OOM counts and a runtime event timeline. On by default, including Community.",
+      "type": "BOOLEAN",
+      "aggregationType": "SUM",
+      "unitLabel": null,
+      "resetCycle": "NONE"
     }
   ]
 }

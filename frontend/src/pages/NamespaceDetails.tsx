@@ -1,0 +1,238 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import clsx from 'clsx';
+import { ArrowLeftIcon } from '@heroicons/react/24/outline';
+import api, { getApiErrorMessage } from '../services/api';
+import { useHost } from '../contexts/HostContext';
+import { useLicense } from '../contexts/LicenseContext';
+import type { Host } from '../types/host';
+import type { ScopeContainer, ScopeDetail, ScopePod, ScopeWorkload } from '../types/workloads';
+import { SCOPE_KIND_LABEL, SCOPE_POLL_MS, formatAgo } from '../lib/scopes';
+import { blockTargetIce, focusRing, inlineAction } from '../lib/ui';
+import { WorkloadTree } from '../components/workloads/WorkloadTree';
+import { PodDrawer } from '../components/workloads/PodDrawer';
+import { ScopeEventTimeline } from '../components/workloads/ScopeEventTimeline';
+import { ScopeLogViewer } from '../components/workloads/ScopeLogViewer';
+import { KubectlHint } from '../components/workloads/KubectlHint';
+import { Loading } from '../components/ui/Loading';
+
+const TABS = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'workloads', label: 'Workloads' },
+  { id: 'logs', label: 'Logs' },
+  { id: 'events', label: 'Events' },
+] as const;
+
+type DetailTab = (typeof TABS)[number]['id'];
+
+export const NamespaceDetails = () => {
+  const [params] = useSearchParams();
+  const key = params.get('key') ?? '';
+  const { hosts } = useHost();
+  const { hasFeature } = useLicense();
+  const entitled = hasFeature('workloads');
+
+  const [tab, setTab] = useState<DetailTab>('overview');
+  const [detail, setDetail] = useState<ScopeDetail | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [openPodKey, setOpenPodKey] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    if (!key) return;
+    try {
+      const { data } = await api.get('/scopes/detail', { params: { key } });
+      setDetail(data);
+      setError(null);
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Could not load this namespace'));
+    }
+  }, [key]);
+
+  useEffect(() => {
+    if (!key || !entitled) return;
+    void load();
+    const timer = setInterval(load, SCOPE_POLL_MS);
+    return () => clearInterval(timer);
+  }, [key, entitled, load]);
+
+  // Look the pod up on every refresh so the drawer shows current data, not the snapshot it opened with.
+  const openPod = useMemo<ScopePod | null>(() => {
+    if (!detail || !openPodKey) return null;
+    for (const w of detail.workloads) {
+      const found = w.pods.find((p) => `${p.namespace}/${p.name}` === openPodKey);
+      if (found) return found;
+    }
+    return null;
+  }, [detail, openPodKey]);
+
+  if (!entitled) {
+    return <p className="py-16 text-center text-sm text-ink-muted">Namespaces are not included in this licence.</p>;
+  }
+
+  if (!key) {
+    return (
+      <section className="space-y-3 py-16 text-center">
+        <p className="text-sm text-ink-muted">No namespace selected.</p>
+        <Link to="/namespaces" className={inlineAction()}>
+          Back to Namespaces
+        </Link>
+      </section>
+    );
+  }
+
+  if (!detail) {
+    return error ? (
+      <section className="space-y-3 py-16 text-center">
+        <p role="alert" className="text-sm text-critical">{error}</p>
+        <Link to="/namespaces" className={inlineAction()}>
+          Back to Namespaces
+        </Link>
+      </section>
+    ) : (
+      <Loading />
+    );
+  }
+
+  const { scope, workloads } = detail;
+
+  return (
+    <div className="space-y-5">
+      <Link to="/namespaces" className={clsx(inlineAction(), 'text-sm', focusRing)}>
+        <ArrowLeftIcon className="h-3.5 w-3.5" />
+        Namespaces
+      </Link>
+
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="truncate text-2xl font-semibold tracking-tight text-ink" title={scope.name}>
+            {scope.name}
+          </h1>
+          <p className="mt-1 text-sm text-ink-muted">
+            {SCOPE_KIND_LABEL[scope.kind]}
+            {scope.cluster && <> · cluster {scope.cluster}</>}
+            {' · '}
+            {scope.hosts.length} {scope.hosts.length === 1 ? 'host' : 'hosts'}
+            {!scope.fresh && <span className="ml-2 text-warning">stale snapshot</span>}
+          </p>
+        </div>
+        <KubectlHint scopeKey={key} label="kubectl for this namespace" />
+      </header>
+
+      {error && (
+        <p role="alert" className="rounded-ui border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning">
+          Refresh failed, showing the last data received. {error}
+        </p>
+      )}
+
+      <div role="tablist" aria-label="Namespace sections" className="flex gap-1 border-b border-border">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            id={`ns-tab-${t.id}`}
+            role="tab"
+            type="button"
+            aria-selected={tab === t.id}
+            aria-controls={`ns-panel-${t.id}`}
+            onClick={() => setTab(t.id)}
+            className={clsx(
+              '-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors',
+              tab === t.id ? 'border-ice text-ink' : 'border-transparent text-ink-muted hover:text-ink',
+              focusRing,
+            )}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      <div role="tabpanel" id={`ns-panel-${tab}`} aria-labelledby={`ns-tab-${tab}`}>
+        {tab === 'overview' && <Overview scope={scope} workloads={workloads} hosts={hosts} />}
+        {tab === 'workloads' && (
+          <WorkloadTree
+            scopeKey={key}
+            workloads={workloads}
+            hosts={hosts}
+            onOpenPod={(p) => setOpenPodKey(`${p.namespace}/${p.name}`)}
+            onChanged={() => void load()}
+          />
+        )}
+        {tab === 'logs' && <ScopeLogViewer scopeKey={key} />}
+        {tab === 'events' && <ScopeEventTimeline scopeKey={key} />}
+      </div>
+
+      <PodDrawer scopeKey={key} pod={openPod} onClose={() => setOpenPodKey(null)} />
+    </div>
+  );
+};
+
+const Overview = ({
+  scope,
+  workloads,
+  hosts,
+}: {
+  scope: ScopeDetail['scope'];
+  workloads: ScopeWorkload[];
+  hosts: Host[];
+}) => {
+  const tiles: { label: string; value: string; tone?: string }[] = [
+    { label: 'Running', value: `${scope.containers.running}/${scope.containers.total}` },
+    { label: 'Pods', value: String(scope.pods) },
+    { label: 'Workloads', value: String(scope.workloads) },
+    { label: 'Restarts, 1h', value: String(scope.restarts_1h), tone: scope.restarts_1h > 0 ? 'text-warning' : undefined },
+    { label: 'OOMs, 1h', value: String(scope.ooms_1h), tone: scope.ooms_1h > 0 ? 'text-critical' : undefined },
+    {
+      label: 'CrashLoop',
+      value: scope.crashloop ? 'Yes' : 'No',
+      tone: scope.crashloop ? 'text-critical' : undefined,
+    },
+  ];
+
+  const containersOn = (hostId: string): ScopeContainer[] => {
+    const all: ScopeContainer[] = [];
+    for (const w of workloads) {
+      all.push(...w.containers);
+      for (const p of w.pods) all.push(...p.containers);
+    }
+    return all.filter((c) => c.host_id === hostId);
+  };
+
+  return (
+    <div className="space-y-6">
+      <dl className="grid grid-cols-2 divide-x divide-y divide-border overflow-hidden rounded-ui border border-border md:grid-cols-3 xl:grid-cols-6 xl:divide-y-0">
+        {tiles.map((t) => (
+          <div key={t.label} className="px-4 py-3">
+            <dt className="text-xs text-ink-muted">{t.label}</dt>
+            <dd className={clsx('mt-1 font-mono text-xl tabular-nums text-ink', t.tone)}>{t.value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="text-xs text-ink-muted">Last event {formatAgo(scope.last_event_at)}</p>
+
+      <section aria-labelledby="ns-hosts">
+        <h2 id="ns-hosts" className="mb-2 text-sm font-semibold text-ink">Hosts</h2>
+        {scope.hosts.length === 0 ? (
+          <p className="text-sm text-ink-muted">No hosts report this scope.</p>
+        ) : (
+          <ul className="divide-y divide-border rounded-ui border border-border">
+            {scope.hosts.map((h) => {
+              const known = hosts.find((x) => x.id === h.id);
+              const count = containersOn(h.id).length;
+              return (
+                <li key={h.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+                  {known ? (
+                    <Link to={`/hosts/${encodeURIComponent(h.id)}`} className={clsx(blockTargetIce, 'min-w-0 truncate text-ink', focusRing)}>
+                      {h.name}
+                    </Link>
+                  ) : (
+                    <span className="min-w-0 truncate text-ink">{h.name}</span>
+                  )}
+                  <span className="shrink-0 font-mono text-xs text-ink-muted">{count} {count === 1 ? 'container' : 'containers'}</span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+};

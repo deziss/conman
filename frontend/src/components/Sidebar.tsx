@@ -61,6 +61,7 @@ import {
   Square3Stack3DIcon,
   SunIcon,
   UserIcon,
+  RectangleStackIcon,
 } from '@heroicons/react/24/outline';
 
 type IconType = ComponentType<{ className?: string }>;
@@ -81,6 +82,7 @@ const SECTIONS: { title: string; entries: NavEntry[] }[] = [
     entries: [
       { to: '/stacks', label: 'Stacks', icon: Square3Stack3DIcon, feature: 'stacks' },
       { to: '/containers', label: 'Containers', icon: CircleStackIcon },
+      { to: '/namespaces', label: 'Namespaces', icon: RectangleStackIcon, feature: 'workloads' },
       { to: '/images', label: 'Images', icon: PhotoIcon },
       { to: '/networks', label: 'Networks', icon: SignalIcon },
       { to: '/volumes', label: 'Volumes', icon: ArchiveBoxIcon },

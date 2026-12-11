@@ -63,6 +63,12 @@ Import is deliberately two calls (`agent/internal/agent/api_import_export.go`): 
 - `ComposeRunner.Scale` restores the previous override file if compose fails. The file is real compose input: exports keep it, and `IsInternalStackFile` does not treat it as bookkeeping.
 - Scaling a stack through the server proxy needs `compose.scale` on the host: `docker compose` or `podman` (docker CLI), or `nerdctl compose` on containerd.
 
+### Namespaces (scopes) and runtime events
+- `backend/internal/workloads/` owns the read model. `scope.go` `Classify` assigns each container exactly one primary scope by precedence, first match wins: k8s/<cluster>/<ns>, swarm/<clusterID>/<stack>, conman/<ns>, podman/<host>/<pod>, compose/<host>/<project>, containerd/<host>/<ns>, standalone/<host>. Compose and containerd keys include the host on purpose, so same-named projects on different hosts never merge. `ownership.go` derives ownership on the server; protocol carries raw facts only. `readmodel.go` reads `agent_snapshots` on Postgres (shared across backend instances, 3s cache) and in-memory state on SQLite (ADR 0001).
+- `backend/internal/events/` stores `runtime_events` through a buffered writer. Events are tagged with scope, workload and pod at ingest from the container's current labels. Retention is `EVENTS_RETENTION` (7d). Live streaming uses cursors, with Postgres `LISTEN/NOTIFY` across instances and a 2s poll fallback. This is separate from the Enterprise `activities` audit log; do not merge them.
+- `backend/internal/lease/` holds `controller_leases` with fencing tokens. Any background controller that writes to agents must hold a lease, because `docker-compose.scaled.yml` runs several backends.
+- API: `/api/v1/scopes*`, gated by `workloads` (every tier) and `workloads:read`. Frontend: `pages/Namespaces.tsx`, `pages/NamespaceDetails.tsx`, `components/workloads/*`; cross-host container route `/hosts/:agentId/containers/:id`.
+
 ### Authentication
 - JWT-based auth via `POST /api/v1/auth/login` with `{"username": "...", "password": "..."}`
 - Agent auth via PSK token (`X-Agent-Token` header)
