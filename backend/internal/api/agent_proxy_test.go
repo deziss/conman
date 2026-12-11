@@ -162,9 +162,16 @@ func TestProxyScaleStackPassesAgentStatusThrough(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var gotPath, gotBody string
 			client := &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
-				gotPath = r.URL.RequestURI()
-				b, _ := io.ReadAll(r.Body)
-				gotBody = string(b)
+				// Only the mutation itself is checked; a successful call is
+				// followed by an agent refresh, which is not part of this contract.
+				if gotPath == "" {
+					gotPath = r.URL.RequestURI()
+					b, _ := io.ReadAll(r.Body)
+					gotBody = string(b)
+				}
+				if r.URL.Path == "/api/refresh" {
+					return &http.Response{StatusCode: http.StatusNotFound, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
+				}
 				return &http.Response{
 					StatusCode: tc.status,
 					Header:     http.Header{"Content-Type": []string{"application/json"}},

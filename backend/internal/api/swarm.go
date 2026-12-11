@@ -258,7 +258,17 @@ func (s *SwarmHandler) callManager(ctx context.Context, clusterID, method, targe
 			lastErr = readErr
 			continue
 		}
-		return managerReply{Status: resp.StatusCode, ContentType: resp.Header.Get("Content-Type"), Body: data, HostID: m.HostID}, nil
+		reply := managerReply{Status: resp.StatusCode, ContentType: resp.Header.Get("Content-Type"), Body: data, HostID: m.HostID}
+		if method != http.MethodGet && isSuccessStatus(reply.Status) {
+			// Same contract as proxyMutation: the dashboard sees the change
+			// before the client gets the response. Refresh failures only log.
+			rctx, cancel := context.WithTimeout(context.Background(), agentRefreshTimeout)
+			if err := s.h.refreshAgent(rctx, m.HostID); err != nil {
+				log.Printf("Agent refresh after swarm mutation failed for agent %s: %v", m.HostID, err)
+			}
+			cancel()
+		}
+		return reply, nil
 	}
 	if lastErr == nil {
 		lastErr = errSwarmUnreachable

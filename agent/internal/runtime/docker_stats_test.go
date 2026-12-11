@@ -12,7 +12,7 @@ func approx(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
 
 func TestCPUPercentDelta(t *testing.T) {
 	// 2 CPUs; container used 1e9 of 1e10 system ns => 10% of total => 20% of... :
-	got := cpuPercent(1_000_000_000, 10_000_000_000, 2_000_000_000, 20_000_000_000, 2)
+	got := dockerCPUPercent(1_000_000_000, 10_000_000_000, 2_000_000_000, 20_000_000_000, 2)
 	if !approx(got, 20) {
 		t.Fatalf("cpuPercent = %v, want 20", got)
 	}
@@ -20,9 +20,9 @@ func TestCPUPercentDelta(t *testing.T) {
 
 func TestCPUPercentNoBaselineOrReset(t *testing.T) {
 	cases := map[string]float64{
-		"no baseline":    cpuPercent(0, 0, 5e9, 1e10, 2),
-		"system stalled": cpuPercent(1, 100, 5, 100, 2),
-		"counter reset":  cpuPercent(9e9, 1e10, 1e9, 2e10, 2),
+		"no baseline":    dockerCPUPercent(0, 0, 5e9, 1e10, 2),
+		"system stalled": dockerCPUPercent(1, 100, 5, 100, 2),
+		"counter reset":  dockerCPUPercent(9e9, 1e10, 1e9, 2e10, 2),
 	}
 	for name, v := range cases {
 		if v != 0 {
@@ -32,7 +32,7 @@ func TestCPUPercentNoBaselineOrReset(t *testing.T) {
 }
 
 func TestCPUPercentZeroOnlineCPUsDefaultsToOne(t *testing.T) {
-	got := cpuPercent(0, 1, 5, 11, 0) // delta 5/10 *1*100 = 50
+	got := dockerCPUPercent(0, 1, 5, 11, 0) // delta 5/10 *1*100 = 50
 	if !approx(got, 50) {
 		t.Fatalf("got %v, want 50", got)
 	}

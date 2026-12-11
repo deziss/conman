@@ -52,7 +52,7 @@ func (c *cpuSampleCache) swap(id string, now time.Time, usage, system uint64) (c
 // `docker stats` units: 100 means one full CPU. It returns 0 when there is no
 // baseline, the system counter did not advance, or the container counter went
 // backwards (a restart).
-func cpuPercent(prevUsage, prevSystem, usage, system uint64, onlineCPUs uint32) float64 {
+func dockerCPUPercent(prevUsage, prevSystem, usage, system uint64, onlineCPUs uint32) float64 {
 	if prevSystem == 0 || system <= prevSystem || usage < prevUsage {
 		return 0
 	}
@@ -130,7 +130,7 @@ func metricsFromStats(id string, s types.StatsJSON, now time.Time, prev *cpuSamp
 	case s.PreCPUStats.SystemUsage > 0:
 		prevUsage, prevSystem = s.PreCPUStats.CPUUsage.TotalUsage, s.PreCPUStats.SystemUsage
 	}
-	cpu := cpuPercent(prevUsage, prevSystem, s.CPUStats.CPUUsage.TotalUsage, s.CPUStats.SystemUsage, cpus)
+	cpu := dockerCPUPercent(prevUsage, prevSystem, s.CPUStats.CPUUsage.TotalUsage, s.CPUStats.SystemUsage, cpus)
 
 	used, cache := memoryUsage(s.MemoryStats)
 	memPercent := 0.0

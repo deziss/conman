@@ -153,8 +153,15 @@ func TestSwarmRoutesToReachableManager(t *testing.T) {
 	if rec.Code != http.StatusOK || rec.Body.String() != `{"id":"s1","replicas":3}` {
 		t.Fatalf("status = %d body = %q", rec.Code, rec.Body.String())
 	}
-	if len(fake.calls) != 1 || fake.calls[0] != "m2.example.test:5073" {
-		t.Fatalf("calls = %v, want only m2", fake.calls)
+	// The mutation goes to m2 first; the post-mutation agent refresh that
+	// follows a 2xx may also reach m2, but m1 must never be contacted.
+	if len(fake.calls) == 0 || fake.calls[0] != "m2.example.test:5073" {
+		t.Fatalf("calls = %v, want m2 first", fake.calls)
+	}
+	for _, c := range fake.calls {
+		if c != "m2.example.test:5073" {
+			t.Fatalf("calls = %v, unreachable m1 was contacted", fake.calls)
+		}
 	}
 	if fake.paths[0] != "/api/swarm/services/scale?id=s1" || fake.bodies[0] != `{"replicas":3}` {
 		t.Fatalf("agent request = %s %s", fake.paths[0], fake.bodies[0])

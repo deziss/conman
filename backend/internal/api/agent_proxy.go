@@ -651,7 +651,7 @@ func (h *AgentHandler) ProxyScaleStack(w http.ResponseWriter, r *http.Request) {
 	stackName := chi.URLParam(r, "stackName")
 	user := getUserEmail(r)
 	path := fmt.Sprintf("/api/stacks/scale?name=%s", url.QueryEscape(stackName))
-	h.proxyRequest(w, r, "POST", path)
+	h.proxyMutation(w, r, "POST", path)
 
 	if h.Activity != nil {
 		h.Activity.RecordUserAction(user, agentID, "", stackName, "stack.scale")

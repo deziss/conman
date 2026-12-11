@@ -20,6 +20,7 @@ import {
     ArrowsUpDownIcon
 } from '@heroicons/react/24/solid';
 import { useHost } from '../contexts/HostContext';
+import { useCache } from '../contexts/CacheContext';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { useLicense } from '../contexts/LicenseContext';
 import { UpgradePrompt } from '../components/ui/UpgradePrompt';
@@ -53,6 +54,7 @@ export const Stacks = () => {
     const gateOpen = !hasFeature('stacks');
 
     const { currentHost } = useHost();
+    const { invalidateHost } = useCache();
     const composeCap = useHostCapability(currentHost?.id, 'compose.apply');
     const scaleCap = useHostCapability(currentHost?.id, 'compose.scale');
     const { density } = useSettings();
@@ -693,7 +695,10 @@ export const Stacks = () => {
                     hostId={currentHost.id}
                     stackName={scalingStackName}
                     onClose={() => setScalingStackName(null)}
-                    onScaled={fetchStacks}
+                    onScaled={() => {
+                        if (currentHost) invalidateHost(currentHost.id);
+                        fetchStacks();
+                    }}
                 />
             )}
 
