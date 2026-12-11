@@ -152,8 +152,8 @@ where they are stored and how long each tier is kept.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `METRICS_BACKEND` | `sql` | Metrics store. Allowed value today: `sql`, which stores metrics in the configured SQL database. `clickhouse` is **not yet available**. |
-| `METRICS_DATABASE_DSN` | *(empty)* | Optional separate database for metrics. Must be a PostgreSQL/TimescaleDB DSN in the same format as `DATABASE_DSN` (see [PostgreSQL DSN Format](#postgresql-dsn-format)); it is not a SQLite path. Empty stores metrics in the main database. |
+| `METRICS_BACKEND` | `sql` | Metrics store. `sql` keeps metrics in the configured SQL database (SQLite, PostgreSQL, or TimescaleDB). `clickhouse` stores them in ClickHouse; it needs `METRICS_DATABASE_DSN` set to a `clickhouse://` DSN (see below). |
+| `METRICS_DATABASE_DSN` | *(empty)* | Optional separate database for metrics. For `sql`, a PostgreSQL/TimescaleDB DSN in the same format as `DATABASE_DSN` (see [PostgreSQL DSN Format](#postgresql-dsn-format)); not a SQLite path. For `clickhouse`, a ClickHouse DSN (below). Empty stores metrics in the main database (`sql` only). |
 | `METRICS_RETENTION_RAW` | `7d` | How long raw samples are kept. Accepts `Nd` (days) or a Go duration such as `168h`. |
 | `METRICS_RETENTION_5M` | `90d` | How long the 5-minute rollup tier is kept. Accepts `Nd` or a Go duration. |
 | `METRICS_RETENTION_1H` | `400d` | How long the 1-hour rollup tier is kept. Accepts `Nd` or a Go duration. |
@@ -164,7 +164,53 @@ Notes:
   1-hour rollup tiers are kept for their own retention windows.
 - Image and container event history follows the 1-hour tier
   (`METRICS_RETENTION_1H`).
-- `METRICS_BACKEND=clickhouse` is not yet available. Leave it at `sql`.
+
+### ClickHouse metrics backend
+
+Set `METRICS_BACKEND=clickhouse` and a DSN of the form:
+
+```
+clickhouse://USER:PASSWORD@HOST:9000/DATABASE
+clickhouses://USER:PASSWORD@HOST:9440/DATABASE   # TLS
+```
+
+The bundled compose file has an optional `clickhouse` profile
+(`docker compose --profile clickhouse up -d`) with a pinned
+`clickhouse/clickhouse-server` image and low-memory overrides in
+`deploy/clickhouse/config.d/`. Its defaults are `conman` / `conman`; change
+`CLICKHOUSE_PASSWORD` for anything beyond a local trial.
+
+How it stores data:
+
+- Raw tables are `MergeTree` (`ReplacingMergeTree` for the tables with unique
+  keys, which are read with `FINAL`), with a `TTL` per retention tier.
+- The 5-minute and 1-hour rollups are `AggregatingMergeTree` tables fed by
+  materialized views on insert, so no Go maintenance job computes them.
+- Retention is enforced by `TTL` during merges, and `RunMaintenance` also
+  deletes rows past retention so the cut-off is visible immediately.
+- ClickHouse is Apache-2.0 licensed, so this backend works in every build.
+
+### TimescaleDB (PostgreSQL metrics)
+
+When the metrics database is TimescaleDB, the raw tables become hypertables
+automatically. The rollups are still computed by the Go job on every backend.
+
+On the **Timescale License** (`timescaledb.license = 'timescale'`), the server
+also adds a compression policy (after one day, segmented by agent) and a
+retention policy to each raw hypertable. Retention then runs as
+`drop_chunks` in the maintenance job, with the Timescale background policy as
+the backstop.
+
+Licensing:
+
+- Compression and retention policies are Timescale License **community**
+  features. They are not part of the Apache-2.0 build. The `-oss` image
+  (`timescaledb.license = 'apache'`) gets no policies. It keeps the Go
+  retention job, which still works.
+- Continuous aggregates are not used. The rollup tables are plain tables that
+  the Go job writes on every backend, so a continuous aggregate would replace
+  the table the job depends on.
+- ClickHouse is Apache-2.0 and needs no special license handling.
 
 ---
 

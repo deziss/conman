@@ -44,7 +44,7 @@ type Config struct {
 	LogFanoutIdleTTL     string `mapstructure:"LOG_FANOUT_IDLE_TTL"`
 	LogFanoutMaxHubs     int    `mapstructure:"LOG_FANOUT_MAX_HUBS"`
 	// Agent history (see internal/tsdb). MetricsBackend is "sql" (default) or
-	// "clickhouse" (not built yet). MetricsDatabaseDSN, when set, puts history on
+	// "clickhouse" (DSN in MetricsDatabaseDSN). MetricsDatabaseDSN, when set, puts history on
 	// a separate PostgreSQL/TimescaleDB server. Retention values use "7d" style.
 	MetricsBackend      string `mapstructure:"METRICS_BACKEND"`
 	MetricsDatabaseDSN  string `mapstructure:"METRICS_DATABASE_DSN"`

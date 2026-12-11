@@ -14,6 +14,35 @@ jobs:
   backend:
     name: Backend (go vet + go test)
     runs-on: ubuntu-latest
+    services:
+      # Contract tests for the metrics stores (tsdb/storetest) run against these.
+      timescale:
+        image: timescale/timescaledb:2.17.2-pg16
+        env:
+          POSTGRES_USER: conman
+          POSTGRES_PASSWORD: conman
+          POSTGRES_DB: conman
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U conman"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      clickhouse:
+        image: clickhouse/clickhouse-server:25.8
+        env:
+          CLICKHOUSE_DB: conman
+          CLICKHOUSE_USER: conman
+          CLICKHOUSE_PASSWORD: conman
+          CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+        ports:
+          - 9000:9000
+        options: >-
+          --health-cmd "clickhouse-client --host 127.0.0.1 --query 'SELECT 1'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -24,6 +53,9 @@ jobs:
         run: go vet ./...
       - name: go test
         working-directory: backend
+        env:
+          CONMAN_TEST_TIMESCALE_DSN: postgres://conman:conman@localhost:5432/conman?sslmode=disable
+          CONMAN_TEST_CLICKHOUSE_DSN: clickhouse://conman:conman@localhost:9000/conman
         run: go test ./...
 
   agent:

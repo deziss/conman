@@ -22,6 +22,9 @@ type Store struct {
 	ownsDB    bool
 	timescale bool   // extension present
 	license   string // timescaledb.license: "timescale", "apache", or "" (not timescale)
+	// policyTables are hypertables with a Timescale retention policy. Their
+	// retention runs as drop_chunks; the Go job is only a fallback.
+	policyTables map[string]bool
 }
 
 // New wraps db. dialect is "sqlite" or "postgres". ownsDB makes Close close the

@@ -1,0 +1,24 @@
+<!--
+  Low-memory overrides for the Conman metrics ClickHouse. Mounted into
+  /etc/clickhouse-server/config.d by docker-compose.simple.yml (clickhouse profile).
+  Conman writes its own history tables; ClickHouse's internal system logs are
+  not used by Conman, so they are turned off to keep disk and memory small.
+-->
+<clickhouse>
+    <max_server_memory_usage_to_ram_ratio>0.5</max_server_memory_usage_to_ram_ratio>
+    <max_concurrent_queries>50</max_concurrent_queries>
+    <mark_cache_size>268435456</mark_cache_size>
+
+    <query_log remove="1"/>
+    <query_thread_log remove="1"/>
+    <query_views_log remove="1"/>
+    <trace_log remove="1"/>
+    <text_log remove="1"/>
+    <metric_log remove="1"/>
+    <asynchronous_metric_log remove="1"/>
+    <part_log remove="1"/>
+    <session_log remove="1"/>
+    <error_log remove="1"/>
+    <processors_profile_log remove="1"/>
+    <opentelemetry_span_log remove="1"/>
+</clickhouse>

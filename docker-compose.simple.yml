@@ -59,8 +59,11 @@ services:
       - COM0_API_KEY=${COM0_API_KEY:-}
       - COM0_WEBHOOK_SECRET=${COM0_WEBHOOK_SECRET:-}
       - PAYMENT_SIMULATE=${PAYMENT_SIMULATE:-true}
-      # Metrics store. METRICS_BACKEND=clickhouse is not yet available; keep "sql".
-      # METRICS_DATABASE_DSN is an optional separate PostgreSQL/TimescaleDB DSN.
+      # Metrics store. Default "sql" keeps history in the main database (or on a
+      # separate PostgreSQL/TimescaleDB when METRICS_DATABASE_DSN is set).
+      # ClickHouse (profile "clickhouse" below), for example:
+      # - METRICS_BACKEND=clickhouse
+      # - METRICS_DATABASE_DSN=clickhouse://conman:conman@clickhouse:9000/conman
       - METRICS_BACKEND=${METRICS_BACKEND:-sql}
       - METRICS_DATABASE_DSN=${METRICS_DATABASE_DSN:-}
       - METRICS_RETENTION_RAW=${METRICS_RETENTION_RAW:-7d}
@@ -154,8 +157,40 @@ services:
     networks:
       - cm-net
 
+  # ClickHouse metrics store (optional). Set METRICS_BACKEND=clickhouse and
+  # METRICS_DATABASE_DSN on conman-server (see the comments above). Pinned to an
+  # LTS line; the low-memory overrides live in deploy/clickhouse/config.d.
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8
+    container_name: conman-clickhouse
+    restart: unless-stopped
+    environment:
+      - CLICKHOUSE_DB=conman
+      - CLICKHOUSE_USER=conman
+      - CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD:-conman}
+      - CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    volumes:
+      - conman_clickhouse_data:/var/lib/clickhouse
+      - ./deploy/clickhouse/config.d:/etc/clickhouse-server/config.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client --host 127.0.0.1 --query 'SELECT 1' >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    profiles:
+      - clickhouse
+    networks:
+      - cm-net
+
+
 volumes:
   conman_data:
+  conman_clickhouse_data:
   conman_agent_data:
   conman_stack_data:
   conman_pgdata:

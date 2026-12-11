@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"conman-backend/internal/tsdb"
+	"conman-backend/internal/tsdb/chstore"
 	"conman-backend/internal/tsdb/sqlstore"
 
 	"gorm.io/driver/postgres"
@@ -27,15 +28,22 @@ type Settings struct {
 // the application database, which the SQL backend uses when no DSN is given.
 // The returned store is not initialised; call Init.
 func Open(s Settings, mainDB *gorm.DB, mainDriver string) (tsdb.Store, error) {
+	dsn := strings.TrimSpace(s.DSN)
 	switch strings.ToLower(strings.TrimSpace(s.Backend)) {
 	case "", "sql":
 	case "clickhouse":
-		return nil, fmt.Errorf("METRICS_BACKEND=clickhouse is not available in this build")
+		if !isClickHouseDSN(dsn) {
+			return nil, fmt.Errorf("METRICS_BACKEND=clickhouse needs METRICS_DATABASE_DSN as clickhouse://user:pass@host:9000/db")
+		}
+		st, err := chstore.Open(dsn, s.Retention)
+		if err != nil {
+			return nil, err
+		}
+		return st, nil
 	default:
 		return nil, fmt.Errorf("unknown METRICS_BACKEND %q (want sql or clickhouse)", s.Backend)
 	}
 
-	dsn := strings.TrimSpace(s.DSN)
 	if dsn == "" {
 		dialect := "sqlite"
 		if mainDriver == "postgres" {
@@ -60,4 +68,9 @@ func Init(ctx context.Context, s tsdb.Store) error {
 
 func isPostgresDSN(dsn string) bool {
 	return strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://") || strings.Contains(dsn, "host=")
+}
+
+// isClickHouseDSN accepts the clickhouse:// and clickhouses:// URL schemes.
+func isClickHouseDSN(dsn string) bool {
+	return strings.HasPrefix(dsn, "clickhouse://") || strings.HasPrefix(dsn, "clickhouses://")
 }

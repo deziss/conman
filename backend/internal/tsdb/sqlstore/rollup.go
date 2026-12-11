@@ -3,6 +3,7 @@ package sqlstore
 import (
 	"context"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -240,6 +241,13 @@ func (s *Store) retain(ctx context.Context, now time.Time) error {
 			continue
 		}
 		cutoff := now.Add(-r.keep)
+		if s.policyTables[r.table] {
+			if err := s.dropChunks(ctx, r.table, cutoff); err == nil {
+				continue
+			} else {
+				log.Printf("tsdb: drop_chunks %s failed, falling back to DELETE: %v", r.table, err)
+			}
+		}
 		if err := s.db.WithContext(ctx).Exec("DELETE FROM "+r.table+" WHERE time < ?", cutoff).Error; err != nil && firstErr == nil {
 			firstErr = fmt.Errorf("tsdb: retain %s: %w", r.table, err)
 		}
