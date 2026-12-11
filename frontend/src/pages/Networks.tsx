@@ -136,6 +136,7 @@ export const Networks = () => {
               name: newNetworkName,
               driver: newNetworkDriver
           });
+          invalidateHost(currentHost.id);
           toast.success(`Network ${newNetworkName} created`);
           setCreateModalOpen(false);
           setNewNetworkName('');

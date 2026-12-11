@@ -526,7 +526,7 @@ func (h *AgentHandler) ProxyKillContainer(w http.ResponseWriter, r *http.Request
 	containerID := chi.URLParam(r, "containerId")
 	h.recordContainerAction(r, agentID, containerID, "killed", "killed", "container.kill")
 	path := fmt.Sprintf("/api/containers/kill?id=%s", url.QueryEscape(containerID))
-	h.proxyRequest(w, r, "POST", path)
+	h.proxyMutation(w, r, "POST", path)
 }
 
 func (h *AgentHandler) ProxyPauseContainer(w http.ResponseWriter, r *http.Request) {
@@ -534,7 +534,7 @@ func (h *AgentHandler) ProxyPauseContainer(w http.ResponseWriter, r *http.Reques
 	containerID := chi.URLParam(r, "containerId")
 	h.recordContainerAction(r, agentID, containerID, "paused", "paused", "container.pause")
 	path := fmt.Sprintf("/api/containers/pause?id=%s", url.QueryEscape(containerID))
-	h.proxyRequest(w, r, "POST", path)
+	h.proxyMutation(w, r, "POST", path)
 }
 
 func (h *AgentHandler) ProxyUnpauseContainer(w http.ResponseWriter, r *http.Request) {
@@ -542,7 +542,7 @@ func (h *AgentHandler) ProxyUnpauseContainer(w http.ResponseWriter, r *http.Requ
 	containerID := chi.URLParam(r, "containerId")
 	h.recordContainerAction(r, agentID, containerID, "unpaused", "unpaused", "container.unpause")
 	path := fmt.Sprintf("/api/containers/unpause?id=%s", url.QueryEscape(containerID))
-	h.proxyRequest(w, r, "POST", path)
+	h.proxyMutation(w, r, "POST", path)
 }
 
 // ProxyCreateContainer forwards a container create. The request body (the
@@ -550,7 +550,7 @@ func (h *AgentHandler) ProxyUnpauseContainer(w http.ResponseWriter, r *http.Requ
 func (h *AgentHandler) ProxyCreateContainer(w http.ResponseWriter, r *http.Request) {
 	agentID := chi.URLParam(r, "id")
 	h.recordContainerAction(r, agentID, "", "created", "created", "container.create")
-	h.proxyRequest(w, r, "POST", "/api/containers/create")
+	h.proxyMutation(w, r, "POST", "/api/containers/create")
 }
 
 func (h *AgentHandler) ProxyRemoveContainer(w http.ResponseWriter, r *http.Request) {

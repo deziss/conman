@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { CacheProvider } from '../contexts/CacheContext';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import '@testing-library/jest-dom';
 
@@ -49,7 +50,7 @@ vi.mock('../components/ui/ConfirmModal', () => ({ ConfirmModal: () => null }));
 
 const { Containers } = await import('./Containers');
 
-const renderPage = () => render(<MemoryRouter><Containers /></MemoryRouter>);
+const renderPage = () => render(<CacheProvider><MemoryRouter><Containers /></MemoryRouter></CacheProvider>);
 
 const base = {
   image: 'nginx:alpine',

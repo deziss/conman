@@ -229,6 +229,7 @@ export const Images = () => {
     try {
       task.setProgress(30);
       await api.post(`/agents/${currentHost.id}/images/pull`, { image: tag });
+      invalidateHost(currentHost.id);
       task.appendLog(`Successfully pulled and updated ${tag}.`);
       task.complete(`Updated ${tag}`);
       toast.success(`Successfully updated ${tag}`);
@@ -267,7 +268,8 @@ export const Images = () => {
         task.setProgress(25);
         
         await api.post(`/agents/${currentHost.id}/images/pull`, { image: targetImage });
-        
+        invalidateHost(currentHost.id);
+
         task.appendLog('Unpacking layer tarballs and verifying SHA256 checksums...');
         task.setProgress(90);
         task.complete(`Successfully pulled image ${targetImage}`);

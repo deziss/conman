@@ -16,19 +16,24 @@ import (
 // response, so the proxy's path, body and status handling can be checked.
 type lifecycleAgent struct {
 	method, path, body, token string
-	calls                     int
+	calls, refreshes          int
 	status                    int
 	respBody                  string
 }
 
 func (a *lifecycleAgent) client() *http.Client {
 	return &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
-		a.calls++
-		a.method = r.Method
-		a.path = r.URL.RequestURI()
-		a.token = r.Header.Get("X-Agent-Token")
-		b, _ := io.ReadAll(r.Body)
-		a.body = string(b)
+		if r.URL.Path == "/api/refresh" {
+			// Post-mutation state refresh, not the proxied call under test.
+			a.refreshes++
+		} else {
+			a.calls++
+			a.method = r.Method
+			a.path = r.URL.RequestURI()
+			a.token = r.Header.Get("X-Agent-Token")
+			b, _ := io.ReadAll(r.Body)
+			a.body = string(b)
+		}
 		status := a.status
 		if status == 0 {
 			status = http.StatusOK
@@ -111,6 +116,9 @@ func TestContainerLifecycleRoutesProxyToAgent(t *testing.T) {
 			}
 			if agent.calls != 1 {
 				t.Fatalf("agent calls = %d, want 1", agent.calls)
+			}
+			if agent.refreshes != 1 {
+				t.Errorf("agent refreshes = %d, want 1 after a successful mutation", agent.refreshes)
 			}
 			if agent.method != http.MethodPost || agent.path != tt.wantAgent {
 				t.Errorf("agent request = %s %s, want POST %s", agent.method, agent.path, tt.wantAgent)
