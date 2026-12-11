@@ -380,7 +380,7 @@ func (h *AgentHandler) GetAgentHistory(w http.ResponseWriter, r *http.Request) {
 			GPUMemoryUsed: optFloat(v, "gpu_memory_used"),
 		})
 	}
-	series.Disk = buildDiskSeries(host, inv)
+	series.Disk = buildDiskSeries(host, inv, sc.plan.Step)
 
 	WriteJSON(w, http.StatusOK, historyResponse{
 		reportHeader: sc.header(sc.planStep()),
@@ -389,9 +389,18 @@ func (h *AgentHandler) GetAgentHistory(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// diskFillGap is the longest a host or inventory value is carried forward into
+// a bucket that has none of its own. Inventory is sampled once a minute while
+// host samples arrive every few seconds, so on the raw source the two land in
+// different buckets; without the carry the Docker split would drop to zero in
+// every bucket that has only host data.
+const diskFillGap = 2 * time.Minute
+
 // buildDiskSeries joins host disk totals and inventory docker-split columns on
-// bucket time. Either side may be missing for a bucket.
-func buildDiskSeries(host, inv []tsdb.Point) []historyDiskPoint {
+// bucket time. A bucket missing one side takes that side's most recent value
+// when it is no older than max(diskFillGap, 2*step); beyond that the host
+// columns are null and the Docker columns zero.
+func buildDiskSeries(host, inv []tsdb.Point, step time.Duration) []historyDiskPoint {
 	hostAt := make(map[int64]map[string]float64, len(host))
 	for _, p := range host {
 		hostAt[p.T.Unix()] = p.V
@@ -413,15 +422,36 @@ func buildDiskSeries(host, inv []tsdb.Point) []historyDiskPoint {
 	}
 	sort.Slice(ts, func(i, j int) bool { return ts[i] < ts[j] })
 
+	maxStale := diskFillGap
+	if s := 2 * step; s > maxStale {
+		maxStale = s
+	}
+	staleSecs := int64(maxStale / time.Second)
+
+	var lastHost, lastInv map[string]float64
+	var lastHostAt, lastInvAt int64
 	out := make([]historyDiskPoint, 0, len(ts))
 	for _, t := range ts {
+		hv, ok := hostAt[t]
+		if ok {
+			lastHost, lastHostAt = hv, t
+		} else if lastHost != nil && t-lastHostAt <= staleSecs {
+			hv, ok = lastHost, true
+		}
+		iv, iok := invAt[t]
+		if iok {
+			lastInv, lastInvAt = iv, t
+		} else if lastInv != nil && t-lastInvAt <= staleSecs {
+			iv, iok = lastInv, true
+		}
+
 		d := historyDiskPoint{T: t}
-		if hv, ok := hostAt[t]; ok {
+		if ok {
 			d.HostUsed = optFloat(hv, "disk_used")
 			d.HostTotal = optFloat(hv, "disk_total")
 			d.HostPercent = optFloat(hv, "disk_percent")
 		}
-		if iv, ok := invAt[t]; ok {
+		if iok {
 			d.Images = iv["disk_images"]
 			d.Containers = iv["disk_containers"]
 			d.Volumes = iv["disk_volumes"]

@@ -218,3 +218,69 @@ func TestHistoryEndpointReadsSQLiteStore(t *testing.T) {
 		t.Error("containers series is null, want an array")
 	}
 }
+
+func diskPt(sec int64, v map[string]float64) tsdb.Point {
+	return tsdb.Point{T: time.Unix(sec, 0).UTC(), V: v}
+}
+
+// On the raw source host samples (every few seconds) and inventory (once a
+// minute) land in different buckets. The disk series must not report the
+// Docker split as zero in a bucket that merely has no inventory of its own.
+func TestBuildDiskSeriesCarriesAcrossMismatchedBuckets(t *testing.T) {
+	host := []tsdb.Point{
+		diskPt(1000, map[string]float64{"disk_used": 10, "disk_total": 100, "disk_percent": 10}),
+		diskPt(1050, map[string]float64{"disk_used": 11, "disk_total": 100, "disk_percent": 11}),
+		diskPt(1100, map[string]float64{"disk_used": 12, "disk_total": 100, "disk_percent": 12}),
+	}
+	inv := []tsdb.Point{
+		diskPt(1000, map[string]float64{"disk_images": 5, "disk_containers": 1, "disk_volumes": 2, "disk_build_cache": 3}),
+	}
+	got := buildDiskSeries(host, inv, 50*time.Second)
+	if len(got) != 3 {
+		t.Fatalf("points = %d, want 3: %+v", len(got), got)
+	}
+	for i, p := range got {
+		if p.Images != 5 || p.Containers != 1 || p.Volumes != 2 || p.BuildCache != 3 {
+			t.Errorf("point %d docker split = %v/%v/%v/%v, want carried 5/1/2/3", i, p.Images, p.Containers, p.Volumes, p.BuildCache)
+		}
+		if p.HostPercent == nil {
+			t.Errorf("point %d host_percent is null, want a value", i)
+		}
+	}
+}
+
+// A value is not carried past the staleness limit, and nothing is carried
+// into a bucket before the first sample of that kind.
+func TestBuildDiskSeriesDoesNotCarryStaleOrBackwards(t *testing.T) {
+	host := []tsdb.Point{
+		diskPt(2000, map[string]float64{"disk_used": 1, "disk_total": 2, "disk_percent": 50}),
+	}
+	inv := []tsdb.Point{
+		diskPt(1000, map[string]float64{"disk_images": 5}),
+		diskPt(1900, map[string]float64{"disk_images": 7}),
+		diskPt(5000, map[string]float64{"disk_images": 9}),
+	}
+	got := buildDiskSeries(host, inv, 20*time.Second)
+	byT := map[int64]historyDiskPoint{}
+	for _, p := range got {
+		byT[p.T] = p
+	}
+	if p := byT[1000]; p.HostPercent != nil || p.Images != 5 {
+		t.Errorf("t=1000: host should be null before the first host sample, got %+v", p)
+	}
+	// 2000 has host data; the latest inventory (1900) is 100s old, within the 2 minute gap.
+	if p := byT[2000]; p.HostPercent == nil || p.Images != 7 {
+		t.Errorf("t=2000: want host value and carried inventory 7, got %+v", p)
+	}
+	if p := byT[5000]; p.HostPercent != nil || p.Images != 9 {
+		t.Errorf("t=5000: host is 3000s stale and must not carry, got %+v", p)
+	}
+
+	// An inventory value older than the gap is dropped, not carried.
+	stale := buildDiskSeries(host, []tsdb.Point{diskPt(1000, map[string]float64{"disk_images": 5})}, 20*time.Second)
+	for _, p := range stale {
+		if p.T == 2000 && p.Images != 0 {
+			t.Errorf("stale inventory carried 1000s forward: %+v", p)
+		}
+	}
+}
