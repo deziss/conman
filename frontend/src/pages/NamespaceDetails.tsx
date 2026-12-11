@@ -14,7 +14,10 @@ import { PodDrawer } from '../components/workloads/PodDrawer';
 import { ScopeEventTimeline } from '../components/workloads/ScopeEventTimeline';
 import { ScopeLogViewer } from '../components/workloads/ScopeLogViewer';
 import type { ScopeLogFilter } from '../lib/scopeLogs';
+import { swarmClusterIdFromKey } from '../lib/swarm';
 import { KubectlHint } from '../components/workloads/KubectlHint';
+import type { SwarmScopeContext } from '../components/swarm/SwarmServiceRow';
+import type { SwarmCluster, SwarmClustersResponse } from '../types/swarm';
 import { Loading } from '../components/ui/Loading';
 
 const TABS = [
@@ -45,6 +48,30 @@ export const NamespaceDetails = () => {
     setOpenPodKey(null);
     setTab('logs');
   }, []);
+
+  // Swarm scopes (`swarm/<clusterID>/<stack>`) also need the cluster list: it carries the service ids and manager health.
+  const swarmScope = key.startsWith('swarm/');
+  const swarmEntitled = hasFeature('swarm');
+  const clusterId = swarmClusterIdFromKey(key);
+  const [swarmClusters, setSwarmClusters] = useState<SwarmCluster[] | null>(null);
+  const [swarmError, setSwarmError] = useState<string | null>(null);
+
+  const loadSwarm = useCallback(async () => {
+    try {
+      const { data } = await api.get<SwarmClustersResponse>('/swarm/clusters');
+      setSwarmClusters(Array.isArray(data?.clusters) ? data.clusters : []);
+      setSwarmError(null);
+    } catch (err) {
+      setSwarmError(getApiErrorMessage(err, 'Could not load swarm services'));
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!swarmScope || !swarmEntitled) return;
+    void loadSwarm();
+    const timer = setInterval(loadSwarm, SCOPE_POLL_MS);
+    return () => clearInterval(timer);
+  }, [swarmScope, swarmEntitled, loadSwarm]);
 
   const load = useCallback(async () => {
     if (!key) return;
@@ -104,6 +131,15 @@ export const NamespaceDetails = () => {
 
   const { scope, workloads } = detail;
 
+  const swarm: SwarmScopeContext | undefined = swarmScope
+    ? {
+        clusterId,
+        cluster: swarmClusters?.find((c) => c.cluster_id === clusterId) ?? null,
+        hosts,
+        entitled: swarmEntitled,
+      }
+    : undefined;
+
   return (
     <div className="space-y-5">
       <Link to="/namespaces" className={clsx(inlineAction(), 'text-sm', focusRing)}>
@@ -157,14 +193,28 @@ export const NamespaceDetails = () => {
       <div role="tabpanel" id={`ns-panel-${tab}`} aria-labelledby={`ns-tab-${tab}`}>
         {tab === 'overview' && <Overview scope={scope} workloads={workloads} hosts={hosts} />}
         {tab === 'workloads' && (
-          <WorkloadTree
-            scopeKey={key}
-            workloads={workloads}
-            hosts={hosts}
-            onOpenPod={(p) => setOpenPodKey(`${p.namespace}/${p.name}`)}
-            onOpenWorkloadLogs={(workload) => openLogs({ workload })}
-            onChanged={() => void load()}
-          />
+          <>
+            {swarmScope && swarmError && (
+              <p role="alert" className="mb-3 rounded-ui border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning">
+                {swarmError}
+              </p>
+            )}
+            {swarmScope && !swarmEntitled && (
+              <p className="mb-3 text-xs text-ink-muted">Swarm service controls are not included in this licence.</p>
+            )}
+            <WorkloadTree
+              scopeKey={key}
+              workloads={workloads}
+              hosts={hosts}
+              onOpenPod={(p) => setOpenPodKey(`${p.namespace}/${p.name}`)}
+              onOpenWorkloadLogs={(workload) => openLogs({ workload })}
+              onChanged={() => {
+                void load();
+                void loadSwarm();
+              }}
+              swarm={swarm}
+            />
+          </>
         )}
         {tab === 'logs' && <ScopeLogViewer key={logView.key} scopeKey={key} filter={logView.filter} />}
         {tab === 'events' && <ScopeEventTimeline scopeKey={key} />}

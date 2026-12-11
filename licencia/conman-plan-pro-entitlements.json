@@ -69,6 +69,10 @@
       "booleanValue": true
     },
     {
+      "featureKey": "swarm",
+      "booleanValue": true
+    },
+    {
       "featureKey": "max_hosts",
       "limitValue": 10
     },

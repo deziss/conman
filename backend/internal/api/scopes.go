@@ -357,6 +357,7 @@ func (h *AgentHandler) Fleet(_ context.Context) (workloads.Fleet, error) {
 			HostInfo:    a.HostInfo,
 			Containers:  a.Containers,
 			Pods:        a.Pods,
+			Services:    a.Services,
 		})
 	}
 	return fleet, nil

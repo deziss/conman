@@ -102,13 +102,14 @@ func (m *ReadModel) View(ctx context.Context) (View, error) {
 // api package owns AgentState; workloads cannot import it, so the JSON tags are
 // mirrored here and must stay in step with that struct.
 type snapshotDoc struct {
-	ID          string               `json:"id"`
-	Name        string               `json:"name"`
-	RuntimeType string               `json:"runtime_type"`
-	HostInfo    *protocol.HostInfo   `json:"host_info"`
-	LastReport  time.Time            `json:"last_report"`
-	Containers  []protocol.Container `json:"containers"`
-	Pods        []protocol.Pod       `json:"pods"`
+	ID          string                  `json:"id"`
+	Name        string                  `json:"name"`
+	RuntimeType string                  `json:"runtime_type"`
+	HostInfo    *protocol.HostInfo      `json:"host_info"`
+	LastReport  time.Time               `json:"last_report"`
+	Containers  []protocol.Container    `json:"containers"`
+	Pods        []protocol.Pod          `json:"pods"`
+	Services    []protocol.SwarmService `json:"services"`
 }
 
 // DBFleet reads the latest AgentSnapshot per agent. It is correct on any number
@@ -153,6 +154,7 @@ func (s DBFleet) Fleet(ctx context.Context) (Fleet, error) {
 			HostInfo:    doc.HostInfo,
 			Containers:  doc.Containers,
 			Pods:        doc.Pods,
+			Services:    doc.Services,
 		})
 	}
 	return fleet, nil

@@ -115,6 +115,11 @@ func Build(fleet Fleet, facts []Fact, lastEvent map[string]time.Time, now time.T
 		}
 	}
 
+	// Swarm services add the desired count to their workload, and a service with
+	// no container on any reporting host still appears, so a scaled-to-zero or
+	// not-yet-started service is visible in its scope.
+	applySwarmServices(fleet, accs)
+
 	// Restart and OOM counts are attributed by the scope recorded on the event
 	// itself, so a container that vanished from the report still counts.
 	for _, st := range stats {
@@ -177,6 +182,9 @@ func (a *scopeAcc) add(h Host, c protocol.Container, pl Placement, st *ctrStats,
 	kind := owner.WorkloadKind
 	if kind == "" {
 		kind = "Container"
+	}
+	if owner.Kind == KindSwarm {
+		kind = WorkloadKindService
 	}
 	w := a.workload(kind, name, owner)
 	w.view.Containers = append(w.view.Containers, cv)
@@ -318,4 +326,59 @@ func derivedPodState(containers []ContainerView) string {
 		}
 	}
 	return "stopped"
+}
+
+// WorkloadKindService is the workload kind of every Swarm service in a swarm
+// scope. Lowercase on purpose: the dashboard keys its swarm controls on it.
+const WorkloadKindService = "service"
+
+// applySwarmServices adds one workload per Swarm service, keyed by the exact
+// cluster id the managers reported. Managers of one cluster all report the same
+// services, so a service is taken once, from the manager with the newest report.
+func applySwarmServices(fleet Fleet, accs map[string]*scopeAcc) {
+	type entry struct {
+		cluster string
+		svc     protocol.SwarmService
+		last    time.Time
+	}
+	chosen := make(map[string]entry)
+	for _, h := range fleet.Hosts {
+		if h.HostInfo == nil || h.HostInfo.Swarm == nil || h.HostInfo.Swarm.ClusterID == "" {
+			continue
+		}
+		cluster := h.HostInfo.Swarm.ClusterID
+		for _, s := range h.Services {
+			k := cluster + "\x00" + s.ID
+			if prev, ok := chosen[k]; ok && !h.LastReport.After(prev.last) {
+				continue
+			}
+			chosen[k] = entry{cluster: cluster, svc: s, last: h.LastReport}
+		}
+	}
+	for _, e := range chosen {
+		stack := e.svc.Stack
+		key := SwarmScopeKey(e.cluster, stack)
+		acc := accs[key]
+		if acc == nil {
+			name := stack
+			if name == "" {
+				name = swarmServicesScope
+			}
+			acc = &scopeAcc{
+				summary:   ScopeSummary{Key: key, Kind: KindSwarm, Cluster: e.cluster, Name: name},
+				hosts:     make(map[string]HostRef),
+				allFresh:  true,
+				workloads: make(map[string]*wlAcc),
+				pods:      make(map[string]bool),
+			}
+			accs[key] = acc
+		}
+		owner := Ownership{Kind: KindSwarm, Scope: stack, Workload: e.svc.Name, WorkloadKind: WorkloadService}
+		if owner.Scope == "" {
+			owner.Scope = swarmServicesScope
+		}
+		w := acc.workload(WorkloadKindService, e.svc.Name, owner)
+		desired := e.svc.Desired
+		w.view.Desired = &desired
+	}
 }

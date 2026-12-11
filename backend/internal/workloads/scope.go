@@ -99,6 +99,16 @@ func Classify(in Input) Placement {
 	return placement(KindStandalone, in.HostID, in.HostName, owner)
 }
 
+// SwarmScopeKey is the scope key of a Swarm service: swarm/<clusterID>/<stack>,
+// or swarm/<clusterID>/_services for a service outside any stack. The cluster
+// id is the exact string the manager reported; the dashboard matches on it.
+func SwarmScopeKey(clusterID, stack string) string {
+	if stack == "" {
+		stack = swarmServicesScope
+	}
+	return fmt.Sprintf("%s/%s/%s", KindSwarm, clusterID, stack)
+}
+
 // placement builds the key for kinds whose key has a cluster-or-host segment.
 // Conman scopes are global, so their cluster is empty and the key has no
 // middle segment.

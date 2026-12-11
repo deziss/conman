@@ -394,6 +394,14 @@ container level and covers create, files, networks, volumes and
 compose. Create, compose and bridge networking depend on a host `nerdctl`, and
 network connect is not offered. Do not market it as full parity with Docker.
 
+### Swarm service actions run on a manager
+
+Scale, restart and rollback of a Swarm service go to a manager agent, which calls
+the Docker API on that manager, so the change applies to the whole cluster, not
+one host. They need the `swarm` feature and Casbin `swarm` write (operator and
+above), and each one is written to the audit trail. Service logs are read-only
+and need `swarm` read.
+
 ### containerd agent is node-root
 
 A containerd agent is effectively root on its host. It talks to the containerd

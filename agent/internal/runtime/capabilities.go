@@ -24,7 +24,6 @@ func no(reason string) protocol.Capability {
 const (
 	reasonNotImplemented = "not implemented for this runtime yet"
 	reasonNoDockerCLI    = "requires the docker CLI, which was not found on the agent host"
-	reasonSwarm          = "Swarm service management is not implemented yet"
 )
 
 // dockerAPICapabilities is the full capability set of a Docker-compatible API
@@ -69,7 +68,7 @@ func dockerAPICapabilities(via string, cliOK bool) map[string]protocol.Capabilit
 		protocol.CapComposeApply:        cliCap,
 		protocol.CapComposeScale:        cliCap,
 		protocol.CapStackAdopt:          yes(via),
-		protocol.CapSwarmServices:       no(reasonSwarm),
+		protocol.CapSwarmServices:       no(reasonSwarmRuntime),
 		protocol.CapEvents:              yes(via),
 	}
 }

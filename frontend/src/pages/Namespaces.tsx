@@ -108,6 +108,18 @@ export const Namespaces = () => {
       )}
 
       <div className="flex flex-wrap items-end gap-2">
+        <button
+          type="button"
+          aria-pressed={kind === 'swarm'}
+          onClick={() => setFilter('kind', kind === 'swarm' ? '' : 'swarm')}
+          className={clsx(
+            'rounded-full border px-3 py-1 text-xs transition-colors',
+            kind === 'swarm' ? 'border-ice bg-ice-muted text-ice' : 'border-border text-ink-muted hover:text-ink',
+            focusRing,
+          )}
+        >
+          Swarm
+        </button>
         <label className="flex w-44 flex-col gap-1 text-xs text-ink-muted">
           Kind
           <select className={clsx(controlBase, 'py-1.5 text-xs')} value={kind} onChange={(e) => setFilter('kind', e.target.value)}>

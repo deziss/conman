@@ -15,6 +15,8 @@ type AgentReport struct {
 	Networks   []Network          `json:"networks,omitempty"`
 	Volumes    []Volume           `json:"volumes,omitempty"`
 	Pods       []Pod              `json:"pods,omitempty"`
+	// Services are reported by Swarm manager nodes only (raw facts).
+	Services []SwarmService `json:"services,omitempty"`
 }
 
 // HostInfo contains information about the container runtime host
@@ -289,6 +291,38 @@ type SwarmInfo struct {
 	ClusterID string `json:"cluster_id"`
 	Role      string `json:"role"`
 	IsManager bool   `json:"is_manager"`
+}
+
+// SwarmService is a Docker Swarm service as a manager node observes it. Raw
+// facts only: the mode, desired and running counts and the last update state.
+// Stack is the com.docker.stack.namespace label, empty for services created
+// outside a stack. Timestamps are RFC3339.
+type SwarmService struct {
+	ID            string            `json:"id"`
+	Name          string            `json:"name"`
+	Stack         string            `json:"stack"`
+	Mode          string            `json:"mode"` // replicated, global, replicated-job, global-job
+	Desired       int               `json:"desired"`
+	Running       int               `json:"running"`
+	Image         string            `json:"image"`
+	UpdateState   string            `json:"update_state"` // "" or the Swarm update state
+	UpdateMessage string            `json:"update_message"`
+	CreatedAt     string            `json:"created_at"`
+	UpdatedAt     string            `json:"updated_at"`
+	Labels        map[string]string `json:"labels,omitempty"`
+}
+
+// SwarmTask is one task (a replica slot on a node) of a Swarm service.
+type SwarmTask struct {
+	ID           string `json:"id"`
+	Slot         int    `json:"slot"`
+	NodeID       string `json:"node_id"`
+	State        string `json:"state"`
+	DesiredState string `json:"desired_state"`
+	ContainerID  string `json:"container_id"`
+	Message      string `json:"message"`
+	Error        string `json:"error"`
+	UpdatedAt    string `json:"updated_at"`
 }
 
 // Pod is a Kubernetes-style sandbox (CRI pod, cri-dockerd sandbox or Podman pod)

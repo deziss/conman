@@ -4,6 +4,29 @@ All notable changes to the Conman project are documented in this file.
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-11
+
+### Added
+
+- **Docker Swarm services.** Docker manager agents report the cluster's services: mode, desired and running replicas, image, stack and update state. The server merges reports from several managers into one view per cluster.
+  - Services appear inside their `swarm/<cluster>/<stack>` namespace, with desired versus running replicas. A service with no running task still appears.
+  - **Scale** replicated services (0-1000 replicas). It retries on Swarm version conflicts and is disabled, with the reason shown, for global and job services.
+  - **Restart** (forced update) and **Rollback**, each behind a confirmation.
+  - **Tasks** and **Logs** drawers for each service. Service logs stream from a manager through `WS /api/v1/swarm/clusters/{clusterId}/services/{serviceId}/logs`.
+  - Writes go to any reachable manager agent, and fail over to the next one on a transport error.
+  - Replica changes are recorded as `source: swarm` runtime events (`task_running`, `task_shutdown`, `task_failed`), with one elected reporter per cluster.
+  - A Swarm filter chip on the Namespaces list.
+- **`swarm` feature** on Pro and Enterprise. Casbin object `swarm`: read for viewers, write for operators.
+- Capability `swarm.services`: supported on Docker swarm managers only, with the reason reported on workers, inactive nodes, Podman and containerd.
+- API: `GET /api/v1/swarm/clusters`, `GET .../services/{serviceId}/tasks`, `POST .../scale|restart|rollback`. Agent: `/api/swarm/services*`.
+
+### Known limits
+
+- Workers cannot read the Swarm cluster ID, so containers on worker-only hosts are grouped under `swarm/<host>/<stack>` instead of the cluster's namespace.
+- Task events are derived from changes in running and desired counts, not from individual task states.
+- Not tested against a live Swarm cluster yet; tests use a fake Docker API.
+- Swarm node administration, secrets, configs and `stack deploy` are out of scope.
+
 ## [2.0.0] - 2026-12-11
 
 The 2.x line starts with fleet-wide logs: one stream for a whole namespace, workload, pod or container, across every host that runs it. Combined with containerd's move from monitor-only to managed (1.8.0) and the Namespaces section (1.9.0), conman is now a container-level manager for Docker, Podman and containerd fleets, including Kubernetes nodes, without becoming a Kubernetes manager.

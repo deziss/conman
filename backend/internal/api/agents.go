@@ -104,6 +104,9 @@ type AgentState struct {
 	// Pods are the sandboxes (Kubernetes pods, Podman pods) from the latest
 	// report; containers join them by PodID or io.kubernetes.pod.uid.
 	Pods []protocol.Pod `json:"pods,omitempty"`
+	// Services are the Swarm services from the latest report of a manager node
+	// (empty on workers and on hosts outside a swarm).
+	Services []protocol.SwarmService `json:"services,omitempty"`
 	// LastSeq is the highest agent event sequence number ingested so far. It
 	// dedupes events that arrive both by push and by the event poller, and it
 	// is reset when the agent re-registers (a restarted agent restarts its seq).
@@ -1035,7 +1038,7 @@ func (h *AgentHandler) ReceiveReport(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	var restartEvents []models.RuntimeEvent
+	var restartEvents, swarmEvents []models.RuntimeEvent
 	if exists {
 		agent.LastReport = time.Now()
 		if h.runtimeEvents != nil {
@@ -1046,6 +1049,10 @@ func (h *AgentHandler) ReceiveReport(w http.ResponseWriter, r *http.Request) {
 		agent.Networks = report.Networks
 		agent.Volumes = report.Volumes
 		agent.Pods = report.Pods
+		if h.runtimeEvents != nil {
+			swarmEvents = h.swarmDeltaEvents(agent, report.Services, id, time.Now())
+		}
+		agent.Services = report.Services
 		if report.HostInfo != nil {
 			agent.HostInfo = report.HostInfo
 		}
@@ -1079,6 +1086,9 @@ func (h *AgentHandler) ReceiveReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, ev := range restartEvents {
+		h.runtimeEvents.Enqueue(ev)
+	}
+	for _, ev := range swarmEvents {
 		h.runtimeEvents.Enqueue(ev)
 	}
 

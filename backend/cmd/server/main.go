@@ -461,6 +461,9 @@ func main() {
 			// Namespaces / workloads view (community: all tiers)
 			scopesHandler.RegisterRoutes(r, mw.RequirePermission, middleware.RequireFeature)
 
+			// Docker Swarm services (Pro+): cluster view, scale, restart, rollback, logs.
+			api.NewSwarmHandler(agentHandler).RegisterRoutes(r, mw.RequirePermission, middleware.RequireFeature)
+
 			// Activity Log (Full-System Events, OOM Kills, User Audit) — Enterprise feature
 			// The trail records logins (with IPs), API-key lifecycle and config
 			// changes, so it is an admin-only view: the license feature flag

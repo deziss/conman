@@ -171,3 +171,26 @@ func (a *Agent) collectSystemStats(ctx context.Context) error {
 
 	return nil
 }
+
+// collectSwarmServices lists Swarm services on a manager node. Workers and
+// hosts outside a swarm report none; the list is cleared when the host stops
+// being a manager so stale services are not reported.
+func (a *Agent) collectSwarmServices(ctx context.Context) error {
+	a.mu.RLock()
+	isManager := a.hostInfo != nil && a.hostInfo.Swarm != nil && a.hostInfo.Swarm.IsManager
+	a.mu.RUnlock()
+
+	var services []protocol.SwarmService
+	if sr, ok := a.runtime.(runtime.SwarmRuntime); ok && isManager {
+		list, err := sr.SwarmServices(ctx)
+		if err != nil {
+			return err
+		}
+		services = list
+	}
+
+	a.mu.Lock()
+	a.services = services
+	a.mu.Unlock()
+	return nil
+}

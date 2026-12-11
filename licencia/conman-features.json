@@ -185,6 +185,15 @@
       "aggregationType": "SUM",
       "unitLabel": null,
       "resetCycle": "NONE"
+    },
+    {
+      "key": "swarm",
+      "name": "Docker Swarm Services",
+      "description": "Manage Docker Swarm services from a manager node: see replicas and tasks per stack, scale replicated services, restart, roll back and follow service logs. Pro and Enterprise.",
+      "type": "BOOLEAN",
+      "aggregationType": "SUM",
+      "unitLabel": null,
+      "resetCycle": "NONE"
     }
   ]
 }

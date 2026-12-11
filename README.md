@@ -87,6 +87,7 @@ mTLS between agent and server, no SSO, no image signing, and no management opera
 | **Images, networks, volumes** | Pull, tag, and prune images; inspect networks and IPAM config; see volume sizes and what references them. |
 | **Compose stacks & live reconfiguration** | Deploy, live-edit YAML manifests and .env files with atomic state convergence and rollback, persistent stack storage, and HMAC-signed webhooks. |
 | **Namespaces** | One view per Kubernetes namespace, Swarm stack, Compose project, Podman pod or containerd namespace, across every host. Workload, then pod, then container, with restarts, OOMs, CrashLoop detection and a stored event timeline. Kubernetes-owned containers get container-level actions plus copyable `kubectl` hints; conman never talks to the Kubernetes API. |
+| **Swarm services** (Pro) | Docker Swarm services appear inside their stack's namespace with desired versus running replicas and update state. Scale replicated services, force a restart, roll back, and open task lists and service logs. Actions go through any reachable manager agent; global and job services cannot be scaled. |
 | **Consolidated logs** (Pro) | One live, time-ordered stream for a whole namespace, workload, pod or container across every host, with per-source colours, filters and regex search. |
 | **Stack import and export** | Bring a stack in from a `.zip`, a folder on the host, or a git repository — previewed before anything is written — and take it back out as a zip or a git push. |
 | **Alerting** | Rules on agent heartbeat, container state, and resource thresholds, dispatched to Slack, Discord, or any webhook. |
@@ -116,6 +117,7 @@ actual matrix, read off the runtime implementations.
 | Scale a compose service | yes | yes | yes | yes ⁵ |
 | Image update checks | yes | yes | **no** | yes |
 | Live container events | yes | yes | **no** | yes (all watched namespaces) |
+| Swarm services (scale, restart, rollback, logs) | yes (manager hosts) | no | no | no |
 
 Two things to take away:
 

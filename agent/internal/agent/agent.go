@@ -35,6 +35,7 @@ type Agent struct {
 	stats      *protocol.SystemStats
 	containers []protocol.Container
 	pods       []protocol.Pod
+	services   []protocol.SwarmService // Swarm services, reported by manager nodes only
 	images     []protocol.Image
 	networks   []protocol.Network
 	volumes    []protocol.Volume
@@ -270,6 +271,10 @@ func (a *Agent) collect(ctx context.Context) {
 			log.Printf("Error collecting volumes: %v", err)
 		}
 	}
+
+	if err := a.collectSwarmServices(ctx); err != nil {
+		log.Printf("Error collecting swarm services: %v", err)
+	}
 }
 
 // runMetricsCollector periodically collects container metrics
@@ -410,6 +415,14 @@ func (a *Agent) scrapeHandler() http.Handler {
 	mux.HandleFunc("/api/containers/update", a.handleUpdateContainer)
 	mux.HandleFunc("/api/logs", a.handleStreamLogs)
 	mux.HandleFunc("/api/logs/multi", a.handleStreamLogsMulti)
+
+	// Docker Swarm services (manager nodes only; 501 elsewhere).
+	mux.HandleFunc("/api/swarm/services", a.handleSwarmServices)
+	mux.HandleFunc("/api/swarm/services/tasks", a.handleSwarmServiceTasks)
+	mux.HandleFunc("/api/swarm/services/scale", a.handleSwarmScale)
+	mux.HandleFunc("/api/swarm/services/restart", a.handleSwarmRestart)
+	mux.HandleFunc("/api/swarm/services/rollback", a.handleSwarmRollback)
+	mux.HandleFunc("/api/swarm/services/logs", a.handleSwarmServiceLogs)
 	mux.HandleFunc("/api/stats", a.handleStreamStats)
 
 	return agentAPIAuth(a.cfg.ServerToken, withNamespaceQuery(mux))
@@ -607,6 +620,7 @@ func (a *Agent) buildReport() *protocol.AgentReport {
 		Stats:      a.stats,
 		Containers: a.containers,
 		Pods:       a.pods,
+		Services:   a.services,
 		Metrics:    a.metrics, // Added field
 		Images:     a.images,
 		Networks:   a.networks,

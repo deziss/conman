@@ -312,7 +312,7 @@ Query: `kind` (optional, exact match), `host` (optional agent id).
  }]}
 ```
 
-A container is `{"id","name","host_id","host_name","state","status","image","restart_count","namespace","ownership":{"kind","scope","workload","workload_kind","inferred","pod"},"crashloop"}`. Pod containers appear under `pods[].containers`; other containers under `containers`. `desired` is null in this release because replica targets are not yet read from the runtime. Returns `404` for an unknown key.
+A container is `{"id","name","host_id","host_name","state","status","image","restart_count","namespace","ownership":{"kind","scope","workload","workload_kind","inferred","pod"},"crashloop"}`. Pod containers appear under `pods[].containers`; other containers under `containers`. `desired` is the replica target of a Swarm service and is null for every other workload. In a `swarm/<clusterId>/<stack>` scope each service is a workload named after the service with `kind: "service"`, and it appears even when no container of it runs on any host. Returns `404` for an unknown key.
 
 ### GET /scopes/events?key=&pod=&container=&action=&since=&limit=
 
@@ -374,6 +374,52 @@ Agents must be reachable from the backend (`scrape` or `hybrid` mode). Agents re
 ```json
 {"hints": [{"label": "List pods", "command": "kubectl get pods -n payments -o wide"}]}
 ```
+
+## Docker Swarm (`/api/v1/swarm`)
+
+Feature `swarm` (Pro and Enterprise). Reads need `swarm:read` (viewer and up), writes need `swarm:write` (operator and up). Services are reported by manager nodes only; each call is sent to the first reachable manager of the cluster, in host-id order. A manager is reachable when it has a scrape URL and reported within the last two minutes. A transport failure moves on to the next manager; any HTTP reply from a manager is returned as is.
+
+Errors are `{"error": "..."}` JSON when the backend refuses a request, and otherwise the manager's own status and body, which may be JSON or plain text.
+
+### GET /swarm/clusters
+
+```json
+{"clusters": [{
+  "cluster_id": "k3x9...",
+  "managers": [{"host_id": "m1", "host_name": "mgr-1", "reachable": true}],
+  "services": [{"id": "s1", "name": "shop_web", "stack": "shop", "mode": "replicated",
+                "desired": 3, "running": 2, "image": "nginx:1.27",
+                "update_state": "", "update_message": "", "created_at": "...", "updated_at": "...",
+                "labels": {"team": "shop"}, "scope_key": "swarm/k3x9.../shop"}]
+}]}
+```
+
+`labels` is omitted when the service has none. Clusters are grouped by the exact `cluster_id` the managers report, so two managers of one swarm produce one cluster. `mode` is `replicated`, `global`, `replicated-job` or `global-job`. `scope_key` is the namespace the service's containers appear under.
+
+### GET /swarm/clusters/{clusterId}/services/{serviceId}/tasks
+
+```json
+{"tasks": [{"id": "t1", "slot": 1, "node_id": "n1", "state": "running", "desired_state": "running",
+            "container_id": "c1", "message": "started", "error": "", "updated_at": "..."}]}
+```
+
+### POST /swarm/clusters/{clusterId}/services/{serviceId}/scale
+
+Body `{"replicas": N}`, `0..1000`. Replicated services only: a global or job service answers `400`. The agent updates the service with the version it read, and retries up to three times when another writer changed the service first; after that it answers `409`. Writes an audit row.
+
+### POST /swarm/clusters/{clusterId}/services/{serviceId}/restart
+
+Forces every task to be replaced (the service's `ForceUpdate` counter is incremented). Writes an audit row.
+
+### POST /swarm/clusters/{clusterId}/services/{serviceId}/rollback
+
+Asks the Swarm daemon to roll the service back to its previous spec. Writes an audit row.
+
+### WS /swarm/clusters/{clusterId}/services/{serviceId}/logs?tail=&since=&token=
+
+Text frames of log lines in the same `<rfc3339> <line>` form as container logs; `tail` defaults to `100`. The stream is relayed from the first manager that accepts it.
+
+Service changes are recorded as runtime events with `source: "swarm"` (listed under `/scopes/events`). The action is `task_running` when a service's running count rises, `task_shutdown` when it falls with its desired count, and `task_failed` when it falls while the desired count holds. One manager per cluster writes these events, so repeated reports do not duplicate them.
 
 ## Containers (Local Docker)
 

@@ -89,7 +89,7 @@ func (c *ContainerdProvider) capabilities(ctx context.Context) map[string]protoc
 	}
 
 	caps[protocol.CapStackAdopt] = no(reasonNotImplemented)
-	caps[protocol.CapSwarmServices] = no(reasonSwarm)
+	caps[protocol.CapSwarmServices] = no(reasonSwarmRuntime)
 	return caps
 }
 

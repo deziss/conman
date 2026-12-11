@@ -65,6 +65,10 @@ func InitCasbin(db *gorm.DB) {
 	// containers object, so workloads stays read-only.
 	Enforcer.AddPolicy("operator", "containers", "*")
 	Enforcer.AddPolicy("operator", "workloads", "read")
+	// Swarm services: viewers read the cluster view, operators also scale,
+	// restart and roll back (swarm:write is the operator grant).
+	Enforcer.AddPolicy("viewer", "swarm", "read")
+	Enforcer.AddPolicy("operator", "swarm", "*")
 	Enforcer.SavePolicy()
 }
 

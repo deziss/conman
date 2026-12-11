@@ -67,6 +67,10 @@
     {
       "featureKey": "log_aggregation",
       "booleanValue": true
+    },
+    {
+      "featureKey": "swarm",
+      "booleanValue": true
     }
   ]
 }

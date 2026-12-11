@@ -871,7 +871,9 @@ func (d *DockerProvider) WatchEvents(ctx context.Context) (<-chan protocol.Conta
 // Capabilities reports what the Docker provider supports. Compose and image
 // scanning shell out to the docker CLI, so they are reported by its presence.
 func (d *DockerProvider) Capabilities(ctx context.Context) map[string]protocol.Capability {
-	return dockerAPICapabilities("native", binaryOnPath("docker"))
+	caps := dockerAPICapabilities("native", binaryOnPath("docker"))
+	caps[protocol.CapSwarmServices] = d.swarmServicesCapability(ctx)
+	return caps
 }
 
 func (d *DockerProvider) Close() error {

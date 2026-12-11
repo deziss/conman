@@ -29,6 +29,9 @@ type Host struct {
 	HostInfo    *protocol.HostInfo
 	Containers  []protocol.Container
 	Pods        []protocol.Pod
+	// Services are the Swarm services this host reports. Only manager nodes
+	// report them; the same service can arrive from several managers.
+	Services []protocol.SwarmService
 }
 
 // Fleet is the set of hosts at one instant.

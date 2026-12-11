@@ -12,6 +12,7 @@ import { blockTargetIce, focusRing } from '../../lib/ui';
 import { ConfirmModal } from '../ui/ConfirmModal';
 import { OwnershipBadge } from './OwnershipBadge';
 import { KubectlHint } from './KubectlHint';
+import { SwarmServiceRow, type SwarmScopeContext } from '../swarm/SwarmServiceRow';
 
 type RowAction = Extract<ContainerActionKey, 'start' | 'stop' | 'restart' | 'kill' | 'remove'>;
 
@@ -41,9 +42,11 @@ interface WorkloadTreeProps {
   onOpenWorkloadLogs?: (workload: string) => void;
   /** Called after an action so the caller can refresh the snapshot. */
   onChanged?: () => void;
+  /** Set for swarm scopes: workloads of kind "service" get swarm controls instead of the log and count cells. */
+  swarm?: SwarmScopeContext;
 }
 
-export const WorkloadTree = ({ scopeKey, workloads, hosts, onOpenPod, onOpenWorkloadLogs, onChanged }: WorkloadTreeProps) => {
+export const WorkloadTree = ({ scopeKey, workloads, hosts, onOpenPod, onOpenWorkloadLogs, onChanged, swarm }: WorkloadTreeProps) => {
   const [pending, setPending] = useState<{ container: ScopeContainer; action: RowAction } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -92,6 +95,8 @@ export const WorkloadTree = ({ scopeKey, workloads, hosts, onOpenPod, onOpenWork
             onOpenPod={onOpenPod}
             onOpenWorkloadLogs={onOpenWorkloadLogs}
             onAction={requestAction}
+            swarm={swarm}
+            onChanged={onChanged}
           />
         ))}
       </ul>
@@ -122,11 +127,14 @@ interface WorkloadNodeProps {
   onOpenPod?: (pod: ScopePod) => void;
   onOpenWorkloadLogs?: (workload: string) => void;
   onAction: (container: ScopeContainer, action: RowAction) => void;
+  swarm?: SwarmScopeContext;
+  onChanged?: () => void;
 }
 
-const WorkloadNode = ({ scopeKey, workload, hosts, onOpenPod, onOpenWorkloadLogs, onAction }: WorkloadNodeProps) => {
+const WorkloadNode = ({ scopeKey, workload, hosts, onOpenPod, onOpenWorkloadLogs, onAction, swarm, onChanged }: WorkloadNodeProps) => {
   const [open, setOpen] = useState(true);
   const desired = workload.desired === null ? '—' : workload.desired;
+  const swarmService = swarm !== undefined && workload.kind === 'service';
   return (
     <li>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-surface px-3 py-2">
@@ -144,22 +152,37 @@ const WorkloadNode = ({ scopeKey, workload, hosts, onOpenPod, onOpenWorkloadLogs
         </span>
         <span className="text-xs text-ink-muted">{workload.kind || "Workload"}</span>
         <OwnershipBadge kind={workload.owner_kind} inferred={workload.inferred} />
-        <span className="font-mono text-xs text-ink-muted" title="running / desired replicas">
-          {workload.running}/{desired}
-        </span>
-        <span className="ml-auto flex items-center gap-3">
-          {onOpenWorkloadLogs && (
-            <button
-              type="button"
-              onClick={() => onOpenWorkloadLogs(workload.name)}
-              aria-label={`Logs for ${workload.name}`}
-              className={clsx('rounded-ui border border-border px-2 py-0.5 text-xs text-ink transition-colors hover:bg-elevated', focusRing)}
-            >
-              Logs
-            </button>
-          )}
-          <KubectlHint scopeKey={scopeKey} workload={workload.name} label="kubectl" />
-        </span>
+        {swarmService && swarm ? (
+          <>
+            <SwarmServiceRow
+              scope={swarm}
+              serviceName={workload.name}
+              desired={workload.desired}
+              running={workload.running}
+              onChanged={onChanged}
+            />
+            <KubectlHint scopeKey={scopeKey} workload={workload.name} label="kubectl" />
+          </>
+        ) : (
+          <>
+          <span className="font-mono text-xs text-ink-muted" title="running / desired replicas">
+            {workload.running}/{desired}
+          </span>
+          <span className="ml-auto flex items-center gap-3">
+            {onOpenWorkloadLogs && (
+              <button
+                type="button"
+                onClick={() => onOpenWorkloadLogs(workload.name)}
+                aria-label={`Logs for ${workload.name}`}
+                className={clsx('rounded-ui border border-border px-2 py-0.5 text-xs text-ink transition-colors hover:bg-elevated', focusRing)}
+              >
+                Logs
+              </button>
+            )}
+            <KubectlHint scopeKey={scopeKey} workload={workload.name} label="kubectl" />
+          </span>
+          </>
+        )}
       </div>
       {open && (
         <div className="space-y-px pb-2 pl-9 pr-3 pt-1">

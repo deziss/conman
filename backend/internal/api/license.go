@@ -310,7 +310,7 @@ func planCatalogue(licenciaURL string) []PlanInfo {
 			BillingCycle:    "MONTHLY",
 			MaxHosts:        -1, // Unlimited
 			Popular:         false,
-			Features:        []string{"stacks", "alerts", "multi_host", "update_check", "api", "rbac", "audit_logs", "com0_alerts", "trivy", "air_gapped", "volume_sizes", "file_download", "live_tuning", "workloads", "log_aggregation"},
+			Features:        []string{"stacks", "alerts", "multi_host", "update_check", "api", "rbac", "audit_logs", "com0_alerts", "trivy", "air_gapped", "volume_sizes", "file_download", "live_tuning", "workloads", "log_aggregation", "swarm"},
 			Benefits: []string{
 				"Unlimited Host Nodes & Distributed Fleets",
 				"Volume Size Reporting, File Downloads & Live Resource Tuning",
