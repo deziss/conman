@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { Terminal as XTerm } from 'xterm';
 import { terminalTheme } from '../lib/theme';
+import { detectLogLevel, type LogLevel } from '../utils/logParser';
 import { useHostCapability } from '../lib/containerActions';
 import { FitAddon } from 'xterm-addon-fit';
 import { SearchAddon } from 'xterm-addon-search';
@@ -57,18 +58,6 @@ const ANSI = {
     GRAY: '\x1b[90m',
     BOLD: '\x1b[1m',
     MAGENTA: '\x1b[35m',
-};
-
-// Log Level Detection
-type LogLevel = 'error' | 'warn' | 'info' | 'debug' | 'unknown';
-
-const detectLogLevel = (line: string): LogLevel => {
-    const lower = line.toLowerCase();
-    if (lower.includes('error') || lower.includes('err') || lower.includes('fatal') || lower.includes('crit')) return 'error';
-    if (lower.includes('warn') || lower.includes('warning')) return 'warn';
-    if (lower.includes('info')) return 'info';
-    if (lower.includes('debug') || lower.includes('trace')) return 'debug';
-    return 'unknown';
 };
 
 const getLevelColor = (level: LogLevel) => {

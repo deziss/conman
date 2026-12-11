@@ -340,6 +340,33 @@ Browsers cannot set headers on the handshake, so authenticate with `?token=`. Te
 
 Events are delivered from the shared event table, so a subscriber on one backend instance receives events written by another. A slow client drops events rather than stalling others.
 
+### WS /scopes/logs?key=&workload=&pod=&container=&hosts=&tail=&since=&grep=&streams=&token=
+
+Consolidated live logs for a scope (or a workload, pod or container inside it), merged across hosts by timestamp. Requires the `log_aggregation` feature (Pro and Enterprise; a Community licence gets `403` with `"license_required":true,"feature":"log_aggregation"`) and the `containers:read` permission. Authenticate with `?token=`.
+
+Query parameters (validated before the upgrade; a bad value is `400`, an unknown scope is `404`):
+
+- `key` (required): scope key, as returned by `GET /scopes`.
+- `workload`, `pod`, `container`: optional exact-name filters inside the scope.
+- `hosts`: comma-separated agent ids. Empty means every host in the scope.
+- `tail`: lines per container to replay on connect, 1 to 5000, default 100.
+- `since`: RFC3339 timestamp or unix seconds; replayed lines are not older than this.
+- `grep`: Go regular expression matched against the message, at most 512 characters. Applied on the server.
+- `streams`: `stdout`, `stderr`, or both (default both). Applied on the server.
+
+Server frames are text JSON:
+
+- `{"type":"sources","containers":[{"id","name","pod","workload","host_id","host_name","color"}]}`: the membership, resent when it changes. `color` is 0 to 11 and stable per container for the life of the view.
+- `{"type":"lines","lines":[{"c","t","s","m","late"?}]}`: `c` is the container id, `t` the timestamp as the agent reported it, `s` the stream, `m` the message. `late:true` marks a line that arrived after its slot in the merge had been released; it is delivered, not dropped. Lines are released about 300 ms behind real time so that agents delivering slightly late still interleave in order.
+- `{"type":"dropped","c","n"}`: `n` lines for that container were discarded by the agent under load.
+- `{"type":"status","agent","state","message"}`: per agent, `state` is `connected`, `unreachable`, `error` or `closed`. Push-only agents (no scrape URL) report `unreachable`. Per-container problems (for example `501` when the runtime has no log source) arrive as `error` status frames naming the container.
+- `{"type":"skew","agent","ms"}`: the agent's newest timestamps are more than 2 s away from the server clock. Lines are still ordered using the measured offset.
+- `{"type":"error","message"}`, then the server closes. Sent when the hub limit is reached (`LOG_FANOUT_MAX_HUBS`) or when this view fell behind and was disconnected. A slow client loses its place rather than slowing the other viewers of the same filter.
+
+Viewers that ask for the same filter share one hub: one agent connection per agent (at most 200 containers per connection), a ring buffer of `LOG_FANOUT_BUFFER_LINES` lines, and a membership refresh every 5 s from the Namespaces read model. A hub with no viewers keeps its agent connections for `LOG_FANOUT_IDLE_TTL` and then closes them. Hubs live on one backend instance; a viewer that reconnects may land on another instance and gets that instance's buffer. Logs are not persisted.
+
+Agents must be reachable from the backend (`scrape` or `hybrid` mode). Agents registered in `local` mode are read through the backend's own Docker client.
+
 ### GET /scopes/kubectl-hints?key=&pod=&workload=
 
 `key` is required; `pod` and `workload` are optional. Only `k8s` scopes produce hints; other scopes return an empty list. Names that are not DNS-1123 labels are omitted from the commands. The workload kind is taken from the current view, so rollout and scale hints appear only for Deployments, StatefulSets and DaemonSets.

@@ -4,6 +4,33 @@ All notable changes to the Conman project are documented in this file.
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-11
+
+The 2.x line starts with fleet-wide logs: one stream for a whole namespace, workload, pod or container, across every host that runs it. Combined with containerd's move from monitor-only to managed (1.8.0) and the Namespaces section (1.9.0), conman is now a container-level manager for Docker, Podman and containerd fleets, including Kubernetes nodes, without becoming a Kubernetes manager.
+
+### Added
+
+- **Consolidated logs.** The Logs tab on a namespace, the pod drawer and every workload row open one merged, live stream of every matching container across hosts:
+  - lines ordered by timestamp, with a 300 ms watermark and late lines marked
+  - a colour gutter per source (pod/container@host) using a dedicated 12-colour palette
+  - filter chips for pod, container, stream and level, plus regex search with highlighting
+  - pause/follow, a timestamps toggle and download of the visible buffer
+  - inline "N lines dropped" markers
+  - banners for unreachable hosts and clock skew over 2 s
+- **Agent multi-container log stream.** `WS /api/logs/multi?targets=id[@ns],...` serves up to 200 containers on one socket, with `add`/`remove` control frames and batched frames. Each container is capped at 2000 lines/s, with dropped counts reported. A slow reader loses the oldest lines instead of blocking the readers.
+- **Server fan-out hub.** `WS /api/v1/scopes/logs` resolves the scope from the fleet read model and opens one connection per agent. Viewers of the same scope and filters share a hub, with a ring buffer replayed to new viewers.
+  - Settings: `LOG_FANOUT_BUFFER_LINES` (5000), `LOG_FANOUT_IDLE_TTL` (5m) and `LOG_FANOUT_MAX_HUBS` (50).
+  - Membership refreshes every 5 s, so new and restarted pods join the stream without a reconnect.
+  - Local-mode Docker hosts stream through the server's own Docker client.
+- **`log_aggregation` feature** on Pro and Enterprise, plus `containers:read`. Community users see an upgrade prompt, and no stream is opened.
+
+### Known limits
+
+- Ring buffers are per backend instance (ADR 0001), so a viewer that reconnects to another instance gets that instance's buffer.
+- The local-mode adapter does not demultiplex TTY containers.
+- Two containers with the same id in different containerd namespaces on one host stream only once.
+- The load benchmark (100 containers at 200 lines/s) has not been run yet.
+
 ## [1.9.0] - 2026-12-11
 
 ### Added

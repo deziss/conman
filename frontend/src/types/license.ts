@@ -150,6 +150,7 @@ export const FEATURE_LABELS: Record<string, string> = {
   audit_logs: 'Audit Logs',
   air_gapped: 'Air-Gapped Operation',
   workloads: 'Namespaces & Workloads',
+  log_aggregation: 'Consolidated Logs',
 };
 
 /**
@@ -174,6 +175,7 @@ export const ALL_FEATURES = [
   'audit_logs',
   'air_gapped',
   'workloads',
+  'log_aggregation',
 ];
 
 /** Human labels for the numeric entitlements Licencia plans can publish. */

@@ -34,7 +34,8 @@
           "sso": false,
           "audit_logs": false,
           "air_gapped": false,
-          "workloads": true
+          "workloads": true,
+          "log_aggregation": false
         },
         "limits": {
           "max_hosts": 1,
@@ -73,7 +74,8 @@
           "sso": false,
           "audit_logs": false,
           "air_gapped": false,
-          "workloads": true
+          "workloads": true,
+          "log_aggregation": true
         },
         "limits": {
           "max_hosts": 10,
@@ -114,7 +116,8 @@
           "sso": false,
           "audit_logs": true,
           "air_gapped": true,
-          "workloads": true
+          "workloads": true,
+          "log_aggregation": true
         },
         "limits": {},
         "metered": {},

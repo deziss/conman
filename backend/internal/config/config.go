@@ -1,8 +1,10 @@
 package config
 
 import (
+	"fmt"
 	"log"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -35,6 +37,11 @@ type Config struct {
 	MetricsPublic          bool     `mapstructure:"METRICS_PUBLIC"` // Serve /metrics without auth (default false)
 	TrivyOffline           bool     `mapstructure:"CONMAN_TRIVY_OFFLINE"`
 	EventsRetention        string   `mapstructure:"EVENTS_RETENTION"` // runtime event history, e.g. 7d (default)
+	// Consolidated logs (log_aggregation). Parsed by LogFanoutSettings so a bad
+	// value stops the server at boot instead of silently using a default.
+	LogFanoutBufferLines int    `mapstructure:"LOG_FANOUT_BUFFER_LINES"`
+	LogFanoutIdleTTL     string `mapstructure:"LOG_FANOUT_IDLE_TTL"`
+	LogFanoutMaxHubs     int    `mapstructure:"LOG_FANOUT_MAX_HUBS"`
 }
 
 var AppConfig *Config
@@ -60,9 +67,12 @@ func LoadConfig() {
 	viper.SetDefault("AGENT_SCRAPE_ALLOWLIST", "")
 	viper.SetDefault("AGENT_ALLOW_INSECURE_HTTP", false)
 	viper.SetDefault("EVENTS_RETENTION", "7d") // see events.ParseRetention
-	viper.SetDefault("LICENSE_KEY", "")        // Empty means Community/Free tier
-	viper.SetDefault("LICENCIA_URL", "")       // Licencia server URL (empty = offline mode)
-	viper.SetDefault("LICENCIA_API_KEY", "")   // Licencia API key with license:validate scope
+	viper.SetDefault("LOG_FANOUT_BUFFER_LINES", 5000)
+	viper.SetDefault("LOG_FANOUT_IDLE_TTL", "5m")
+	viper.SetDefault("LOG_FANOUT_MAX_HUBS", 50)
+	viper.SetDefault("LICENSE_KEY", "")      // Empty means Community/Free tier
+	viper.SetDefault("LICENCIA_URL", "")     // Licencia server URL (empty = offline mode)
+	viper.SetDefault("LICENCIA_API_KEY", "") // Licencia API key with license:validate scope
 	// The tenant slug identifies whose signing keys authenticate Licencia's
 	// responses. "deziss" owns the conman product; it is not derivable from
 	// the product slug, so it has to be configured.
@@ -160,4 +170,21 @@ func IsStrongInitialAdminPassword(password string) bool {
 		}
 	}
 	return classes >= 3
+}
+
+// LogFanoutSettings returns the consolidated-log hub limits. The buffer must be
+// positive and bounded, the idle TTL a positive duration, and the hub cap
+// positive; anything else is an error so the server refuses to start.
+func (c *Config) LogFanoutSettings() (bufferLines int, idleTTL time.Duration, maxHubs int, err error) {
+	if c.LogFanoutBufferLines <= 0 || c.LogFanoutBufferLines > 100000 {
+		return 0, 0, 0, fmt.Errorf("LOG_FANOUT_BUFFER_LINES must be between 1 and 100000, got %d", c.LogFanoutBufferLines)
+	}
+	idleTTL, err = time.ParseDuration(c.LogFanoutIdleTTL)
+	if err != nil || idleTTL <= 0 {
+		return 0, 0, 0, fmt.Errorf("LOG_FANOUT_IDLE_TTL must be a positive Go duration such as 5m, got %q", c.LogFanoutIdleTTL)
+	}
+	if c.LogFanoutMaxHubs <= 0 || c.LogFanoutMaxHubs > 1000 {
+		return 0, 0, 0, fmt.Errorf("LOG_FANOUT_MAX_HUBS must be between 1 and 1000, got %d", c.LogFanoutMaxHubs)
+	}
+	return c.LogFanoutBufferLines, idleTTL, c.LogFanoutMaxHubs, nil
 }

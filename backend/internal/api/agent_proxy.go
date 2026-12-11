@@ -3,6 +3,7 @@ package api
 import (
 	"conman-backend/internal/config"
 	"conman-backend/internal/models"
+	"context"
 	"fmt"
 	"io"
 	"log"
@@ -171,6 +172,13 @@ func agentProxyResponseHeaderTimeout(client *http.Client) time.Duration {
 }
 
 func (h *AgentHandler) dialAgentWebSocket(r *http.Request, scrapeURL, targetPath string, query url.Values) (*websocket.Conn, *http.Response, error) {
+	return h.dialAgentWebSocketCtx(r.Context(), scrapeURL, targetPath, query)
+}
+
+// dialAgentWebSocketCtx is dialAgentWebSocket for callers that outlive a
+// request, such as the consolidated-log hubs. ctx bounds the dial only; the
+// returned connection is closed by its owner.
+func (h *AgentHandler) dialAgentWebSocketCtx(ctx context.Context, scrapeURL, targetPath string, query url.Values) (*websocket.Conn, *http.Response, error) {
 	token, allowlist, allowInsecureHTTP := currentAgentSecurityConfig()
 	if !config.IsStrongAgentToken(token) {
 		return nil, nil, fmt.Errorf("agent authentication is not configured")
@@ -193,7 +201,7 @@ func (h *AgentHandler) dialAgentWebSocket(r *http.Request, scrapeURL, targetPath
 	dialer.NetDialContext = defaultAgentDialContext(allowlist, scheme, allowInsecureHTTP)
 	headers := make(http.Header)
 	headers.Set("X-Agent-Token", token)
-	return dialer.DialContext(r.Context(), target.String(), headers)
+	return dialer.DialContext(ctx, target.String(), headers)
 }
 
 func (h *AgentHandler) proxyRequestWithClient(w http.ResponseWriter, r *http.Request, method, targetPath string, client *http.Client, longRunning bool) {

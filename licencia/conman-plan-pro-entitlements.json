@@ -65,6 +65,10 @@
       "booleanValue": true
     },
     {
+      "featureKey": "log_aggregation",
+      "booleanValue": true
+    },
+    {
       "featureKey": "max_hosts",
       "limitValue": 10
     },

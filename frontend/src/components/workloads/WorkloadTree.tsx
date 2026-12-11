@@ -37,11 +37,13 @@ interface WorkloadTreeProps {
   /** Every host the dashboard knows about. Actions resolve their host from here by host_id. */
   hosts: Host[];
   onOpenPod?: (pod: ScopePod) => void;
+  /** Opens the consolidated log viewer filtered to a workload. Omit to hide the action. */
+  onOpenWorkloadLogs?: (workload: string) => void;
   /** Called after an action so the caller can refresh the snapshot. */
   onChanged?: () => void;
 }
 
-export const WorkloadTree = ({ scopeKey, workloads, hosts, onOpenPod, onChanged }: WorkloadTreeProps) => {
+export const WorkloadTree = ({ scopeKey, workloads, hosts, onOpenPod, onOpenWorkloadLogs, onChanged }: WorkloadTreeProps) => {
   const [pending, setPending] = useState<{ container: ScopeContainer; action: RowAction } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -88,6 +90,7 @@ export const WorkloadTree = ({ scopeKey, workloads, hosts, onOpenPod, onChanged 
             workload={w}
             hosts={hosts}
             onOpenPod={onOpenPod}
+            onOpenWorkloadLogs={onOpenWorkloadLogs}
             onAction={requestAction}
           />
         ))}
@@ -117,10 +120,11 @@ interface WorkloadNodeProps {
   workload: ScopeWorkload;
   hosts: Host[];
   onOpenPod?: (pod: ScopePod) => void;
+  onOpenWorkloadLogs?: (workload: string) => void;
   onAction: (container: ScopeContainer, action: RowAction) => void;
 }
 
-const WorkloadNode = ({ scopeKey, workload, hosts, onOpenPod, onAction }: WorkloadNodeProps) => {
+const WorkloadNode = ({ scopeKey, workload, hosts, onOpenPod, onOpenWorkloadLogs, onAction }: WorkloadNodeProps) => {
   const [open, setOpen] = useState(true);
   const desired = workload.desired === null ? '—' : workload.desired;
   return (
@@ -143,7 +147,17 @@ const WorkloadNode = ({ scopeKey, workload, hosts, onOpenPod, onAction }: Worklo
         <span className="font-mono text-xs text-ink-muted" title="running / desired replicas">
           {workload.running}/{desired}
         </span>
-        <span className="ml-auto">
+        <span className="ml-auto flex items-center gap-3">
+          {onOpenWorkloadLogs && (
+            <button
+              type="button"
+              onClick={() => onOpenWorkloadLogs(workload.name)}
+              aria-label={`Logs for ${workload.name}`}
+              className={clsx('rounded-ui border border-border px-2 py-0.5 text-xs text-ink transition-colors hover:bg-elevated', focusRing)}
+            >
+              Logs
+            </button>
+          )}
           <KubectlHint scopeKey={scopeKey} workload={workload.name} label="kubectl" />
         </span>
       </div>

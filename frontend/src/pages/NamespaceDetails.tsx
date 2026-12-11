@@ -13,6 +13,7 @@ import { WorkloadTree } from '../components/workloads/WorkloadTree';
 import { PodDrawer } from '../components/workloads/PodDrawer';
 import { ScopeEventTimeline } from '../components/workloads/ScopeEventTimeline';
 import { ScopeLogViewer } from '../components/workloads/ScopeLogViewer';
+import type { ScopeLogFilter } from '../lib/scopeLogs';
 import { KubectlHint } from '../components/workloads/KubectlHint';
 import { Loading } from '../components/ui/Loading';
 
@@ -36,6 +37,14 @@ export const NamespaceDetails = () => {
   const [detail, setDetail] = useState<ScopeDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [openPodKey, setOpenPodKey] = useState<string | null>(null);
+  /** `key` bumps on every open so the viewer remounts with the new filter. */
+  const [logView, setLogView] = useState<{ key: number; filter: ScopeLogFilter }>({ key: 0, filter: {} });
+
+  const openLogs = useCallback((filter: ScopeLogFilter) => {
+    setLogView((prev) => ({ key: prev.key + 1, filter }));
+    setOpenPodKey(null);
+    setTab('logs');
+  }, []);
 
   const load = useCallback(async () => {
     if (!key) return;
@@ -153,14 +162,20 @@ export const NamespaceDetails = () => {
             workloads={workloads}
             hosts={hosts}
             onOpenPod={(p) => setOpenPodKey(`${p.namespace}/${p.name}`)}
+            onOpenWorkloadLogs={(workload) => openLogs({ workload })}
             onChanged={() => void load()}
           />
         )}
-        {tab === 'logs' && <ScopeLogViewer scopeKey={key} />}
+        {tab === 'logs' && <ScopeLogViewer key={logView.key} scopeKey={key} filter={logView.filter} />}
         {tab === 'events' && <ScopeEventTimeline scopeKey={key} />}
       </div>
 
-      <PodDrawer scopeKey={key} pod={openPod} onClose={() => setOpenPodKey(null)} />
+      <PodDrawer
+        scopeKey={key}
+        pod={openPod}
+        onClose={() => setOpenPodKey(null)}
+        onOpenLogs={(p) => openLogs({ pod: p.name })}
+      />
     </div>
   );
 };

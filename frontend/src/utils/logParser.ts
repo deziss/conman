@@ -28,6 +28,18 @@ const parseLogfmt = (line: string): Record<string, string> => {
   return fields;
 };
 
+export type LogLevel = 'error' | 'warn' | 'info' | 'debug' | 'unknown';
+
+/** Substring-based level detection for raw (non-structured) lines. Shared by ContainerLogs and ScopeLogViewer. */
+export const detectLogLevel = (line: string): LogLevel => {
+    const lower = line.toLowerCase();
+    if (lower.includes('error') || lower.includes('err') || lower.includes('fatal') || lower.includes('crit')) return 'error';
+    if (lower.includes('warn') || lower.includes('warning')) return 'warn';
+    if (lower.includes('info')) return 'info';
+    if (lower.includes('debug') || lower.includes('trace')) return 'debug';
+    return 'unknown';
+};
+
 // Colors for levels
 export const getLevelColorClass = (level: string) => {
     if (!level || typeof level !== 'string') return 'text-ink-muted';

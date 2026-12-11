@@ -176,6 +176,15 @@
       "aggregationType": "SUM",
       "unitLabel": null,
       "resetCycle": "NONE"
+    },
+    {
+      "key": "log_aggregation",
+      "name": "Consolidated Live Logs",
+      "description": "Follow the logs of every container in a namespace, pod or compose project across hosts in one merged, time-ordered live view with per-source colours, filters and regex search. Pro and Enterprise.",
+      "type": "BOOLEAN",
+      "aggregationType": "SUM",
+      "unitLabel": null,
+      "resetCycle": "NONE"
     }
   ]
 }

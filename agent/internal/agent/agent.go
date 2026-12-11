@@ -409,6 +409,7 @@ func (a *Agent) scrapeHandler() http.Handler {
 	mux.HandleFunc("/api/files/upload", a.handleUploadFile)
 	mux.HandleFunc("/api/containers/update", a.handleUpdateContainer)
 	mux.HandleFunc("/api/logs", a.handleStreamLogs)
+	mux.HandleFunc("/api/logs/multi", a.handleStreamLogsMulti)
 	mux.HandleFunc("/api/stats", a.handleStreamStats)
 
 	return agentAPIAuth(a.cfg.ServerToken, withNamespaceQuery(mux))

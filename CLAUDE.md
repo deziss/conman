@@ -67,6 +67,7 @@ Import is deliberately two calls (`agent/internal/agent/api_import_export.go`): 
 - `backend/internal/workloads/` owns the read model. `scope.go` `Classify` assigns each container exactly one primary scope by precedence, first match wins: k8s/<cluster>/<ns>, swarm/<clusterID>/<stack>, conman/<ns>, podman/<host>/<pod>, compose/<host>/<project>, containerd/<host>/<ns>, standalone/<host>. Compose and containerd keys include the host on purpose, so same-named projects on different hosts never merge. `ownership.go` derives ownership on the server; protocol carries raw facts only. `readmodel.go` reads `agent_snapshots` on Postgres (shared across backend instances, 3s cache) and in-memory state on SQLite (ADR 0001).
 - `backend/internal/events/` stores `runtime_events` through a buffered writer. Events are tagged with scope, workload and pod at ingest from the container's current labels. Retention is `EVENTS_RETENTION` (7d). Live streaming uses cursors, with Postgres `LISTEN/NOTIFY` across instances and a 2s poll fallback. This is separate from the Enterprise `activities` audit log; do not merge them.
 - `backend/internal/lease/` holds `controller_leases` with fencing tokens. Any background controller that writes to agents must hold a lease, because `docker-compose.scaled.yml` runs several backends.
+- Consolidated logs: agent `WS /api/logs/multi` (≤200 targets, add/remove control frames, 2000 lines/s/container cap) → `backend/internal/logfanout` hubs (one per scope+filters, k-way merge with 300ms watermark, ring buffer, idle TTL; per instance, never shared) → browser `WS /api/v1/scopes/logs`, gated by `log_aggregation` (Pro+) and `containers:read`. Frontend `components/workloads/ScopeLogViewer.tsx`.
 - API: `/api/v1/scopes*`, gated by `workloads` (every tier) and `workloads:read`. Frontend: `pages/Namespaces.tsx`, `pages/NamespaceDetails.tsx`, `components/workloads/*`; cross-host container route `/hosts/:agentId/containers/:id`.
 
 ### Authentication
@@ -136,13 +137,13 @@ Licencia returns a *plan slug* (`pro`, `conman-enterprise`, or a custom name suc
 
 | Tier | Max Hosts | Feature Codes |
 |---|---|---|
-| `community` | 1 | `alerts`, `trivy`, `com0_alerts` |
-| `pro` | 10 | community + `stacks`, `multi_host`, `update_check`, `api` |
+| `community` | 1 | `alerts`, `trivy`, `com0_alerts`, `workloads` |
+| `pro` | 10 | community + `stacks`, `multi_host`, `update_check`, `api`, `log_aggregation` |
 | `enterprise` | unlimited | all pro features + `rbac`, `audit_logs`, `air_gapped` |
 
 `DefaultFeatures` is only the fallback: Licencia plan entitlements always override it, and the community baseline is always kept so a paid plan can never be worse than Community because someone unchecked a feature in the plan editor. An absent numeric limit means **unlimited**, not zero - Licencia omits null limits, so Enterprise legitimately arrives with no `max_hosts` key.
 
-Only these codes gate behaviour: `stacks`, `trivy`, `com0_alerts`, `api`, `rbac`, `audit_logs`, `update_check` (see `middleware.RequireFeature` call sites in `cmd/server/main.go`, `api/stacks.go`, `api/agents.go`, `api/scanner.go`, plus `api/alerts.go` for Com0). Everything else in `AllFeatureCodes` is metadata the UI renders and nothing enforces:
+Only these codes gate behaviour: `stacks`, `trivy`, `com0_alerts`, `api`, `rbac`, `audit_logs`, `update_check`, `workloads`, `log_aggregation` (see `middleware.RequireFeature` call sites in `cmd/server/main.go`, `api/stacks.go`, `api/agents.go`, `api/scanner.go`, plus `api/alerts.go` for Com0). Everything else in `AllFeatureCodes` is metadata the UI renders and nothing enforces:
 
 - `multi_host` — the real gate is the `max_hosts` limit via `LicenseState.CanAddHost`; the boolean is inert.
 - `alerts` — webhook alerts work on every tier; Community includes it in `DefaultFeatures`.

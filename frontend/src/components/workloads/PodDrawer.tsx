@@ -12,6 +12,8 @@ interface PodDrawerProps {
   scopeKey: string;
   pod: ScopePod | null;
   onClose: () => void;
+  /** Opens the consolidated log viewer filtered to this pod. Omit to hide the action. */
+  onOpenLogs?: (pod: ScopePod) => void;
 }
 
 /**
@@ -19,7 +21,7 @@ interface PodDrawerProps {
  * events that name this pod. Headless UI's Dialog supplies focus trapping and
  * Escape-to-close, so the drawer is keyboard-safe without extra wiring.
  */
-export const PodDrawer = ({ scopeKey, pod, onClose }: PodDrawerProps) => (
+export const PodDrawer = ({ scopeKey, pod, onClose, onOpenLogs }: PodDrawerProps) => (
   <Dialog open={pod !== null} onClose={onClose} className="relative z-40">
     <div className="fixed inset-0 bg-scrim/60" aria-hidden="true" />
     <div className="fixed inset-y-0 right-0 flex max-w-full">
@@ -35,6 +37,16 @@ export const PodDrawer = ({ scopeKey, pod, onClose }: PodDrawerProps) => (
                   namespace {pod.namespace || '—'} · {pod.host_name}
                 </p>
               </div>
+              <div className="flex shrink-0 items-center gap-2">
+              {onOpenLogs && pod && (
+                <button
+                  type="button"
+                  onClick={() => onOpenLogs(pod)}
+                  className={clsx('rounded-ui border border-border px-2.5 py-1 text-xs text-ink transition-colors hover:bg-elevated', focusRing)}
+                >
+                  Logs
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onClose}
@@ -43,6 +55,7 @@ export const PodDrawer = ({ scopeKey, pod, onClose }: PodDrawerProps) => (
               >
                 <XMarkIcon className="h-5 w-5" />
               </button>
+              </div>
             </div>
 
             <div className="flex-1 space-y-6 overflow-y-auto px-5 py-4">

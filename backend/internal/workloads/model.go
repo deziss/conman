@@ -136,4 +136,8 @@ type ContainerView struct {
 	Namespace    string    `json:"namespace"`
 	Ownership    Ownership `json:"ownership"`
 	CrashLoop    bool      `json:"crashloop"`
+	// RuntimeNamespace is the runtime's own namespace (containerd ns), empty
+	// for Docker and Podman. Unlike Namespace it never falls back to the
+	// Kubernetes label, so log targets can use it as id@ns. Not on the wire.
+	RuntimeNamespace string `json:"-"`
 }

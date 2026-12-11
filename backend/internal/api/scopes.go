@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"conman-backend/internal/events"
+	"conman-backend/internal/logfanout"
 	"conman-backend/internal/models"
 	"conman-backend/internal/workloads"
 
@@ -24,6 +25,8 @@ type ScopesHandler struct {
 	DB     *gorm.DB
 	Model  *workloads.ReadModel
 	Stream *events.Stream
+	// Logs serves the consolidated log stream (log_aggregation). Nil disables it.
+	Logs *logfanout.Manager
 }
 
 // NewScopesHandler wires the read model and the live stream. Stream may be nil
@@ -46,6 +49,7 @@ func (h *ScopesHandler) RegisterRoutes(r chi.Router, requirePermission func(obj,
 		r.Get("/scopes/kubectl-hints", h.KubectlHints)
 		r.Get("/agents/{id}/containers/{containerId}/runtime-events", h.ContainerRuntimeEvents)
 	})
+	h.registerLogRoutes(r, requirePermission, requireFeature)
 }
 
 // runtimeEventDTO is the wire shape for one event (contract: /scopes/events).

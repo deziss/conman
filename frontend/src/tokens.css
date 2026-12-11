@@ -48,6 +48,18 @@
   --color-runtime-containerd: var(--runtime-containerd);
   --color-runtime-podman: var(--runtime-podman);
   --color-runtime-docker: var(--runtime-docker);
+  --color-log-src-1: var(--log-src-1);
+  --color-log-src-2: var(--log-src-2);
+  --color-log-src-3: var(--log-src-3);
+  --color-log-src-4: var(--log-src-4);
+  --color-log-src-5: var(--log-src-5);
+  --color-log-src-6: var(--log-src-6);
+  --color-log-src-7: var(--log-src-7);
+  --color-log-src-8: var(--log-src-8);
+  --color-log-src-9: var(--log-src-9);
+  --color-log-src-10: var(--log-src-10);
+  --color-log-src-11: var(--log-src-11);
+  --color-log-src-12: var(--log-src-12);
   --radius-ui: var(--ui-radius);
 }
 
@@ -113,6 +125,22 @@
   --runtime-containerd: #a78bfa;
   --runtime-podman: #e879c9;
   --runtime-docker: #60a5fa;
+  /* Log source gutter palette (consolidated logs). Twelve hues that are
+     deliberately not status colours: a source's colour says where a line came
+     from, never whether it is healthy. Index 1-12 maps to a container's
+     server-assigned colour 0-11. */
+  --log-src-1: #5eead4;
+  --log-src-2: #f0abfc;
+  --log-src-3: #bef264;
+  --log-src-4: #fdba74;
+  --log-src-5: #93c5fd;
+  --log-src-6: #f9a8d4;
+  --log-src-7: #c4b5fd;
+  --log-src-8: #67e8f9;
+  --log-src-9: #fde68a;
+  --log-src-10: #86efac;
+  --log-src-11: #cbd5e1;
+  --log-src-12: #a8a29e;
 
   --ui-radius: 6px;
 }
@@ -171,4 +199,17 @@
   --runtime-containerd: #7c3aed;
   --runtime-podman: #a21caf;
   --runtime-docker: #2563eb;
+  /* Log source gutter palette: darker steps of the dark set, legible on white. */
+  --log-src-1: #0f766e;
+  --log-src-2: #a21caf;
+  --log-src-3: #4d7c0f;
+  --log-src-4: #c2410c;
+  --log-src-5: #1d4ed8;
+  --log-src-6: #be185d;
+  --log-src-7: #6d28d9;
+  --log-src-8: #0e7490;
+  --log-src-9: #a16207;
+  --log-src-10: #15803d;
+  --log-src-11: #475569;
+  --log-src-12: #78716c;
 }

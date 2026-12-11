@@ -150,17 +150,18 @@ func (a *scopeAcc) add(h Host, c protocol.Container, pl Placement, st *ctrStats,
 	}
 
 	cv := ContainerView{
-		ID:           c.ID,
-		Name:         c.Name,
-		HostID:       h.ID,
-		HostName:     h.Name,
-		State:        c.State,
-		Status:       c.Status,
-		Image:        c.Image,
-		RestartCount: c.RestartCount,
-		Namespace:    containerNamespace(c),
-		Ownership:    pl.Owner,
-		CrashLoop:    crash,
+		ID:               c.ID,
+		Name:             c.Name,
+		HostID:           h.ID,
+		HostName:         h.Name,
+		State:            c.State,
+		Status:           c.Status,
+		Image:            c.Image,
+		RestartCount:     c.RestartCount,
+		Namespace:        containerNamespace(c),
+		RuntimeNamespace: c.Namespace,
+		Ownership:        pl.Owner,
+		CrashLoop:        crash,
 	}
 
 	owner := pl.Owner

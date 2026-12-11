@@ -100,3 +100,33 @@ export interface ScopeStreamFrame {
   event?: ScopeEvent;
   message?: string;
 }
+
+/** Browser-facing consolidated log stream (WS /api/v1/scopes/logs), per docs/plans/2026-12-11-phase4-logs-contract.md. */
+export interface ScopeLogSource {
+  id: string;
+  name: string;
+  pod: string;
+  workload: string;
+  host_id: string;
+  host_name: string;
+  /** Server-assigned palette index, 0..11. */
+  color: number;
+}
+
+export interface ScopeLogLine {
+  /** Container id, matching ScopeLogSource.id. */
+  c: string;
+  /** RFC3339Nano timestamp. */
+  t: string;
+  s: string;
+  m: string;
+  late?: boolean;
+}
+
+export type ScopeLogFrame =
+  | { type: 'sources'; containers: ScopeLogSource[] }
+  | { type: 'lines'; lines: ScopeLogLine[] }
+  | { type: 'dropped'; c: string; n: number }
+  | { type: 'status'; agent: string; state: 'connected' | 'unreachable' | 'closed' | 'error'; message?: string }
+  | { type: 'skew'; agent: string; ms: number }
+  | { type: 'error'; message?: string };

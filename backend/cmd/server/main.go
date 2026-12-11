@@ -8,6 +8,7 @@ import (
 	"conman-backend/internal/config"
 	"conman-backend/internal/events"
 	"conman-backend/internal/license"
+	"conman-backend/internal/logfanout"
 	"conman-backend/internal/metrics"
 	"conman-backend/internal/middleware"
 	"conman-backend/internal/models"
@@ -280,6 +281,25 @@ func main() {
 	}
 	readModel := workloads.NewReadModel(fleetSource, workloads.DBEvents{DB: db}, workloads.DefaultCacheTTL)
 	scopesHandler := api.NewScopesHandler(db, readModel, eventStream)
+
+	// Consolidated live logs (log_aggregation). Hubs are per instance; the
+	// limits are validated at boot so a bad value stops the server.
+	logBuffer, logIdleTTL, logMaxHubs, err := config.AppConfig.LogFanoutSettings()
+	if err != nil {
+		log.Fatal(err)
+	}
+	logFanout, err := logfanout.NewManager(logfanout.Config{
+		BufferLines: logBuffer,
+		IdleTTL:     logIdleTTL,
+		MaxHubs:     logMaxHubs,
+		Resolver:    api.NewLogResolver(readModel, agentHandler.LookupLogAgent),
+		Dial:        agentHandler.DialLogStream,
+		Local:       api.DockerLocalLogs,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	scopesHandler.SetLogFanout(logFanout)
 
 	// API v1 Group
 	r.Route("/api/v1", func(r chi.Router) {
