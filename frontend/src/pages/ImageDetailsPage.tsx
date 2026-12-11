@@ -2,7 +2,7 @@ import { isConmanSystemImage } from '../utils/systemProtection';
 import { safeExternalUrl } from '../lib/url';
 import React, { useEffect, useState, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import api from '../services/api';
+import api, { getApiErrorMessage } from '../services/api';
 import { useHost } from '../contexts/HostContext';
 import { useSettings } from '../contexts/SettingsContext';
 import {
@@ -28,6 +28,7 @@ import {
     FunnelIcon
 } from '@heroicons/react/24/outline';
 import toast from 'react-hot-toast';
+import { useHostCapability } from '../lib/containerActions';
 import clsx from 'clsx';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 
@@ -100,6 +101,8 @@ export const ImageDetailsPage = () => {
     const { id } = useParams();
     const navigate = useNavigate();
     const { currentHost } = useHost();
+    const scanCap = useHostCapability(currentHost?.id, 'image.scan');
+    const removeCap = useHostCapability(currentHost?.id, 'image.remove');
     const { trivySecurityEnabled, trivySeverityThreshold, updateSettings } = useSettings();
     const [image, setImage] = useState<any>(null);
     const [loading, setLoading] = useState(true);
@@ -136,6 +139,8 @@ export const ImageDetailsPage = () => {
                         res = await api.get(`/docker/images/${encodeURIComponent(id)}`);
                     }
                 } catch (err: any) {
+                    // A 501 is the agent saying the action is unsupported; the legacy /docker route is not a fallback for that.
+                    if (err?.isUnsupported) throw err;
                     res = await api.get(`/docker/images/${encodeURIComponent(id)}`);
                 }
                 setImage(res.data);
@@ -171,7 +176,8 @@ export const ImageDetailsPage = () => {
                         params: imageTag ? { image: imageTag } : undefined
                     });
                 }
-            } catch (err) {
+            } catch (err: any) {
+                if (err?.isUnsupported) throw err;
                 res = await api.get(`/docker/images/${encodeURIComponent(imageId)}/vulnerabilities`, {
                     params: imageTag ? { image: imageTag } : undefined
                 });
@@ -193,6 +199,10 @@ export const ImageDetailsPage = () => {
             updateSettings({ trivySecurityEnabled: true });
             toast.success("Enabled Trivy Security Scanner in Settings");
         }
+        if (!scanCap.supported) {
+            toast.error(scanCap.reason ?? 'Vulnerability scanning is not supported by this host');
+            return;
+        }
         setIsScanning(true);
         const primaryTag = image.RepoTags && image.RepoTags.length > 0 ? image.RepoTags[0] : id;
         
@@ -208,7 +218,8 @@ export const ImageDetailsPage = () => {
                     timeout: 120000 // Trivy scan can take a bit on first run
                 });
                 data = res.data;
-            } catch (e) {
+            } catch (e: any) {
+                if (e?.isUnsupported) throw e;
                 const res = await api.post(`/docker/images/${encodeURIComponent(id)}/scan`, null, {
                     params: { image: primaryTag, force: force ? 'true' : 'false' },
                     timeout: 120000
@@ -222,7 +233,7 @@ export const ImageDetailsPage = () => {
                 toast.success(`Scan complete: ${data.total_count} vulnerabilities detected (${data.critical_count} critical)`);
             }
         } catch (error: any) {
-            const msg = error.response?.data?.error || error.message || "Scan failed";
+            const msg = getApiErrorMessage(error, "Scan failed");
             toast.error(`Security scan failed: ${msg}`);
         } finally {
             setIsScanning(false);
@@ -239,6 +250,11 @@ export const ImageDetailsPage = () => {
 
     const executeRemove = async () => {
         if (!id) return;
+        if (!removeCap.supported) {
+            toast.error(removeCap.reason ?? 'Image removal is not supported by this host');
+            setShowConfirm(false);
+            return;
+        }
         setIsRemoving(true);
         try {
             if (currentHost?.id) {
@@ -359,7 +375,7 @@ export const ImageDetailsPage = () => {
                      <span className="text-xs text-ink-muted font-mono">{image.Id.substring(0, 19)}...</span>
                      <button
                         onClick={() => handleTriggerScan(true)}
-                        disabled={isScanning}
+                        disabled={isScanning || !scanCap.supported}
                         className={clsx(
                             "flex items-center space-x-2 px-3 py-1.5 rounded-lg text-sm font-medium transition-all shadow-sm border",
                             isScanning
@@ -372,7 +388,7 @@ export const ImageDetailsPage = () => {
                      </button>
                      <button 
                         onClick={handleRemove}
-                        disabled={isConmanSystemImage(image.RepoTags, image.Id)}
+                        disabled={isConmanSystemImage(image.RepoTags, image.Id) || !removeCap.supported}
                         className={clsx(
                             "flex items-center space-x-2 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors border",
                             isConmanSystemImage(image.RepoTags, image.Id)
@@ -461,7 +477,7 @@ export const ImageDetailsPage = () => {
                         )}
                         <button
                             onClick={() => handleTriggerScan(true)}
-                            disabled={isScanning}
+                            disabled={isScanning || !scanCap.supported}
                             className={clsx(
                                 "flex items-center space-x-2 px-3.5 py-2 rounded-lg text-sm font-medium transition-all shadow-sm border",
                                 isScanning

@@ -381,17 +381,65 @@ Stated plainly, with the honest phrasing to use publicly:
 | Security headers (CSP/HSTS/…) | Not set by the app | "Set at your proxy today" |
 | Agent runs as root, no systemd hardening | `User=root`, no isolation directives | "Agent is root-equivalent on its host; scoped token + network ACLs" |
 | Audit log tamper evidence | None | "Application-level trail; export for WORM retention" |
-| Raw `containerd` write path | **Read-only for lifecycle**: `ContainerStart`, `ContainerRestart`, `ContainerLogs`, `ContainerStatsStream`, `ExecInteractive`, `ListContainerFiles`, `DownloadContainerFile`, volume/network inspection, `SystemDiskUsage` all return `ErrNotSupported`; `ListNetworks`/`ListVolumes` return empty; compose needs `nerdctl` | "Inventory and monitoring on raw containerd; start/stop/logs/exec are Docker and Podman only today" |
+| Raw `containerd` write path | **Native since v1.8.0**: start, stop (SIGTERM, then SIGKILL after the timeout), restart, kill, pause/unpause, update (resources), remove, top, exec (TTY and one-shot), stats, logs (CRI, nerdctl json-file and the conman log driver) and events use the containerd gRPC API. **Also**: container create, file browse/download/upload (running containers only), volumes, CNI networks, `SystemDiskUsage`, image pull, prune and update checks, and compose plus scale. Create and compose need the **host** `nerdctl` (not bundled), and create without it is host networking only. Network connect and volume browse return `ErrNotSupported` with a reason | "Containerd containers are managed natively: lifecycle, logs, exec, stats, events, files and volumes. Create, compose and bridge networking run through the nerdctl installed on the agent host. On Kubernetes nodes, conman acts on kubelet-owned containers unless `K8S_CONTAINER_OPS=observe`, and exec and file access bypass Kubernetes RBAC and audit" |
 | Podman in CLI mode (`RUNTIME_USE_CLI=true`) | **Severely degraded, not a fallback equal to the socket**: `ListContainers`, `InspectContainer`, `ListImages`, `ListNetworks`, `ListVolumes` are unimplemented and error out, so the dashboard comes up empty. Logs, exec, file browse, per-container stats, disk usage and events return `ErrNotSupported`. Start/stop/restart/kill/remove/pull work | "Use the Podman API socket; CLI mode only reaches a host that cannot expose a socket, and shows no inventory" |
-| Image update checks | Implemented for Docker only. Podman (both modes) and raw containerd return `HasUpdate: false` unconditionally | "Registry update checks on Docker hosts; the others honestly report no data rather than guessing" |
+| Image update checks | Implemented for Docker, Podman (API mode) and containerd through one decision helper: local repo digests against the registry manifest digest. Registry credentials are read from the agent host's docker `config.json`; credential helpers (`credHelpers`, `credsStore`) are not read. Podman CLI mode cannot inspect images | "Digest comparison against the registry, using the same credentials as `docker pull` when they are inline in config.json" |
 | Trivy DB in air-gapped mode | Requires out-of-band seeding | "Offline scanning supported with a mirrored DB bundle" (`CONMAN_TRIVY_OFFLINE`) |
 | Multi-arch `.deb`/`.rpm` packages | `packaging/nfpm-*.yaml` pin `arch: amd64` and `build-packages.sh` builds no `GOARCH` variant. CI attaches them to each release from the next tag onward, but only for amd64 | "ARM installs use the container image; the .deb/.rpm is amd64-only" |
 | Container image signing | No Cosign/Sigstore signature. Provenance is attached to every published image; the SBOM lands with the next tag. Neither is a signature | "Verify the digest and its provenance attestation; there is no signature to verify yet" |
 | Independent security audit | None has been performed. The hardening recorded in `CHANGELOG.md` is self-review plus tests, not third-party assurance | "No external audit yet. Tests and a written threat model exist; an audit does not" |
 
-The `containerd` row matters most for positioning: raw `containerd` is currently a
-**monitoring** story, not a management story. Marketing it as full parity would be
-discovered within five minutes by the exact audience the positioning targets.
+The `containerd` row matters for positioning: raw `containerd` is managed at the
+container level and covers create, files, networks, volumes and
+compose. Create, compose and bridge networking depend on a host `nerdctl`, and
+network connect is not offered. Do not market it as full parity with Docker.
+
+### containerd agent is node-root
+
+A containerd agent is effectively root on its host. It talks to the containerd
+socket, which can start containers with any mount, including the host root. It also
+needs `pid: host`, `CAP_SYS_PTRACE` and an unconfined AppArmor profile so it can
+read `/proc/<pid>/root` and enter task namespaces (see
+[INSTALLATION.md](INSTALLATION.md#containerd-agent-requirements)). Treat the agent
+host as you would a Kubernetes node, and keep the agent token secret.
+
+- **Exec on Kubernetes bypasses Kubernetes RBAC and audit.** `exec` on a containerd
+  container runs directly through containerd, not the kubelet API server, so
+  `kubectl exec` audit logs and RBAC rules do not see it. The agent writes an
+  `exec audit` line to its own log for every exec. In this release that line is
+  not recorded in the server's activity log, and it is not Kubernetes audit.
+- **Kubelet-owned containers.** `K8S_CONTAINER_OPS=observe` makes exec, start,
+  stop, kill, restart, remove, pause and update on kubelet-owned containers return
+  `501`. In the default `ops` mode, stop and kill are refused in
+  `K8S_PROTECTED_NAMESPACES` (default `kube-system`). The kubelet re-creates
+  containers that conman stops, so use `kubectl` for scale, rollout and pod delete.
+- **Log driver output.** The conman log driver writes container output to
+  `CONMAN_AGENT_LOG_DIR` (default `/var/lib/conman-agent/logs`) in plain json-file
+  form, readable by anyone with access to that directory. Output can contain
+  secrets the application printed.
+- **Namespace discovery.** With `CONTAINERD_NAMESPACES` unset, every namespace is
+  watched. Set an explicit list on shared hosts so a tenant's namespace is not
+  managed by accident.
+- **Create and compose are host-root operations.** A create request can bind any
+  absolute host path, and the mount list, `privileged` and capabilities are passed
+  to nerdctl. Docker's API has the same reach, so an agent token that can create
+  containers is root on the host. Native create (no nerdctl) refuses privileged
+  mode, capabilities, mounts and published ports.
+- **File access is scoped to the container root.** Reads and writes go through
+  `/proc/<pid>/root` with `securejoin.OpenInRoot`/`OpenatInRoot`, and upload creates
+  each entry through a directory handle with `O_NOFOLLOW`, so a symlink inside the
+  container cannot redirect a read or write to the host. Tar entries with absolute
+  or `..` names are refused. Stopped containers are refused rather than mounted.
+- **The staged log driver is executed by containerd.** A containerized agent copies
+  its own binary into `CONMAN_AGENT_HOST_BIN_DIR` (default
+  `/var/lib/conman-agent/bin`) and containerd runs that copy as the log driver.
+  Only root on the host should be able to write that directory.
+- **Volumes and networks are guarded.** A volume that a container mounts cannot be
+  removed. Conman removes only `nerdctl-*.conflist` networks with no containers, and
+  refuses `bridge`, `host` and `none`.
+- **Registry credentials stay on the agent host.** Pulls and update checks read the
+  docker `config.json` (`DOCKER_CONFIG` or `/root/.docker/config.json`). The
+  credentials are never sent to the server or returned by the API.
 `README.md` carries the full per-operation matrix; keep the two in sync when the
 runtime layer changes.
 

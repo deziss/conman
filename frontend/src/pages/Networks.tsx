@@ -14,6 +14,7 @@ import {
     ClipboardDocumentIcon
 } from '@heroicons/react/24/solid';
 import api from '../services/api';
+import { useHostCapability } from '../lib/containerActions';
 import { toast } from 'react-hot-toast';
 import { InspectModal } from '../components/InspectModal';
 import { useHost } from '../contexts/HostContext';
@@ -60,6 +61,9 @@ export const Networks = () => {
   const [containers, setContainers] = useState<any[]>([]); // Simple list
 
   const { currentHost } = useHost();
+  const createCap = useHostCapability(currentHost?.id, 'network.create');
+  const connectCap = useHostCapability(currentHost?.id, 'network.connect');
+  const removeCap = useHostCapability(currentHost?.id, 'network.remove');
   const { startTask } = useTask();
   
   // Sort State
@@ -109,6 +113,10 @@ export const Networks = () => {
   }, [currentHost]);
 
   const handleCreateNetwork = async (e: React.FormEvent) => {
+    if (!createCap.supported) {
+      toast.error(createCap.reason ?? "Network creation is not supported by this host");
+      return;
+    }
       e.preventDefault();
       if (!newNetworkName) return;
 
@@ -137,6 +145,10 @@ export const Networks = () => {
   };
 
   const handleDuplicate = async (id: string) => {
+    if (!createCap.supported) {
+      toast.error(createCap.reason ?? "Network duplication is not supported by this host");
+      return;
+    }
        try {
            if (!currentHost) return;
            await api.post(`/agents/${currentHost.id}/networks/${id}/duplicate`);
@@ -154,6 +166,10 @@ export const Networks = () => {
   };
 
   const handleConnect = async (e: React.FormEvent) => {
+    if (!connectCap.supported) {
+      toast.error(connectCap.reason ?? "Connecting networks is not supported by this host");
+      return;
+    }
       e.preventDefault();
       if (!selectedNetworkId || !connectContainerId) return;
       try {
@@ -179,6 +195,10 @@ export const Networks = () => {
   const [, setDeletingNetworkIds] = useState<Record<string, boolean>>({});
 
   const handleRemoveNetwork = (id: string) => {
+    if (!removeCap.supported) {
+      toast.error(removeCap.reason ?? "Network removal is not supported by this host");
+      return;
+    }
       const net = networks.find(n => n.id === id);
       if (net && isPredefinedNetwork(net.name, net.driver)) {
           toast.error(`Predefined Docker network '${net.name}' cannot be removed.`);
@@ -188,6 +208,10 @@ export const Networks = () => {
   };
 
   const handlePruneNetworks = async () => {
+    if (!removeCap.supported) {
+      toast.error(removeCap.reason ?? "Network pruning is not supported by this host");
+      return;
+    }
       if (!currentHost) return;
       setIsPruningNetworks(true);
       const task = startTask({
@@ -312,6 +336,8 @@ export const Networks = () => {
 
             <button
                 onClick={() => setConfirmPrune(true)}
+                disabled={!removeCap.supported}
+                title={removeCap.supported ? undefined : removeCap.reason}
                 className="inline-flex h-8 items-center gap-2 text-xs font-medium px-3.5 rounded-lg border border-critical/30 dark:border-critical/20 text-critical hover:bg-critical/10 dark:hover:bg-critical/10 transition-colors"
             >
                 <TrashIcon className="w-4 h-4" />

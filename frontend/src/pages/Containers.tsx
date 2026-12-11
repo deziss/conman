@@ -4,9 +4,11 @@ import { GlassCard } from '../components/ui/GlassCard';
 import { PortBadgeList } from '../components/ui/PortBadgeList';
 import { useSettings } from '../contexts/SettingsContext';
 import { 
-  PlayIcon, 
-  StopIcon, 
-  ArrowPathIcon, 
+  PlayIcon,
+  StopIcon,
+  PauseIcon,
+  BoltIcon,
+  ArrowPathIcon,
   TrashIcon, 
   EyeIcon, 
   DocumentTextIcon,
@@ -19,8 +21,10 @@ import { EllipsisVerticalIcon } from '@heroicons/react/24/outline';
 import { Menu, Transition } from '@headlessui/react';
 import { Fragment } from 'react';
 import { AreaChart, Area } from 'recharts';
-import api from '../services/api';
+import api, { getApiErrorMessage } from '../services/api';
 import { toast } from 'react-hot-toast';
+import { actionTitle, getContainerActions } from '../lib/containerActions';
+import type { ContainerOwnership } from '../types/host';
 import { Link } from 'react-router-dom';
 import { InspectModal } from '../components/InspectModal';
 import { useSidebar } from '../layouts/DashboardLayout';
@@ -52,7 +56,19 @@ interface Container {
   disk_io: string;
   network_rx: number;
   network_tx: number;
+  ownership?: ContainerOwnership | null;
 }
+
+type LifecycleAction = 'start' | 'stop' | 'kill' | 'restart' | 'pause' | 'unpause' | 'remove';
+
+const ACTION_GERUND: Record<LifecycleAction, string> = {
+  start: 'Starting', stop: 'Stopping', kill: 'Killing', restart: 'Restarting',
+  pause: 'Pausing', unpause: 'Unpausing', remove: 'Removing',
+};
+const ACTION_PAST: Record<LifecycleAction, string> = {
+  start: 'started', stop: 'stopped', kill: 'killed', restart: 'restarted',
+  pause: 'paused', unpause: 'unpaused', remove: 'removed',
+};
 
 const formatNetBytes = (bytes: number): string => {
   if (!bytes) return '0 B';
@@ -186,17 +202,17 @@ export const Containers = () => {
     return () => clearInterval(interval);
   }, [currentHost, refreshInterval]);
 
-  const executeAction = async (id: string, action: 'start' | 'stop' | 'restart' | 'remove') => {
+  const executeAction = async (id: string, action: LifecycleAction) => {
       if (!currentHost) return;
-      
+
       let endpoint = '/agents/' + currentHost.id + '/containers/' + id;
       if (action !== 'remove') endpoint += '/' + action;
-      
+
       const method: 'post' | 'delete' = action === 'remove' ? 'delete' : 'post';
-      const actionName = `${action.charAt(0).toUpperCase() + action.slice(1)}ing`;
+      const actionName = ACTION_GERUND[action];
       const targetCont = containers.find(c => c.id === id);
       const contName = targetCont?.name || id.substring(0, 12);
-      
+
       setOperatingContainers(prev => ({ ...prev, [id]: actionName }));
       setActiveBanner({
         action: action === 'remove' ? 'deleting' : 'restarting',
@@ -206,7 +222,7 @@ export const Containers = () => {
       });
 
       const task = startTask({
-        type: action === 'remove' ? 'remove' : action,
+        type: action === 'remove' ? 'remove' : (action === 'start' || action === 'stop' || action === 'restart') ? action : 'generic',
         title: `${action.charAt(0).toUpperCase() + action.slice(1)} Container`,
         resource: contName,
         initialLog: `Dispatching ${action} command to Docker engine for ${contName}...`
@@ -215,15 +231,15 @@ export const Containers = () => {
       try {
           task.setProgress(40);
           task.appendLog(`Waiting for container lifecycle transition on host ${currentHost.name}...`);
-          
+
           await api[method](endpoint);
-          
+
           task.appendLog(`Container ${contName} state updated.`);
-          task.complete(`Container ${contName} ${action}ed successfully`);
-          toast.success(`Container ${action}ed successfully`);
+          task.complete(`Container ${contName} ${ACTION_PAST[action]} successfully`);
+          toast.success(`Container ${ACTION_PAST[action]} successfully`);
           fetchContainers();
       } catch (e: any) {
-          const errMsg = e.response?.data?.error || e.message || `Failed to ${action} container`;
+          const errMsg = getApiErrorMessage(e, `Failed to ${action} container`);
           task.fail(errMsg);
           toast.error(errMsg);
       } finally {
@@ -265,24 +281,26 @@ export const Containers = () => {
       }
   };
 
-  const handleActionClick = (id: string, action: 'start' | 'stop' | 'restart' | 'remove') => {
+  const handleActionClick = (id: string, action: LifecycleAction) => {
       const targetCont = containers.find(c => c.id === id);
-      if (targetCont && isConmanSystemContainer(targetCont.name, targetCont.image)) {
-          if (action === 'remove') {
-              toast.error('Cannot remove Conman core system container from within the panel.');
-              return;
-          }
-          if (action === 'stop') {
-              toast.error('Cannot stop Conman core system container from within the panel.');
-              return;
-          }
+      // Capability, system-container and ownership rules; the buttons are disabled
+      // with the same reason, so this is the guard for keyboard/menu paths too.
+      const state = targetCont ? getContainerActions(targetCont, currentHost)[action] : undefined;
+      if (state && !state.enabled) {
+          toast.error(state.reason || `Cannot ${action} this container`);
+          return;
       }
-      if (action === 'remove' || action === 'stop') {
+      const destructive = action === 'remove' || action === 'stop' || action === 'kill';
+      if (destructive || state?.warning) {
+          const label = action.charAt(0).toUpperCase() + action.slice(1);
+          const base = destructive
+              ? `Are you sure you want to ${action} this container? This action cannot be undone.`
+              : `Are you sure you want to ${action} this container?`;
           setConfirmModal({
               isOpen: true,
-              title: `${action.charAt(0).toUpperCase() + action.slice(1)} Container`,
-              message: `Are you sure you want to ${action} this container? This action cannot be undone.`,
-              isDestructive: true,
+              title: `${label} Container`,
+              message: state?.warning ? `${base} Note: ${state.warning}.` : base,
+              isDestructive: destructive,
               onConfirm: async () => {
                   setConfirmModal(prev => ({ ...prev, isOpen: false }));
                   executeAction(id, action);
@@ -537,6 +555,10 @@ export const Containers = () => {
                   paginatedContainers.map((container) => {
                     const isSystem = isConmanSystemContainer(container.name, container.image);
                     const isRunning = container.state === 'running';
+                    const acts = getContainerActions(container, currentHost);
+                    const toggle = acts[isRunning ? 'stop' : 'start'];
+                    const pauseKey = container.state === 'paused' ? 'unpause' as const : 'pause' as const;
+                    const pauseState = acts[pauseKey];
                     const stackName = container.labels?.['com.docker.compose.project'] || container.labels?.['com.docker.stack.namespace'] || '';
 
                     return (
@@ -668,25 +690,50 @@ export const Containers = () => {
                             {/* Start/Stop */}
                             <button 
                               onClick={() => handleActionClick(container.id, isRunning ? 'stop' : 'start')}
-                              disabled={isRunning && isSystem}
+                              disabled={!toggle.enabled}
                               className={clsx(
                                 "p-1.5 rounded-lg transition-colors",
-                                isRunning && isSystem
+                                !toggle.enabled
                                   ? "opacity-20 cursor-not-allowed text-ink-muted"
                                   : isRunning 
                                     ? "hover:bg-warning/10 text-warning" 
                                     : "hover:bg-healthy/10 text-healthy"
                               )}
-                              title={isRunning && isSystem ? "Protected: Conman core system container cannot be stopped from itself" : isRunning ? 'Stop Container' : 'Start Container'}
+                              title={actionTitle(toggle, isRunning ? 'Stop Container' : 'Start Container')}
                             >
                               {isRunning ? <StopIcon className="w-4 h-4" /> : <PlayIcon className="w-4 h-4" />}
                             </button>
 
+                            {/* Kill */}
+                            {isRunning && (
+                              <button
+                                onClick={() => handleActionClick(container.id, 'kill')}
+                                disabled={!acts.kill.enabled}
+                                className="p-1.5 rounded-lg hover:bg-critical/10 text-ink-muted hover:text-critical/85 transition-colors disabled:opacity-20 disabled:cursor-not-allowed"
+                                title={actionTitle(acts.kill, 'Kill Container (SIGKILL)')}
+                              >
+                                <BoltIcon className="w-4 h-4" />
+                              </button>
+                            )}
+
+                            {/* Pause / Unpause */}
+                            {(isRunning || container.state === 'paused') && (
+                              <button
+                                onClick={() => handleActionClick(container.id, pauseKey)}
+                                disabled={!pauseState.enabled}
+                                className="p-1.5 rounded-lg hover:bg-elevated dark:hover:bg-surface/10 text-ink-muted transition-colors disabled:opacity-20 disabled:cursor-not-allowed"
+                                title={actionTitle(pauseState, pauseKey === 'pause' ? 'Pause Container' : 'Unpause Container')}
+                              >
+                                {pauseKey === 'pause' ? <PauseIcon className="w-4 h-4" /> : <PlayIcon className="w-4 h-4" />}
+                              </button>
+                            )}
+
                             {/* Restart */}
                             <button
                               onClick={() => handleActionClick(container.id, 'restart')}
+                              disabled={!acts.restart.enabled}
                               className="p-1.5 rounded-lg hover:bg-elevated dark:hover:bg-surface/10 text-ink-muted transition-colors"
-                              title="Restart Container"
+                              title={actionTitle(acts.restart, 'Restart Container')}
                             >
                               <ArrowPathIcon className="w-4 h-4" />
                             </button>
@@ -721,14 +768,14 @@ export const Containers = () => {
                             {/* Remove (System Protected) */}
                             <button 
                               onClick={() => handleActionClick(container.id, 'remove')}
-                              disabled={isSystem}
+                              disabled={!acts.remove.enabled}
                               className={clsx(
                                 "p-1.5 rounded-lg transition-colors",
-                                isSystem
+                                !acts.remove.enabled
                                   ? "opacity-20 cursor-not-allowed text-ink-muted"
                                   : "hover:bg-critical/10 text-ink-muted hover:text-critical/85"
                               )}
-                              title={isSystem ? "Protected: Conman core system container cannot be removed from itself" : "Remove Container"}
+                              title={actionTitle(acts.remove, 'Remove Container')}
                             >
                               <TrashIcon className="w-4 h-4" />
                             </button>
@@ -751,6 +798,10 @@ export const Containers = () => {
           {paginatedContainers.map((container) => {
             const isSystem = isConmanSystemContainer(container.name, container.image);
             const isRunning = container.state === 'running';
+                    const acts = getContainerActions(container, currentHost);
+                    const toggle = acts[isRunning ? 'stop' : 'start'];
+                    const pauseKey = container.state === 'paused' ? 'unpause' as const : 'pause' as const;
+                    const pauseState = acts[pauseKey];
 
             return (
               <motion.div
@@ -793,16 +844,16 @@ export const Containers = () => {
                       <div className="flex items-center space-x-1 flex-shrink-0 ml-2">
                         <button 
                               onClick={() => handleActionClick(container.id, isRunning ? 'stop' : 'start')}
-                              disabled={isRunning && isSystem}
+                              disabled={!toggle.enabled}
                               className={clsx(
                                   "p-1.5 rounded-lg transition-colors",
-                                  isRunning && isSystem
+                                  !toggle.enabled
                                       ? "opacity-20 cursor-not-allowed text-ink-muted"
                                       : isRunning
                                           ? "hover:bg-warning/10 text-warning"
                                           : "hover:bg-healthy/10 text-healthy"
                               )}
-                              title={isRunning && isSystem ? "Protected: Conman core system container cannot be stopped from itself" : isRunning ? 'Stop Container' : 'Start Container'}
+                              title={actionTitle(toggle, isRunning ? 'Stop Container' : 'Start Container')}
                           >
                               {isRunning ? <StopIcon className="w-4 h-4" /> : <PlayIcon className="w-4 h-4" />}
                           </button>
@@ -832,6 +883,7 @@ export const Containers = () => {
                                     {({ active }) => (
                                       <button
                                         onClick={() => handleActionClick(container.id, 'restart')}
+                              disabled={!acts.restart.enabled}
                                         className={clsx(
                                           "w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-lg transition-colors",
                                           active ? "bg-ice/10 text-ice" : "text-ink"
@@ -842,6 +894,46 @@ export const Containers = () => {
                                       </button>
                                     )}
                                   </Menu.Item>
+
+                                  {/* Kill and pause (grid menu) */}
+                                  {isRunning && (
+                                    <Menu.Item>
+                                      {({ active }) => (
+                                        <button
+                                          onClick={() => handleActionClick(container.id, 'kill')}
+                                          disabled={!acts.kill.enabled}
+                                          title={actionTitle(acts.kill, 'Kill Container (SIGKILL)')}
+                                          className={clsx(
+                                            "w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed",
+                                            active ? "bg-warning/10 text-warning" : "text-ink"
+                                          )}
+                                        >
+                                          <BoltIcon className="w-3.5 h-3.5 text-warning" />
+                                          <span>Kill</span>
+                                        </button>
+                                      )}
+                                    </Menu.Item>
+                                  )}
+                                  {(isRunning || container.state === 'paused') && (
+                                    <Menu.Item>
+                                      {({ active }) => (
+                                        <button
+                                          onClick={() => handleActionClick(container.id, pauseKey)}
+                                          disabled={!pauseState.enabled}
+                                          title={actionTitle(pauseState, pauseKey === 'pause' ? 'Pause Container' : 'Unpause Container')}
+                                          className={clsx(
+                                            "w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed",
+                                            active ? "bg-ice/10 text-ice" : "text-ink"
+                                          )}
+                                        >
+                                          {pauseKey === 'pause'
+                                            ? <PauseIcon className="w-3.5 h-3.5 text-ice" />
+                                            : <PlayIcon className="w-3.5 h-3.5 text-healthy" />}
+                                          <span>{pauseKey === 'pause' ? 'Pause' : 'Unpause'}</span>
+                                        </button>
+                                      )}
+                                    </Menu.Item>
+                                  )}
 
                                   {/* Terminal / Exec */}
                                   <Menu.Item>
@@ -894,20 +986,20 @@ export const Containers = () => {
 
                                 {/* Destructive Action: Remove */}
                                 <div className="py-1">
-                                  <Menu.Item disabled={isSystem}>
+                                  <Menu.Item disabled={!acts.remove.enabled}>
                                     {({ active }) => (
                                       <button
                                         onClick={() => handleActionClick(container.id, 'remove')}
-                                        disabled={isSystem}
+                                        disabled={!acts.remove.enabled}
                                         className={clsx(
                                           "w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-lg transition-colors",
-                                          isSystem 
+                                          !acts.remove.enabled 
                                             ? "opacity-30 cursor-not-allowed text-ink-muted" 
                                             : active 
                                               ? "bg-critical/10 text-critical" 
                                               : "text-critical"
                                         )}
-                                        title={isSystem ? "System container cannot be removed" : "Remove container"}
+                                        title={actionTitle(acts.remove, 'Remove container')}
                                       >
                                         <TrashIcon className="w-3.5 h-3.5 text-critical" />
                                         <span>Remove</span>

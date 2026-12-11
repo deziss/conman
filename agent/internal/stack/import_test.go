@@ -85,12 +85,12 @@ func TestResolveContainedBlocksEscape(t *testing.T) {
 
 func TestNormalizeProjectName(t *testing.T) {
 	cases := map[string]string{
-		"My Stack":        "my-stack",
-		"my_stack":        "my_stack",
-		"  Foo.Bar  ":     "foo-bar",
-		"1abc":            "1abc",
-		"___":             "",
-		"-lead":           "lead",
+		"My Stack":               "my-stack",
+		"my_stack":               "my_stack",
+		"  Foo.Bar  ":            "foo-bar",
+		"1abc":                   "1abc",
+		"___":                    "",
+		"-lead":                  "lead",
 		strings.Repeat("a", 100): strings.Repeat("a", MaxProjectNameLength),
 	}
 	for in, want := range cases {
@@ -403,7 +403,7 @@ func TestStageFromDirRootsOutsideAllowList(t *testing.T) {
 }
 
 func TestComposeCandidatesPrefersCanonicalName(t *testing.T) {
-	files := []ImportFile{{Path: "docker-compose.yml"}, {Path: "compose.yaml"}, 	{Path: "deploy/compose.yaml"}, {Path: "README.md"}}
+	files := []ImportFile{{Path: "docker-compose.yml"}, {Path: "compose.yaml"}, {Path: "deploy/compose.yaml"}, {Path: "README.md"}}
 	cands := composeCandidates(files)
 	// compose.yaml outranks docker-compose.yml (Docker's own resolution order)
 	// and both root files outrank the nested one.

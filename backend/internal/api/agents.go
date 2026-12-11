@@ -19,6 +19,7 @@ import (
 	"conman-backend/internal/metrics"
 	"conman-backend/internal/models"
 	"conman-backend/internal/observability"
+	"conman-backend/internal/workloads"
 	"conman-backend/pkg/protocol"
 
 	"github.com/go-chi/chi/v5"
@@ -61,6 +62,9 @@ type AgentHandler struct {
 	workerWG         sync.WaitGroup
 	stopCh           chan struct{}
 	closeOnce        sync.Once
+	// pollFailing tracks which agents the event poller last failed to reach,
+	// so failures are logged on transitions only. Touched by the poller loop.
+	pollFailing map[string]bool
 }
 
 // AgentState holds the current state of a registered agent
@@ -84,6 +88,17 @@ type AgentState struct {
 	Networks     []protocol.Network                   `json:"networks,omitempty"`
 	Volumes      []protocol.Volume                    `json:"volumes,omitempty"`
 	Events       []protocol.ContainerEvent            `json:"events,omitempty"`
+	// Pods are the sandboxes (Kubernetes pods, Podman pods) from the latest
+	// report; containers join them by PodID or io.kubernetes.pod.uid.
+	Pods []protocol.Pod `json:"pods,omitempty"`
+	// LastSeq is the highest agent event sequence number ingested so far. It
+	// dedupes events that arrive both by push and by the event poller, and it
+	// is reset when the agent re-registers (a restarted agent restarts its seq).
+	LastSeq uint64 `json:"last_seq,omitempty"`
+	// BootID identifies the agent process that produced LastSeq. A change
+	// means the agent restarted and its sequence numbers started over, so
+	// LastSeq is reset to 0 before anything from the new boot is ingested.
+	BootID string `json:"boot_id,omitempty"`
 }
 
 // AgentImageResponse is the API response for images with computed usage status.
@@ -102,24 +117,31 @@ type AgentImageResponse struct {
 
 // AgentContainerResponse is the API response for containers with merged metrics.
 type AgentContainerResponse struct {
-	ID          string            `json:"id"`
-	Name        string            `json:"name"`
-	Image       string            `json:"image"`
-	ImageID     string            `json:"image_id"`
-	Command     string            `json:"command"`
-	Created     int64             `json:"created"`
-	State       string            `json:"state"`
-	Status      string            `json:"status"`
-	Ports       []protocol.Port   `json:"ports,omitempty"`
-	Labels      map[string]string `json:"labels,omitempty"`
-	NetworkMode string            `json:"network_mode"`
-	Mounts      []protocol.Mount  `json:"mounts,omitempty"`
-	IPAddress   string            `json:"ip_address,omitempty"`
-	CPUUsage    string            `json:"cpu_usage"`
-	MemoryUsage string            `json:"memory_usage"`
-	DiskIO      string            `json:"disk_io"`
-	NetworkRx   uint64            `json:"network_rx"`
-	NetworkTx   uint64            `json:"network_tx"`
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	Image        string            `json:"image"`
+	ImageID      string            `json:"image_id"`
+	Command      string            `json:"command"`
+	Created      int64             `json:"created"`
+	State        string            `json:"state"`
+	Status       string            `json:"status"`
+	Ports        []protocol.Port   `json:"ports,omitempty"`
+	Labels       map[string]string `json:"labels,omitempty"`
+	NetworkMode  string            `json:"network_mode"`
+	Mounts       []protocol.Mount  `json:"mounts,omitempty"`
+	IPAddress    string            `json:"ip_address,omitempty"`
+	CPUUsage     string            `json:"cpu_usage"`
+	MemoryUsage  string            `json:"memory_usage"`
+	DiskIO       string            `json:"disk_io"`
+	NetworkRx    uint64            `json:"network_rx"`
+	NetworkTx    uint64            `json:"network_tx"`
+	Namespace    string            `json:"namespace,omitempty"`
+	RestartCount int               `json:"restart_count,omitempty"`
+	PodID        string            `json:"pod_id,omitempty"`
+	PodName      string            `json:"pod_name,omitempty"`
+	// Ownership is derived by the server from labels and sandbox facts; it is
+	// always present (kind "none" for standalone containers).
+	Ownership *workloads.Ownership `json:"ownership,omitempty"`
 }
 
 // formatMetricBytes formats a byte count into a human-readable string.
@@ -154,6 +176,24 @@ func computeUsedImageIDs(containers []protocol.Container) map[string]bool {
 
 const writeQueueSize = 256
 const writeWorkers = 4
+
+// sandboxLabelsFor returns the labels of the pod sandbox a container runs in,
+// matched by PodID or by the io.kubernetes.pod.uid label. It returns nil when
+// the container has no sandbox in the latest report. The sandbox is matched
+// even when it carries no labels, so the caller can tell "sandbox seen" from
+// "no sandbox".
+func sandboxLabelsFor(pods []protocol.Pod, c protocol.Container) map[string]string {
+	uid := c.Labels["io.kubernetes.pod.uid"]
+	for _, p := range pods {
+		if (c.PodID != "" && p.ID == c.PodID) || (uid != "" && p.UID == uid) {
+			if p.Labels == nil {
+				return map[string]string{}
+			}
+			return p.Labels
+		}
+	}
+	return nil
+}
 
 // NewAgentHandler creates a new agent handler with a background write queue.
 func NewAgentHandler(db *gorm.DB, metricsStore *metrics.MetricsStore, lic *license.LicenseService, activity *service.ActivityService) *AgentHandler {
@@ -450,7 +490,11 @@ func (h *AgentHandler) RegisterRoutes(r chi.Router, requirePermission func(obj, 
 		r.Post("/agents/{id}/containers/{containerId}/update", featureGate("live_tuning")(http.HandlerFunc(h.ProxyUpdateContainer)).ServeHTTP)
 		r.Post("/agents/{id}/containers/{containerId}/start", h.ProxyStartContainer)
 		r.Post("/agents/{id}/containers/{containerId}/stop", h.ProxyStopContainer)
+		r.Post("/agents/{id}/containers/{containerId}/kill", h.ProxyKillContainer)
+		r.Post("/agents/{id}/containers/{containerId}/pause", h.ProxyPauseContainer)
+		r.Post("/agents/{id}/containers/{containerId}/unpause", h.ProxyUnpauseContainer)
 		r.Post("/agents/{id}/containers/{containerId}/restart", h.ProxyRestartContainer)
+		r.Post("/agents/{id}/containers/create", h.ProxyCreateContainer)
 		r.Delete("/agents/{id}/containers/{containerId}", h.ProxyRemoveContainer)
 		r.Post("/agents/{id}/containers/{containerId}/adopt-stack", h.ProxyAdoptContainerToStack)
 		r.Post("/agents/{id}/containers/prune", h.ProxyPruneContainers)
@@ -530,6 +574,7 @@ func (h *AgentHandler) RegisterRoutes(r chi.Router, requirePermission func(obj, 
 		r.Post("/agents/{id}/stacks", h.ProxyCreateStack)
 		r.Post("/agents/{id}/stacks/{stackName}/up", h.ProxyUpStack)
 		r.Post("/agents/{id}/stacks/{stackName}/restart", h.ProxyRestartStack)
+		r.Post("/agents/{id}/stacks/{stackName}/scale", h.ProxyScaleStack)
 		r.Delete("/agents/{id}/stacks/{stackName}", h.ProxyRemoveStack)
 		r.Post("/agents/{id}/stacks/{stackName}/config", h.ProxyUpdateStackConfig)
 		r.Put("/agents/{id}/stacks/{stackName}/config", h.ProxyUpdateStackConfig)
@@ -983,6 +1028,7 @@ func (h *AgentHandler) ReceiveReport(w http.ResponseWriter, r *http.Request) {
 		agent.Images = report.Images
 		agent.Networks = report.Networks
 		agent.Volumes = report.Volumes
+		agent.Pods = report.Pods
 		if report.HostInfo != nil {
 			agent.HostInfo = report.HostInfo
 		}
@@ -1033,7 +1079,7 @@ func (h *AgentHandler) ReceiveReport(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusAccepted, map[string]string{"status": "accepted"})
 }
 
-// ReceiveEvent handles container events from agent
+// ReceiveEvent handles container events pushed by an agent.
 func (h *AgentHandler) ReceiveEvent(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 
@@ -1043,25 +1089,53 @@ func (h *AgentHandler) ReceiveEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.ingestEvent(id, event)
+
+	WriteJSON(w, http.StatusAccepted, map[string]string{"status": "accepted"})
+}
+
+// ingestEvent records one runtime event for an agent. It is the single path
+// for both push (ReceiveEvent) and pull (the event poller).
+//
+// Events carrying a sequence number are deduplicated per agent: anything at or
+// below AgentState.LastSeq was already ingested, so an agent in hybrid mode
+// that both pushes and is polled does not double-count. Seq 0 comes from agents
+// that predate sequence numbers and is never deduplicated.
+//
+// It returns false when the event was a duplicate or the agent is unknown.
+func (h *AgentHandler) ingestEvent(agentID string, event protocol.ContainerEvent) bool {
 	agentName := ""
 	h.mu.Lock()
-	if agent, exists := h.agents[id]; exists {
-		agentName = agent.Name
-		// Keep only last 100 events
-		agent.Events = append(agent.Events, event)
-		if len(agent.Events) > 100 {
-			agent.Events = agent.Events[len(agent.Events)-100:]
+	agent, exists := h.agents[agentID]
+	if !exists {
+		h.mu.Unlock()
+		return false
+	}
+	if bootID := event.Attributes["boot_id"]; bootID != "" && bootID != agent.BootID {
+		agent.BootID = bootID
+		agent.LastSeq = 0
+	}
+	if event.Seq != 0 {
+		if event.Seq <= agent.LastSeq {
+			h.mu.Unlock()
+			return false
 		}
+		agent.LastSeq = event.Seq
+	}
+	agentName = agent.Name
+	// Keep only last 100 events
+	agent.Events = append(agent.Events, event)
+	if len(agent.Events) > 100 {
+		agent.Events = agent.Events[len(agent.Events)-100:]
 	}
 	h.mu.Unlock()
 
-	log.Printf("Event from %s: %s %s (attrs: %+v)", id[:min(len(id), 8)], event.Action, event.ContainerName, event.Attributes)
+	log.Printf("Event from %s: %s %s (attrs: %+v)", agentID[:min(len(agentID), 8)], event.Action, event.ContainerName, event.Attributes)
 
 	if h.Activity != nil {
-		go h.Activity.IngestSystemEvent(id, agentName, event)
+		go h.Activity.IngestSystemEvent(agentID, agentName, event)
 	}
-
-	WriteJSON(w, http.StatusAccepted, map[string]string{"status": "accepted"})
+	return true
 }
 
 // GetAgentContainers returns containers from a specific agent with merged metrics.
@@ -1094,25 +1168,31 @@ func (h *AgentHandler) GetAgentContainers(w http.ResponseWriter, r *http.Request
 			networkTx = m.NetworkTx
 		}
 
+		owner := workloads.DeriveOwnership(c.Labels, sandboxLabelsFor(agent.Pods, c), c.PodName)
 		result = append(result, AgentContainerResponse{
-			ID:          c.ID,
-			Name:        c.Name,
-			Image:       c.Image,
-			ImageID:     c.ImageID,
-			Command:     c.Command,
-			Created:     c.Created,
-			State:       c.State,
-			Status:      c.Status,
-			Ports:       c.Ports,
-			Labels:      c.Labels,
-			NetworkMode: c.NetworkMode,
-			Mounts:      c.Mounts,
-			IPAddress:   c.IPAddress,
-			CPUUsage:    cpuUsage,
-			MemoryUsage: memUsage,
-			DiskIO:      diskIO,
-			NetworkRx:   networkRx,
-			NetworkTx:   networkTx,
+			Namespace:    c.Namespace,
+			RestartCount: c.RestartCount,
+			PodID:        c.PodID,
+			PodName:      c.PodName,
+			Ownership:    &owner,
+			ID:           c.ID,
+			Name:         c.Name,
+			Image:        c.Image,
+			ImageID:      c.ImageID,
+			Command:      c.Command,
+			Created:      c.Created,
+			State:        c.State,
+			Status:       c.Status,
+			Ports:        c.Ports,
+			Labels:       c.Labels,
+			NetworkMode:  c.NetworkMode,
+			Mounts:       c.Mounts,
+			IPAddress:    c.IPAddress,
+			CPUUsage:     cpuUsage,
+			MemoryUsage:  memUsage,
+			DiskIO:       diskIO,
+			NetworkRx:    networkRx,
+			NetworkTx:    networkTx,
 		})
 	}
 	h.mu.RUnlock()

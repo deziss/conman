@@ -52,7 +52,7 @@ ConMan is worse.
 | | **Conman** | Portainer CE | Komodo |
 |---|---|---|---|
 | Licence | AGPL-3.0 | Zlib | GPL-3.0 |
-| Container engines | Docker, Podman, and raw `containerd` (monitor-only) | Docker, Swarm, Podman, Kubernetes, ACI | Docker; Podman via a `podman`→`docker` alias |
+| Container engines | Docker, Podman, and raw `containerd` | Docker, Swarm, Podman, Kubernetes, ACI | Docker; Podman via a `podman`→`docker` alias |
 | Kubernetes | No — monitors containers, does not schedule pods | Yes | No (it deploys to hosts) |
 | Built for | Fleets of plain hosts, including networks with no internet | One product line, many environment types | Building and deploying your own software to many servers |
 | Runs fully offline | Yes — no outbound calls until you configure one, and Trivy can scan from a seeded DB (`CONMAN_TRIVY_OFFLINE`). Enumerated in [docs/SECURITY.md](docs/SECURITY.md) | Registry/template traffic; verify against their docs | Registry/image-check traffic; verify against their docs |
@@ -74,15 +74,14 @@ scan that works when nothing else can phone home.
 
 **Be skeptical of all three** on the specifics that matter to you, and check
 [docs/SECURITY.md](docs/SECURITY.md) for exactly what Conman does *not* have: no
-mTLS between agent and server, no SSO, no image signing, and no management
-operations on raw `containerd` yet.
+mTLS between agent and server, no SSO, no image signing, and no management operations on raw `containerd` that need the host `nerdctl` (compose, bridge networking) unless `nerdctl` is installed on the agent host.
 
 ## What you get
 
 | | |
 |---|---|
 | **Multi-host fleet view** | Every agent reports CPU, memory, and disk in near real time. Switch hosts from one dropdown. |
-| **Three runtimes detected, two fully managed** | Agents auto-detect Docker, Podman (including rootless), or containerd (namespace-aware) at startup. Docker and Podman-over-its-API-socket get the full lifecycle; raw containerd is currently monitor-only — see [runtime support](#runtime-support). |
+| **Three runtimes detected, two fully managed** | Agents auto-detect Docker, Podman (including rootless), or containerd (namespace-aware) at startup. Docker and Podman-over-its-API-socket get the full lifecycle; containerd has native lifecycle, logs, exec, stats, events, file browsing, networks, volumes, image pulls and update checks, with create and compose going through the host `nerdctl` — see [runtime support](#runtime-support). |
 | **Full container lifecycle** | Start, stop, restart, kill, remove, and prune. Inspect config, browse the filesystem, and upload or download files. |
 | **Live logs and terminal** | Streaming logs with search and structured parsing, plus a real `xterm.js` shell into any running container. |
 | **Images, networks, volumes** | Pull, tag, and prune images; inspect networks and IPAM config; see volume sizes and what references them. |
@@ -103,16 +102,18 @@ actual matrix, read off the runtime implementations.
 |---|---|---|---|---|
 | List / inspect containers | yes | yes | **no** (not implemented) | yes |
 | Host inventory and metrics | yes | yes | yes | yes |
-| Per-container live stats | yes | yes | **no** | **no** |
-| Start / stop / restart / kill / remove | yes | yes | yes | **no** |
-| Live logs | yes | yes | **no** | **no** |
-| Exec terminal | yes | yes | **no** | **no** |
-| File browse / download | yes | yes | **no** | **no** |
-| Networks | yes | yes | partial (create works, listing does not) | **no** (containerd has no built-in networking) |
-| Volumes | yes | yes | partial (create/remove work, listing does not) | **no** |
-| Compose stacks | yes | yes | yes | only with `nerdctl` installed |
-| Image update checks | yes | **no** (always "no update") | **no** | **no** |
-| Live container events | yes | yes | **no** | yes |
+| Per-container live stats | yes | yes | **no** | yes |
+| Start / stop / restart / kill / remove | yes | yes | yes | yes (native gRPC) |
+| Live logs | yes | yes | **no** | yes (CRI, nerdctl and conman log-driver containers; others report why) |
+| Exec terminal | yes | yes | **no** | yes |
+| Container create | yes | yes | **no** | yes ¹ |
+| File browse / download | yes | yes | **no** | yes ² |
+| Networks | yes | yes | partial (create works, listing does not) | yes ³ |
+| Volumes | yes | yes | partial (create/remove work, listing does not) | yes ⁴ |
+| Compose stacks | yes | yes | yes | yes ⁵ |
+| Scale a compose service | yes | yes | yes | yes ⁵ |
+| Image update checks | yes | yes | **no** | yes |
+| Live container events | yes | yes | **no** | yes (all watched namespaces) |
 
 Two things to take away:
 
@@ -121,15 +122,40 @@ path uses Podman's Docker-compatible socket (`/run/user/1000/podman/podman.sock`
 or `/run/podman/podman.sock`, both auto-detected) and gets near-complete parity.
 `RUNTIME_USE_CLI=true` is a degraded last resort: it can start, stop, restart and
 pull, but it cannot list or inspect containers, so you get an empty dashboard.
-Enable it only if the socket is genuinely unavailable. Image update checks are
-stubbed for both Podman modes.
+Enable it only if the socket is genuinely unavailable. Podman's API mode answers
+image update checks through the same registry check Docker and containerd use.
 
-**containerd is monitor-only today.** Discovery, namespace-aware inventory,
-image listing and host metrics work; every mutating operation returns
-"not supported", and networks/volumes come back empty because containerd has no
-built-in equivalents. That answers *"what is running across my containerd
-fleet"*, which is a weaker claim than *"manage it"*. Scheduling pods is
-permanently out of scope — that is what Kubernetes is for.
+**containerd is managed at the container level.** Discovery across namespaces,
+inventory with Kubernetes pod (CRI sandbox) grouping, image listing, host metrics,
+live stats, exec, logs and events work natively over the containerd socket, and
+start, stop, restart, kill, pause, update and remove all run through the containerd
+client. Container create, file browsing, networks, volumes, image update checks, disk
+usage and compose are available. Four of them depend on tools on the **agent
+host**, which conman does not bundle:
+
+- **¹ Create** uses `nerdctl run -d`, which gives CNI networking, published ports,
+  bind and named volumes, and nerdctl logging. nerdctl must be installed on the
+  host (its OCI hooks and CNI plugins run in the host mount namespace). Without
+  it, conman creates host-network containers only, and the capability reason says so.
+- **² File browsing** reads a *running* container through `/proc/<pid>/root`. A
+  stopped container returns "not running" with the reason; conman does not mount
+  snapshots.
+- **⁵ Compose and scaling** need `nerdctl compose` on the host. Without it the
+  stack actions return "not supported" with the reason. Scaling persists the
+  replica count in `conman.scale.override.yml` and refuses services with
+  `container_name` or a fixed host port.
+- **³ Networks** are CNI conflists in `CNI_CONF_DIR` (default `/etc/cni/net.d`).
+  Conman lists, inspects, removes and prunes them, and creates them with
+  `nerdctl network create` or a nerdctl-compatible bridge conflist. Connecting a
+  running container to a network is not supported: re-create the container with it.
+- **⁴ Volumes** use nerdctl's on-disk layout under `NERDCTL_DATA_ROOT`, so both
+  tools see each other's volumes. A volume a container mounts cannot be removed.
+
+Image scanning uses the host `trivy` binary when there is no docker CLI on the
+agent host. On Kubernetes nodes conman can act on kubelet-owned containers, but
+`K8S_CONTAINER_OPS=observe` turns that off, and protected namespaces block stop and
+kill. Scheduling pods is permanently out of scope — that is what Kubernetes is for.
+
 
 <details>
 <summary><strong>More screenshots</strong></summary>
@@ -300,13 +326,18 @@ The agent probes for a runtime socket at startup. Set `RUNTIME_TYPE` to pin one 
 |---------|----------------|-------|
 | Docker | `/var/run/docker.sock` | Full feature support |
 | Podman | `/run/podman/podman.sock` | API and CLI modes, rootless supported |
-| containerd | `/run/containerd/containerd.sock` | Native gRPC, namespace-aware |
+| containerd | `/run/containerd/containerd.sock` | Native gRPC, namespace-aware. Auto-detection also probes `/run/k3s/containerd/containerd.sock` |
 
 ```bash
 RUNTIME_TYPE=containerd
 RUNTIME_SOCKET_PATH=/run/containerd/containerd.sock
-CONTAINERD_NAMESPACE=k8s.io          # to see Kubernetes workloads
+CONTAINERD_NAMESPACES=k8s.io         # or a list, or * (default: every namespace)
+K8S_CONTAINER_OPS=ops                # or observe: read-only for kubelet-owned containers
 ```
+
+The agent needs `pid: host`, `CAP_SYS_PTRACE` and an unconfined AppArmor profile
+when containerized; see [INSTALLATION.md](docs/INSTALLATION.md#containerd-agent-requirements)
+and [SECURITY.md](docs/SECURITY.md#containerd-agent-is-node-root).
 
 ## Moving stacks in and out
 

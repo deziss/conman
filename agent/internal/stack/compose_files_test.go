@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	conmanruntime "conman-agent/internal/runtime"
 )
 
 // fakeDocker puts a stand-in "docker" on PATH that appends each argv element it
@@ -219,7 +221,7 @@ func TestReconcileStackPassesEveryOverrideInOrder(t *testing.T) {
 		Name:           "deploy-multi",
 		ComposeContent: "services:\n  app:\n    image: alpine\n",
 		EnvContent:     "FOO=bar\n",
-	})
+	}, conmanruntime.NewDockerComposeRunner())
 	if err != nil {
 		out := ""
 		if result != nil {
@@ -251,7 +253,7 @@ func TestReconcileStackSingleFileArgvUnchanged(t *testing.T) {
 		Name:           "solo",
 		ComposeContent: "services:\n  app:\n    image: alpine\n",
 		EnvContent:     "FOO=bar\n",
-	}); err != nil {
+	}, conmanruntime.NewDockerComposeRunner()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -288,7 +290,7 @@ func TestReconcileStackSurvivesMissingAndHostileOverrides(t *testing.T) {
 		Name:           "mixed",
 		ComposeContent: "services:\n  app:\n    image: alpine\n",
 		EnvContent:     "FOO=bar\n",
-	})
+	}, conmanruntime.NewDockerComposeRunner())
 	if err != nil {
 		t.Fatalf("a stale or hostile sidecar must not fail the deploy: %v", err)
 	}
@@ -327,4 +329,32 @@ func indexOf(haystack []string, needle string) int {
 		}
 	}
 	return -1
+}
+
+// TestResolveComposeFilesAddsScaleOverrideLast checks that a conman scale override
+// in the stack directory is part of every compose run, after the base file, so a
+// replica count survives `up -d --remove-orphans`.
+func TestResolveComposeFilesAddsScaleOverrideLast(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "docker-compose.yml"), []byte("services: {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if set := ResolveComposeFiles(dir); len(set.Files) != 1 || len(set.ArgsWithOverrides()) != 0 {
+		t.Fatalf("single file stack without override changed: %+v", set.Files)
+	}
+
+	override := filepath.Join(dir, conmanruntime.ScaleOverrideFileName)
+	if err := os.WriteFile(override, []byte("services: {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	set := ResolveComposeFiles(dir)
+	if len(set.Files) != 2 {
+		t.Fatalf("files = %v, want base then scale override", set.Files)
+	}
+	if set.Files[0] != filepath.Join(dir, "docker-compose.yml") || set.Files[1] != override {
+		t.Fatalf("merge order wrong: %v", set.Files)
+	}
+	if args := set.ArgsWithOverrides(); len(args) != 4 {
+		t.Fatalf("args = %v, want both -f pairs", args)
+	}
 }

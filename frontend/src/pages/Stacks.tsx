@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import api from '../services/api';
+import { useHostCapability } from '../lib/containerActions';
 import toast from 'react-hot-toast';
 import { 
     PlusIcon, 
@@ -15,7 +16,8 @@ import {
     FolderIcon,
     ArrowDownTrayIcon,
     ArrowUpTrayIcon,
-    AdjustmentsHorizontalIcon
+    AdjustmentsHorizontalIcon,
+    ArrowsUpDownIcon
 } from '@heroicons/react/24/solid';
 import { useHost } from '../contexts/HostContext';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
@@ -28,6 +30,7 @@ import { DeployStackModal } from '../components/stacks/DeployStackModal';
 import { StackConfigEditorModal } from '../components/stacks/StackConfigEditorModal';
 import { ImportStackModal } from '../components/stacks/ImportStackModal';
 import { ExportStackModal } from '../components/stacks/ExportStackModal';
+import { StackScaleModal } from '../components/stacks/StackScaleModal';
 import clsx from 'clsx';
 
 interface Stack {
@@ -50,6 +53,8 @@ export const Stacks = () => {
     const gateOpen = !hasFeature('stacks');
 
     const { currentHost } = useHost();
+    const composeCap = useHostCapability(currentHost?.id, 'compose.apply');
+    const scaleCap = useHostCapability(currentHost?.id, 'compose.scale');
     const { density } = useSettings();
     const isCompactDensity = density === 'compact';
 
@@ -59,6 +64,7 @@ export const Stacks = () => {
     const [editingStackName, setEditingStackName] = useState<string | null>(null);
     const [isImportOpen, setIsImportOpen] = useState(false);
     const [exportingStackName, setExportingStackName] = useState<string | null>(null);
+    const [scalingStackName, setScalingStackName] = useState<string | null>(null);
     
     // View mode: 'grid' | 'table'
     const [viewMode, setViewMode] = useState<'grid' | 'table'>(() => {
@@ -131,6 +137,10 @@ export const Stacks = () => {
     };
 
     const executeDelete = async () => {
+    if (!composeCap.supported) {
+      toast.error(composeCap.reason ?? "Stack removal is not supported by this host");
+      return;
+    }
         if (!currentHost) return;
         setIsDeleting(true);
         try {
@@ -149,6 +159,10 @@ export const Stacks = () => {
     };
 
     const handleUp = async (name: string) => {
+    if (!composeCap.supported) {
+      toast.error(composeCap.reason ?? "Stack deployment is not supported by this host");
+      return;
+    }
         if (!currentHost) return;
         beginAction(name, 'up');
         try {
@@ -163,6 +177,10 @@ export const Stacks = () => {
     };
 
     const handleRestart = async (name: string) => {
+    if (!composeCap.supported) {
+      toast.error(composeCap.reason ?? "Stack restart is not supported by this host");
+      return;
+    }
         if (!currentHost) return;
         beginAction(name, 'restart');
         try {
@@ -266,7 +284,9 @@ export const Stacks = () => {
                     </button>
                     <button
                         onClick={() => setIsModalOpen(true)}
-                        className="inline-flex h-8 items-center gap-1.5 bg-copper hover:bg-copper-strong text-copper-on text-xs font-medium px-3.5 rounded-lg transition-colors shadow-md shadow-copper/20"
+                        disabled={!composeCap.supported}
+                        title={composeCap.supported ? undefined : composeCap.reason}
+                        className="inline-flex h-8 items-center gap-1.5 bg-copper disabled:opacity-40 disabled:cursor-not-allowed hover:bg-copper-strong text-copper-on text-xs font-medium px-3.5 rounded-lg transition-colors shadow-md shadow-copper/20"
                     >
                         <PlusIcon className="w-4 h-4" />
                         <span>New Stack</span>
@@ -459,6 +479,14 @@ export const Stacks = () => {
                                             <AdjustmentsHorizontalIcon className="w-4 h-4" />
                                         </button>
                                         <button 
+                                            onClick={() => setScalingStackName(stack.Name)} 
+                                            disabled={!scaleCap.supported}
+                                            title={scaleCap.supported ? 'Scale services (replicas per service)' : scaleCap.reason}
+                                            className="p-1.5 text-ink-muted hover:text-info/85 hover:bg-info/10 dark:hover:bg-info/10 rounded-md transition-colors disabled:opacity-40 disabled:hover:text-ink-muted disabled:hover:bg-transparent"
+                                        >
+                                            <ArrowsUpDownIcon className="w-4 h-4" />
+                                        </button>
+                                        <button 
                                             onClick={() => setExportingStackName(stack.Name)} 
                                             title="Export (zip download or git push)" 
                                             className="p-1.5 text-ink-muted hover:bg-copper/10 dark:hover:bg-copper/10 rounded-md transition-colors"
@@ -584,6 +612,14 @@ export const Stacks = () => {
                                                         <AdjustmentsHorizontalIcon className="w-3.5 h-3.5" />
                                                     </button>
                                                     <button 
+                                                        onClick={() => setScalingStackName(stack.Name)} 
+                                                        disabled={!scaleCap.supported}
+                                                        title={scaleCap.supported ? 'Scale services (replicas per service)' : scaleCap.reason}
+                                                        className="p-1.5 text-ink-muted hover:text-info/85 hover:bg-info/10 dark:hover:bg-info/10 rounded-md transition-colors disabled:opacity-40 disabled:hover:text-ink-muted disabled:hover:bg-transparent"
+                                                    >
+                                                        <ArrowsUpDownIcon className="w-3.5 h-3.5" />
+                                                    </button>
+                                                    <button 
                                                         onClick={() => setExportingStackName(stack.Name)} 
                                                         title="Export (zip download or git push)" 
                                                         className="p-1.5 text-ink-muted hover:bg-copper/10 dark:hover:bg-copper/10 rounded-md transition-colors"
@@ -647,6 +683,17 @@ export const Stacks = () => {
                     hostId={currentHost.id}
                     onClose={() => setIsImportOpen(false)}
                     onImported={fetchStacks}
+                />
+            )}
+
+            {/* Scale: replicas per compose service (agent compose.scale) */}
+            {scalingStackName && currentHost && (
+                <StackScaleModal
+                    isOpen={!!scalingStackName}
+                    hostId={currentHost.id}
+                    stackName={scalingStackName}
+                    onClose={() => setScalingStackName(null)}
+                    onScaled={fetchStacks}
                 />
             )}
 

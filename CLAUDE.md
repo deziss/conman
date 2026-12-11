@@ -57,6 +57,12 @@ Import is deliberately two calls (`agent/internal/agent/api_import_export.go`): 
 - Staging trees must never outlive their entry. `stagingEntry.remove()` deletes `cleanupRoot` (which for a git preview is the temp root holding the whole clone), not just `dir`, and `NewStagingStore` sweeps older-than-TTL `conman-stack-stage-*` / `conman-stack-git-*` from `TMPDIR` at startup because the registry is in-memory.
 - On the server side all seven operations are proxied under `/api/v1/agents/{id}/stacks/...` in `agent_proxy.go`, registered in `agents.go` on `stacks:write`.
 
+### Stack scale (`POST /api/stacks/scale`)
+- Body `{"service","replicas"}` (0..100). The count is written to `conman.scale.override.yml` in the stack directory, which `stack.ResolveComposeFiles` appends last, so every `up`, `restart`, reconcile and `down` keeps it, including `up -d --remove-orphans`.
+- `ValidateScaleTarget` rejects a service with `container_name` or a fixed host port (`"8080:80"`, `published:`) with `ErrScaleInvalid`, which maps to 400. Random host ports are fine.
+- `ComposeRunner.Scale` restores the previous override file if compose fails. The file is real compose input: exports keep it, and `IsInternalStackFile` does not treat it as bookkeeping.
+- Scaling a stack through the server proxy needs `compose.scale` on the host: `docker compose` or `podman` (docker CLI), or `nerdctl compose` on containerd.
+
 ### Authentication
 - JWT-based auth via `POST /api/v1/auth/login` with `{"username": "...", "password": "..."}`
 - Agent auth via PSK token (`X-Agent-Token` header)
@@ -95,13 +101,14 @@ Import is deliberately two calls (`agent/internal/agent/api_import_export.go`): 
   - `reconciler.go` - Zero-downtime convergence, `CreateStackBackup` (snapshots `.env` → `.env.bak`, which is why export must filter `*.bak`)
 - `internal/runtime/runtime.go` - Runtime interface (abstraction over Docker/Podman/containerd)
 - `internal/runtime/docker.go` - Docker/Podman implementation
+- `internal/runtime/containerd_*.go` - containerd provider split by concern (provider/namespaces, inventory, lifecycle, logs, stats, exec, events, cri, caps); `internal/runtime/logparse/` - CRI, json-file and raw parsers with a rotation-aware follower; `internal/logdriver/` - the `conman-agent log-driver` binary log driver (`hostbin.go` stages a containerized agent's binary into `CONMAN_AGENT_HOST_BIN_DIR`); containerd Phase 2 adds `containerd_files.go`, `containerd_volumes.go`, `containerd_networks.go`, `containerd_df.go`, `containerd_create.go`, `containerd_images.go`, `nerdctl.go` (host nerdctl argv), `scale.go` (replica override) and `compose.go` (docker, podman and nerdctl compose runners)
 
 **Runtime capability is not uniform, and the docs must not imply it is.** Verified by reading the providers:
 
 - **Docker** — full support.
 - **Podman** — full support *over its API socket* (the default; `NewPodmanProvider(socket, false)` delegates to `DockerProvider`). With `RUNTIME_USE_CLI=true` it is a degraded last resort: `ListContainers`, `InspectContainer`, `ListImages`, `ListNetworks`, `ListVolumes` return "not yet implemented" errors, so the dashboard renders empty, and logs / exec / file ops / per-container stats / disk usage / events return `ErrNotSupported`. Only start/stop/restart/kill/remove/pull/network-create work.
-- **containerd** — monitor-only. `ContainerStart`, `ContainerRestart`, `ContainerLogs`, `ContainerStatsStream`, `ExecInteractive`, `ListContainerFiles`, `DownloadContainerFile`, network inspect/create/remove/connect, `InspectVolume`/`RemoveVolume` and `SystemDiskUsage` all return `ErrNotSupported`; `ListNetworks`/`ListVolumes` return empty slices; compose requires `nerdctl`. Event subscription and inventory do work.
-- **Image update checks** are implemented for Docker only. Podman (both modes) and containerd return `HasUpdate: false` unconditionally.
+- **containerd** — native gRPC (`containerd/v2` client) for inventory across the watched namespaces (`CONTAINERD_NAMESPACES`, `?ns=` pins one), start/stop/restart/kill/pause/update/remove/top, exec (TTY and one-shot), cgroup-based stats, logs (CRI `log_path`, nerdctl json-file, conman's `binary://` log driver), and events. CRI sandboxes are hidden from the container list and reported as `Pods` (`kind: "cri"`). `K8S_CONTAINER_OPS=observe` and `K8S_PROTECTED_NAMESPACES` restrict kubelet-owned containers. Containerd Phase 2 (v1.8.0) adds these, with host binaries where noted: `ContainerCreate` (host `nerdctl run -d`, else host-network only); `ListContainerFiles`/`DownloadContainerFile`/`UploadToContainer` (running containers only, through `/proc/<pid>/root` with `securejoin.OpenInRoot`, falling back to `ls`/`tar` in the container); nerdctl-layout volumes (`NERDCTL_DATA_ROOT`); CNI conflist networks (`CNI_CONF_DIR`, created with `nerdctl network create` or a written bridge conflist); `SystemDiskUsage`; `PruneImages` and `PruneContainers`; and compose plus scale through `nerdctl compose`. Still `ErrNotSupported`: network connect (needs a re-create), volume browse, stack adopt and swarm. nerdctl must be installed on the agent host, never bundled. Callers must read the per-key `Capabilities()` map, not assume.
+- **Image update checks** compare the local repo digests with the registry manifest digest (`runtime/registry_auth.go`: `CheckRegistryUpdate`, `ImageUpdateFromDigests`). Podman API mode, containerd and Docker share that decision. Registry credentials come from `DOCKER_CONFIG/config.json` (default `/root/.docker/config.json`); credHelpers are not read. Podman CLI mode cannot inspect images, so it reports not-supported.
 
 `README.md` carries the per-operation matrix and `docs/SECURITY.md` the limitations table — keep all three in sync when the runtime layer changes. The air-gapped/multi-runtime positioning depends on these being accurate, not aspirational.
 
@@ -250,7 +257,7 @@ cd frontend && npx tsc -b && npm test   # npm test runs `vitest run`
 curl -s http://localhost:5173/api/v1/health
 ```
 
-CI (`.github/workflows/ci.yml`) runs all of the above — backend/agent (`go vet` + `go test`) and frontend (`tsc --noEmit` + `vitest run`) — on every push/PR to `main`.
+CI (`.github/workflows/ci.yml`) runs all of the above — backend/agent (`go vet` + `go test`) and frontend (`tsc -b` + `vitest run`) — on every push/PR to `main`.
 
-**Use `tsc -b`, never `tsc --noEmit`.** The root `tsconfig.json` is solution-style (`"files": []` plus `references`), and `--noEmit` does not follow project references — it type-checks nothing and always exits 0. Only `tsc -b` actually builds `tsconfig.app.json`. CI's "Type check" step and the `build` script (`tsc && vite build`) both still use the `--noEmit` form, so they pass unconditionally; that is how a set of type-only imports that blanked the app in dev reached `main` (fixed in 1.2.0). `tsc -b` currently reports 132 errors (77 × TS6133 unused locals under `noUnusedLocals`, plus ~13 genuine type errors) — clear those before switching CI over.
+**Use `tsc -b`, never `tsc --noEmit`.** The root `tsconfig.json` is solution-style (`"files": []` plus `references`), and `--noEmit` does not follow project references, so it type-checks nothing and always exits 0. CI's "Type check" step and the `build` script both use `tsc -b`, which is clean today; keep it that way.
 

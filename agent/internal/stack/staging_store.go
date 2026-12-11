@@ -17,16 +17,16 @@ import (
 const StagingTTL = 30 * time.Minute
 
 type stagingEntry struct {
-	dir      string
-	kind     string
+	dir  string
+	kind string
 	// cleanupRoot is removed when the entry is dropped or expires. Normally it is
 	// dir, but a git import stages inside a temporary root that also holds the
 	// clone, so the whole root has to go, not just the tree.
 	cleanupRoot string
-	ref      string
-	commit   string
-	rootPref string
-	expires  time.Time
+	ref         string
+	commit      string
+	rootPref    string
+	expires     time.Time
 }
 
 // StagingStore keeps extracted-but-not-yet-committed imports on disk, keyed by

@@ -14,6 +14,7 @@ type AgentReport struct {
 	Images     []Image            `json:"images,omitempty"`
 	Networks   []Network          `json:"networks,omitempty"`
 	Volumes    []Volume           `json:"volumes,omitempty"`
+	Pods       []Pod              `json:"pods,omitempty"`
 }
 
 // HostInfo contains information about the container runtime host
@@ -33,23 +34,33 @@ type HostInfo struct {
 	StorageDriver  string `json:"storage_driver"`
 	ContainerCount int    `json:"container_count"`
 	ImageCount     int    `json:"image_count"`
+	// Raw facts only: capabilities, namespaces and swarm membership are what the
+	// agent observed; ownership and scope are derived on the server.
+	Capabilities map[string]Capability `json:"capabilities,omitempty"`
+	Namespaces   []string              `json:"namespaces,omitempty"`
+	Swarm        *SwarmInfo            `json:"swarm,omitempty"`
+	ClusterName  string                `json:"cluster_name,omitempty"`
 }
 
 // Container represents a Docker container
 type Container struct {
-	ID          string            `json:"id"`
-	Name        string            `json:"name"`
-	Image       string            `json:"image"`
-	ImageID     string            `json:"image_id"`
-	Command     string            `json:"command"`
-	Created     int64             `json:"created"`
-	State       string            `json:"state"`
-	Status      string            `json:"status"`
-	Ports       []Port            `json:"ports,omitempty"`
-	Labels      map[string]string `json:"labels,omitempty"`
-	NetworkMode string            `json:"network_mode"`
-	Mounts      []Mount           `json:"mounts,omitempty"`
-	IPAddress   string            `json:"ip_address,omitempty"`
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	Image        string            `json:"image"`
+	ImageID      string            `json:"image_id"`
+	Command      string            `json:"command"`
+	Created      int64             `json:"created"`
+	State        string            `json:"state"`
+	Status       string            `json:"status"`
+	Ports        []Port            `json:"ports,omitempty"`
+	Labels       map[string]string `json:"labels,omitempty"`
+	NetworkMode  string            `json:"network_mode"`
+	Mounts       []Mount           `json:"mounts,omitempty"`
+	IPAddress    string            `json:"ip_address,omitempty"`
+	Namespace    string            `json:"namespace,omitempty"`
+	RestartCount int               `json:"restart_count,omitempty"`
+	PodID        string            `json:"pod_id,omitempty"`
+	PodName      string            `json:"pod_name,omitempty"`
 }
 
 // Port represents a container port mapping
@@ -176,6 +187,9 @@ type ContainerEvent struct {
 	Action        string            `json:"action"` // start, stop, die, create, destroy, etc.
 	Timestamp     time.Time         `json:"timestamp"`
 	Attributes    map[string]string `json:"attributes,omitempty"`
+	// Seq is the agent-local monotonic sequence number (see GET /api/events).
+	Seq       uint64 `json:"seq,omitempty"`
+	Namespace string `json:"namespace,omitempty"`
 }
 
 // AgentHeartbeat is sent periodically to indicate agent is alive
@@ -217,4 +231,75 @@ type SystemStats struct {
 	DiskTotal     uint64  `json:"disk_total"`
 	DiskUsed      uint64  `json:"disk_used"`
 	DiskPercent   float64 `json:"disk_percent"`
+}
+
+// Capability keys reported in HostInfo.Capabilities. The agent reports what the
+// runtime provider can actually do; the server and UI gate actions on these.
+const (
+	CapContainerCreate     = "container.create"
+	CapContainerStart      = "container.start"
+	CapContainerStop       = "container.stop"
+	CapContainerKill       = "container.kill"
+	CapContainerRestart    = "container.restart"
+	CapContainerPause      = "container.pause"
+	CapContainerRemove     = "container.remove"
+	CapContainerUpdate     = "container.update"
+	CapContainerLogs       = "container.logs"
+	CapContainerExec       = "container.exec"
+	CapContainerStats      = "container.stats"
+	CapContainerTop        = "container.top"
+	CapContainerFilesRead  = "container.files.read"
+	CapContainerFilesWrite = "container.files.write"
+	CapContainerPrune      = "container.prune"
+	CapImagePull           = "image.pull"
+	CapImageRemove         = "image.remove"
+	CapImageUpdateCheck    = "image.update_check"
+	CapImagePrune          = "image.prune"
+	CapImageScan           = "image.scan"
+	CapNetworkList         = "network.list"
+	CapNetworkCreate       = "network.create"
+	CapNetworkRemove       = "network.remove"
+	CapNetworkConnect      = "network.connect"
+	CapNetworkPrune        = "network.prune"
+	CapVolumeList          = "volume.list"
+	CapVolumeCreate        = "volume.create"
+	CapVolumeRemove        = "volume.remove"
+	CapVolumeBrowse        = "volume.browse"
+	CapVolumePrune         = "volume.prune"
+	CapSystemDF            = "system.df"
+	CapComposeApply        = "compose.apply"
+	CapComposeScale        = "compose.scale"
+	CapStackAdopt          = "stack.adopt"
+	CapSwarmServices       = "swarm.services"
+	CapEvents              = "events"
+)
+
+// Capability describes whether a runtime provider supports an operation.
+// Via names the mechanism (native, nerdctl, cli, file) and Reason explains an
+// unsupported result in words the UI can show.
+type Capability struct {
+	Supported bool   `json:"supported"`
+	Via       string `json:"via,omitempty"`
+	Reason    string `json:"reason,omitempty"`
+}
+
+// SwarmInfo is the Docker Swarm membership of a host, as observed by the agent.
+type SwarmInfo struct {
+	NodeID    string `json:"node_id"`
+	ClusterID string `json:"cluster_id"`
+	Role      string `json:"role"`
+	IsManager bool   `json:"is_manager"`
+}
+
+// Pod is a Kubernetes-style sandbox (CRI pod, cri-dockerd sandbox or Podman pod)
+// as observed on the host. Kind is one of cri, cri-dockerd, podman.
+type Pod struct {
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	Namespace    string            `json:"namespace"`
+	UID          string            `json:"uid,omitempty"`
+	State        string            `json:"state"`
+	Kind         string            `json:"kind"`
+	Labels       map[string]string `json:"labels,omitempty"`
+	ContainerIDs []string          `json:"container_ids,omitempty"`
 }

@@ -14,6 +14,7 @@ import {
 import { ServerStackIcon } from '@heroicons/react/24/outline';
 import api, { STACK_OP_TIMEOUT } from '../services/api';
 import { BusyTable } from '../components/ui/Skeleton';
+import { useHostCapability } from '../lib/containerActions';
 import { toast } from 'react-hot-toast';
 import { InspectModal } from '../components/InspectModal';
 import { useHost } from '../contexts/HostContext';
@@ -55,6 +56,8 @@ export const Volumes = () => {
 
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const { currentHost } = useHost();
+  const createCap = useHostCapability(currentHost?.id, 'volume.create');
+  const removeCap = useHostCapability(currentHost?.id, 'volume.remove');
   const { startTask } = useTask();
 
   // Sort State
@@ -184,6 +187,10 @@ export const Volumes = () => {
   }, [currentHost]);
 
   const handleCreateVolume = async (e: React.FormEvent) => {
+    if (!createCap.supported) {
+      toast.error(createCap.reason ?? "Volume creation is not supported by this host");
+      return;
+    }
       e.preventDefault();
       if (!newVolumeName) return;
 
@@ -208,10 +215,18 @@ export const Volumes = () => {
   const [, setIsPruningVolumes] = useState(false);
 
   const handleRemoveVolume = (name: string) => {
+    if (!removeCap.supported) {
+      toast.error(removeCap.reason ?? "Volume removal is not supported by this host");
+      return;
+    }
       setConfirmDelete({ isOpen: true, id: name });
   };
 
   const handlePruneVolumes = async () => {
+    if (!removeCap.supported) {
+      toast.error(removeCap.reason ?? "Volume pruning is not supported by this host");
+      return;
+    }
       if (!currentHost) return;
       setIsPruningVolumes(true);
       const task = startTask({
@@ -413,6 +428,8 @@ export const Volumes = () => {
 
             <button
                 onClick={() => setConfirmPrune(true)}
+                disabled={!removeCap.supported}
+                title={removeCap.supported ? undefined : removeCap.reason}
                 className="inline-flex h-8 items-center gap-2 text-xs font-medium px-3.5 rounded-lg border border-critical/30 dark:border-critical/20 text-critical hover:bg-critical/10 dark:hover:bg-critical/10 transition-colors"
             >
                 <TrashIcon className="w-4 h-4" />

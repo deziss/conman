@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 
+	"conman-agent/internal/runtime"
 	"conman-agent/pkg/protocol"
 
 	"github.com/shirou/gopsutil/v3/cpu"
@@ -23,6 +24,11 @@ func (a *Agent) collectHostInfo(ctx context.Context) error {
 		return err
 	}
 
+	// Raw facts only: the provider's capability report, and the operator-chosen
+	// cluster name. Ownership and scope are computed on the server.
+	info.Capabilities = a.runtime.Capabilities(ctx)
+	info.ClusterName = a.cfg.ClusterName
+
 	a.mu.Lock()
 	a.hostInfo = info
 	// Update version field
@@ -39,8 +45,18 @@ func (a *Agent) collectContainers(ctx context.Context) error {
 		return err
 	}
 
+	// Runtimes that group containers into pods (containerd CRI sandboxes)
+	// report them alongside; others report none.
+	var pods []protocol.Pod
+	if lister, ok := a.runtime.(runtime.PodLister); ok {
+		if p, err := lister.ListPods(ctx); err == nil {
+			pods = p
+		}
+	}
+
 	a.mu.Lock()
 	a.containers = containers
+	a.pods = pods
 	a.mu.Unlock()
 
 	return nil

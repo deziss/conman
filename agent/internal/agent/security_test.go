@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"conman-agent/pkg/protocol"
 )
 
 func TestAgentAPIAuth(t *testing.T) {
@@ -697,8 +699,16 @@ func TestTrivyScanArgsOffline(t *testing.T) {
 	}
 }
 
+// scanCapableRuntime reports image scanning as supported so the handler reaches
+// the Trivy image configuration check that sits behind the capability gate.
+type scanCapableRuntime struct{ unsupportedRuntime }
+
+func (scanCapableRuntime) Capabilities(context.Context) map[string]protocol.Capability {
+	return map[string]protocol.Capability{protocol.CapImageScan: {Supported: true}}
+}
+
 func TestScanImageRejectsMutableTrivyImage(t *testing.T) {
-	a := &Agent{cfg: &Config{TrivyImage: "aquasec/trivy:latest"}}
+	a := &Agent{cfg: &Config{TrivyImage: "aquasec/trivy:latest"}, runtime: scanCapableRuntime{}}
 	req := httptest.NewRequest(http.MethodGet, "/api/images/scan?image=target", nil)
 	recorder := httptest.NewRecorder()
 

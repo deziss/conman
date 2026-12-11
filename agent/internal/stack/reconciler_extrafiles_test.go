@@ -8,7 +8,15 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	conmanruntime "conman-agent/internal/runtime"
 )
+
+// reconcileWithDocker runs ReconcileStack with the docker compose runner, which
+// is what the stand-in docker on PATH (stubDockerOnPath) intercepts.
+func reconcileWithDocker(ctx context.Context, storage *Storage, req ReconcileRequest) (*ReconcileResult, error) {
+	return ReconcileStack(ctx, storage, req, conmanruntime.NewDockerComposeRunner())
+}
 
 // stubDockerOnPath puts a stand-in "docker" at the front of PATH that appends
 // each argv element to a record file and exits with the given code. Deploy
@@ -254,7 +262,7 @@ func TestReconcileStackRejectsBadRequestsBeforeTouchingDisk(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			storage := NewStorageWithBaseDir(filepath.Join(base, strings.NewReplacer("/", "_", " ", "_").Replace(tc.name)))
-			result, err := ReconcileStack(context.Background(), storage, tc.req)
+			result, err := reconcileWithDocker(context.Background(), storage, tc.req)
 			if err == nil {
 				t.Fatalf("ReconcileStack accepted an invalid request: %#v", result)
 			}
@@ -287,7 +295,7 @@ func TestReconcileStackRollsBackExtraFilesWhenComposeFails(t *testing.T) {
 
 	before := treeSnapshot(t, stackDir)
 
-	result, err := ReconcileStack(context.Background(), storage, ReconcileRequest{
+	result, err := reconcileWithDocker(context.Background(), storage, ReconcileRequest{
 		Name:           name,
 		ComposeContent: "services:\n  app:\n    image: alpine:2\n",
 		EnvContent:     "TAG=2\n",
@@ -350,7 +358,7 @@ func TestReconcileStackRestoresRemovedPathsWhenComposeFails(t *testing.T) {
 
 	before := treeSnapshot(t, stackDir)
 
-	if _, err := ReconcileStack(context.Background(), storage, ReconcileRequest{
+	if _, err := reconcileWithDocker(context.Background(), storage, ReconcileRequest{
 		Name:           name,
 		ComposeContent: "services:\n  app:\n    image: alpine:2\n",
 		RemoveFiles:    []string{"certs", "nginx/nginx.conf", "stale"},
@@ -390,7 +398,7 @@ func TestReconcileStackRollsBackExtraFilesWhenConfigWriteFails(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	result, err := ReconcileStack(context.Background(), storage, ReconcileRequest{
+	result, err := reconcileWithDocker(context.Background(), storage, ReconcileRequest{
 		Name:           name,
 		ComposeContent: "services:\n  app:\n    image: alpine:2\n",
 		ExtraFiles: []StackFileEntry{
@@ -434,7 +442,7 @@ func TestReconcileStackCommitsExtraFilesWhenComposeSucceeds(t *testing.T) {
 	const name = "commit-stack"
 	stackDir := seedStack(t, storage, name)
 
-	result, err := ReconcileStack(context.Background(), storage, ReconcileRequest{
+	result, err := reconcileWithDocker(context.Background(), storage, ReconcileRequest{
 		Name:           name,
 		ComposeContent: "services:\n  app:\n    image: alpine:2\n",
 		EnvContent:     "TAG=2\n",

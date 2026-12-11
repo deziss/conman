@@ -23,7 +23,8 @@ describe('live_tuning gate on the Resource Limits card', () => {
   it('derives the tuning affordance from the live_tuning entitlement', () => {
     expect(page).toMatch(/hasFeature\(\s*'live_tuning'\s*\)/);
     // The button must be disabled (not merely styled) without the entitlement.
-    expect(page).toMatch(/disabled=\{!liveTuningEntitled\}/);
+    // It may also be disabled by the runtime capability, so match the leading term.
+    expect(page).toMatch(/disabled=\{!liveTuningEntitled\b/);
   });
 
   it('still opens the tuning modal when entitled', () => {

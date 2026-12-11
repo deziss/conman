@@ -215,19 +215,14 @@ func (a *Agent) runEventWatcher(ctx context.Context) {
 					ContainerName: targetName,
 					Action:        event.Action,
 					Timestamp:     eventTs,
-					Attributes:    event.Attributes,
+					Attributes:    withBootID(event.Attributes, a.bootID),
 				}
 
-				// Push event to server
+				// Keep the event in the agent ring (served by GET /api/events), then
+				// queue it for push. The queue drains through runEventPusher with retry.
+				stored := a.events.Add(containerEvent)
 				if a.cfg.PushEnabled {
-					go a.pushEvent(ctx, containerEvent)
-				}
-
-				// Also send to internal channel
-				select {
-				case a.eventsCh <- containerEvent:
-				default:
-					// Channel full, skip
+					a.enqueuePush(stored)
 				}
 			}
 		}

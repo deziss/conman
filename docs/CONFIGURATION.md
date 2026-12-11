@@ -174,6 +174,18 @@ works; the table below is the reference for the variables themselves.
 | `RUNTIME_SOCKET_PATH` | *(auto-detected)* | Path to the container runtime socket |
 | `RUNTIME_USE_CLI` | `false` | Use CLI fallback instead of API (Podman rootless) |
 | `CONTAINERD_NAMESPACE` | `default` | containerd namespace (`default`, `k8s.io`, etc.) |
+| `CONTAINERD_NAMESPACES` | *(all)* | Comma-separated containerd namespaces to watch (`k8s.io,default`), or `*` to discover every namespace. Unset discovers all, skipping `moby` and `buildkit` when a Docker socket exists. Takes precedence over `CONTAINERD_NAMESPACE` |
+| `CONTAINERD_FIFO_DIR` | `/run/containerd/fifo` | Directory for exec FIFOs. Must be shared with the host when the agent is containerized |
+| `CONMAN_AGENT_LOG_DIR` | `/var/lib/conman-agent/logs` | Output directory of conman's `binary://` log driver (`<dir>/<namespace>/<id>.log`) |
+| `CONMAN_AGENT_HOST_BIN_DIR` | *(unset)* | Host directory a containerized agent copies its binary into for containerd's log driver (default used when containerized: `/var/lib/conman-agent/bin`). Must be a host bind mount. Setting it also marks the agent as containerized |
+| `NERDCTL_DATA_ROOT` | `/var/lib/nerdctl` | nerdctl data root. Volumes live under `<root>/<hash>/volumes/<namespace>/<name>/_data`, the layout nerdctl uses |
+| `CNI_CONF_DIR` | `/etc/cni/net.d` | Directory of CNI conflists (`nerdctl-*.conflist`). Listing reads it, and network create and remove write into it |
+| `K8S_CONTAINER_OPS` | `ops` | `ops` allows container operations on kubelet-owned containers. `observe` makes exec, start, stop, kill, restart, remove, pause and update return `501`; logs, stats and inspect stay available |
+| `K8S_PROTECTED_NAMESPACES` | `kube-system` | Kubernetes namespaces whose containers cannot be stopped, killed or restarted through conman |
+| `CLUSTER_NAME` | *(empty)* | Cluster label used to scope Kubernetes namespaces (`k8s/<cluster>/<namespace>`). Set it on every node of a cluster |
+
+`CONTAINERD_NAMESPACE` (legacy, single namespace) is still read when
+`CONTAINERD_NAMESPACES` is unset.
 
 **Auto-detection order** (when `RUNTIME_TYPE=auto`):
 1. `/var/run/docker.sock` -- Docker

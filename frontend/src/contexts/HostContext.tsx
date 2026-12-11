@@ -1,37 +1,8 @@
 import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
 import api from '../services/api';
 
-interface HostInfo {
-    hostname?: string;
-    os?: string;
-    runtime_type?: string;
-    runtime_version?: string;
-    docker_version?: string;
-    kernel?: string;
-    kernel_version?: string;
-    cpu_count?: number;
-    cpus?: number;
-    mem_total?: number;
-    memory_total?: number;
-}
-
-interface Host {
-    id: string;
-    name: string;
-    host_info?: HostInfo;
-    status: string;
-    mode?: string;
-    runtime_type?: string;
-    /** ConMan build the agent reported at registration; absent for agents
-     *  registered before the server recorded it. */
-    agent_version?: string;
-    last_heartbeat?: string;
-    last_report?: string;
-    containers?: any[];
-    images?: any[];
-    volumes?: any[];
-    networks?: any[];
-}
+export type { Host, HostInfo, HostCapability, HostCapabilities, SwarmInfo, CapabilityVia } from '../types/host';
+import type { Host } from '../types/host';
 
 interface HostContextType {
     hosts: Host[];

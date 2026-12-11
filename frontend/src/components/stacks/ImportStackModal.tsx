@@ -12,6 +12,7 @@ import {
     ClockIcon,
 } from '@heroicons/react/24/solid';
 import api, { STACK_OP_TIMEOUT } from '../../services/api';
+import { useHostCapability } from '../../lib/containerActions';
 import toast from 'react-hot-toast';
 import clsx from 'clsx';
 
@@ -109,6 +110,8 @@ const TABS: { id: SourceTab; label: string; icon: React.FC<{ className?: string 
 ];
 
 export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onClose, hostId, onImported }) => {
+    // Committing an import deploys a stack, so it needs compose.apply on this host.
+    const deployCap = useHostCapability(hostId, 'compose.apply');
     const [tab, setTab] = useState<SourceTab>('archive');
     const [previewing, setPreviewing] = useState(false);
     const [committing, setCommitting] = useState(false);
@@ -273,6 +276,10 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
 
     const runCommit = async () => {
         if (!importId) return;
+        if (!deployCap.supported) {
+            toast.error(deployCap.reason ?? 'Stack deployment is not supported by this host');
+            return;
+        }
         setCommitting(true);
         setErrorMsg(null);
         try {
@@ -772,7 +779,7 @@ export const ImportStackModal: React.FC<ImportStackModalProps> = ({ isOpen, onCl
                                     <button
                                         type="button"
                                         onClick={previewExpired ? runPreview : runCommit}
-                                        disabled={busy || !canPreview}
+                                        disabled={busy || !canPreview || (!previewExpired && !deployCap.supported)}
                                         title={previewExpired ? 'The staged preview is gone; run the preview again' : undefined}
                                         className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-copper hover:bg-copper-strong disabled:opacity-40 text-on-accent text-sm font-semibold transition-colors"
                                     >

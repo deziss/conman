@@ -259,9 +259,12 @@ sudo vi /etc/conman-agent/agent.env
 RUNTIME_TYPE=containerd
 RUNTIME_SOCKET_PATH=/run/containerd/containerd.sock
 
-# Optional: specify namespace (default: "default")
-# Kubernetes uses "k8s.io"
-CONTAINERD_NAMESPACE=default
+# Which namespaces to watch. Unset or "*" discovers all of them (moby and
+# buildkit are skipped when a Docker socket is present). Kubernetes uses k8s.io.
+CONTAINERD_NAMESPACES=k8s.io,default
+# Kubernetes policy for kubelet-owned containers: ops (default) or observe
+K8S_CONTAINER_OPS=ops
+K8S_PROTECTED_NAMESPACES=kube-system
 ```
 
 Ensure containerd is running:
@@ -270,11 +273,58 @@ Ensure containerd is running:
 sudo systemctl status containerd
 ```
 
-**Note:** containerd has some limitations compared to Docker:
-- Networks: containerd uses CNI plugins, not built-in networking. Network listing returns empty.
-- Volumes: Mapped to snapshotter info. Limited volume management.
-- Compose: Requires `nerdctl` in PATH for stack operations.
-- Interactive exec/log streaming: Not yet supported via the runtime interface.
+### containerd agent requirements
+
+The agent reads containerd state, host process metrics and task process tables, so
+it needs more host access than a Docker agent. A containerized agent needs all of
+the following; a systemd-installed agent needs the first and last items only.
+
+- **Socket:** the containerd gRPC socket, bind-mounted at its host path.
+- **FIFO directory:** `CONTAINERD_FIFO_DIR` (default `/run/containerd/fifo`) must be
+  shared with the host, because containerd creates exec FIFOs there.
+- **Log driver directory and binary:** `CONMAN_AGENT_LOG_DIR` (default
+  `/var/lib/conman-agent/logs`) must be a bind mount when the agent is containerized.
+  A containerized agent copies its own binary into `CONMAN_AGENT_HOST_BIN_DIR`
+  (default `/var/lib/conman-agent/bin`) at startup, and containerd runs that copy as
+  the log driver, so that directory must also be a host bind mount. If the copy
+  fails, the agent logs a warning and new containers fall back to nerdctl's logging.
+- **`pid: host`:** the agent reads `/proc/<pid>/root`, `/proc/<pid>/net/dev` and task
+  process lists, so it must see host PIDs.
+- **Capabilities and AppArmor:** `CAP_SYS_PTRACE` and an unconfined AppArmor profile
+  (`apparmor=unconfined`), for `/proc/<pid>/root` (file browsing and upload).
+- **Read and write access to CNI and nerdctl state:** `/etc/cni/net.d` (or
+  `CNI_CONF_DIR`) for network listing and creation, and the nerdctl data root
+  (`NERDCTL_DATA_ROOT`, default `/var/lib/nerdctl`) for volumes and json-file logs.
+  `/var/log/pods` is read for CRI log files.
+- **`nerdctl` on the host, not in the agent image.** nerdctl's OCI hooks, logger and
+  CNI plugins run in the host mount namespace, so it must be installed on the host
+  (the `nerdctl-full` tarball installs it with the CNI plugins under `/opt/cni/bin`).
+  Without it, container create is host-networking only, and compose, scaling and
+  bridge networks report "not supported" with the reason. Image scanning uses a host
+  `trivy` binary when there is no docker CLI.
+
+Example container flags (adjust paths to your host):
+
+```bash
+docker run -d --name conman-agent --pid=host --cap-add=SYS_PTRACE \
+  --security-opt apparmor=unconfined \
+  -v /run/containerd:/run/containerd \
+  -v /var/lib/conman-agent:/var/lib/conman-agent \
+  -v /var/log/pods:/var/log/pods:ro \
+  -v /var/lib/nerdctl:/var/lib/nerdctl \
+  -v /etc/cni/net.d:/etc/cni/net.d \
+  -e RUNTIME_TYPE=containerd ... conman-agent
+```
+
+**Limits on containerd:**
+- Network connect is not offered: a running container cannot be attached to a
+  network, so re-create it with the network. Volume browsing is not offered either.
+- Container create without nerdctl is host networking only. Published ports, bind
+  and named volumes, and CNI networks need the host nerdctl.
+- File browse and download work on running containers only. A stopped container
+  returns "not running" with the reason.
+- Logs come from CRI log files, nerdctl json-file logs, or conman's log driver. A
+  container started without one of these has no log source, and the API says so.
 
 ---
 

@@ -23,7 +23,7 @@ type ImportFile struct {
 // separate "look at it" from "deploy it" - a compose file from the internet is
 // about to run containers on this host.
 type ImportPreview struct {
-	SourceKind  string `json:"source_kind"` // archive | directory | git
+	SourceKind    string `json:"source_kind"` // archive | directory | git
 	SuggestedName string `json:"suggested_name"`
 
 	// RootPrefix is the single wrapper directory stripped from the tree, e.g.
@@ -85,9 +85,9 @@ type ImportResult struct {
 	// directory that could not be carried into a self-contained stack. Callers
 	// must surface these: a missing build context is a broken deploy discovered
 	// at the worst possible moment.
-	OutsideSourceRoot []string       `json:"outside_source_root,omitempty"`
-	Preview           ImportPreview  `json:"preview"`
-	Spec              *StackSpec     `json:"spec,omitempty"`
+	OutsideSourceRoot []string      `json:"outside_source_root,omitempty"`
+	Preview           ImportPreview `json:"preview"`
+	Spec              *StackSpec    `json:"spec,omitempty"`
 }
 
 // staging is an extracted, validated tree living in a temporary directory.
@@ -456,14 +456,14 @@ func buildPreview(kind string, st *staging, opts ImportOptions, ref, commit stri
 	files := stripPrefix(st.files, prefix)
 
 	p := ImportPreview{
-		SourceKind:  kind,
-		RootPrefix:  prefix,
-		Files:       files,
-		TotalBytes:  st.total,
-		Warnings:    []string{},
-		Refused:     refused,
-		Ref:         ref,
-		Commit:      commit,
+		SourceKind: kind,
+		RootPrefix: prefix,
+		Files:      files,
+		TotalBytes: st.total,
+		Warnings:   []string{},
+		Refused:    refused,
+		Ref:        ref,
+		Commit:     commit,
 	}
 
 	cands := composeCandidates(files)

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { Terminal as XTerm } from 'xterm';
 import { terminalTheme } from '../lib/theme';
+import { useHostCapability } from '../lib/containerActions';
 import { FitAddon } from 'xterm-addon-fit';
 import { SearchAddon } from 'xterm-addon-search';
 import { 
@@ -105,6 +106,11 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
   const { theme } = useTheme();
   const effectiveAgentId = props.agentId || currentHost?.id || (hosts.length > 0 ? hosts[0].id : '') || localStorage.getItem('currentHostId') || '';
   const { containerId } = props;
+  // Log streaming needs container.logs; connectLogs reads the reason through a ref because it is memoised with [].
+  const logsCap = useHostCapability(effectiveAgentId, 'container.logs');
+  const logsReason = logsCap.supported ? undefined : (logsCap.reason ?? 'Log streaming is not supported by this host');
+  const logsReasonRef = useRef<string | undefined>(undefined);
+  logsReasonRef.current = logsReason;
 
   const terminalRef = useRef<HTMLDivElement>(null);
   const xtermRef = useRef<XTerm | null>(null);
@@ -242,6 +248,12 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
     if (socketRef.current && socketRef.current.readyState !== WebSocket.CLOSED) {
       socketRef.current.onclose = null;
       socketRef.current.close();
+    }
+
+    if (logsReasonRef.current) {
+      xtermRef.current?.writeln(`${ANSI.RED}--- ${logsReasonRef.current} ---${ANSI.RESET}`);
+      setWsStatus('error');
+      return;
     }
 
     setWsStatus('connecting');

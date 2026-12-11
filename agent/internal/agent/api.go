@@ -24,14 +24,11 @@ import (
 
 	conmanruntime "conman-agent/internal/runtime"
 	"conman-agent/internal/stack"
+	"conman-agent/pkg/protocol"
 
-	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
-	"github.com/docker/docker/api/types/image"
-	"github.com/docker/docker/api/types/network"
-	"github.com/docker/docker/client"
-	"github.com/docker/docker/pkg/stdcopy"
+	"github.com/docker/docker/api/types/volume"
 	"github.com/gorilla/websocket"
 )
 
@@ -80,137 +77,6 @@ type ExecMessage struct {
 	Cols int    `json:"cols,omitempty"`
 }
 
-func (a *Agent) detectContainerShell(ctx context.Context, containerID, preferred string) string {
-	var candidates []string
-	if preferred != "" && preferred != "auto" {
-		// The shell value lands in exec Cmd argv; only the fixed allowlist is
-		// accepted (also enforced at the API boundary in handleStreamExec).
-		if !validateShellArg(preferred) {
-			return ""
-		}
-		candidates = []string{preferred}
-	} else {
-		candidates = append([]string(nil), shellCandidates...)
-	}
-
-	for _, shellCmd := range candidates {
-		probeConfig := types.ExecConfig{
-			AttachStdout: false,
-			AttachStderr: false,
-			Tty:          false,
-			Cmd:          []string{shellCmd, "-c", "exit 0"},
-		}
-		execResp, err := a.dockerClient().ContainerExecCreate(ctx, containerID, probeConfig)
-		if err != nil {
-			continue
-		}
-
-		probeCtx, cancel := context.WithTimeout(ctx, 400*time.Millisecond)
-		err = a.dockerClient().ContainerExecStart(probeCtx, execResp.ID, types.ExecStartCheck{})
-		cancel()
-		if err != nil {
-			continue
-		}
-
-		inspect, err := a.dockerClient().ContainerExecInspect(ctx, execResp.ID)
-		if err == nil && inspect.ExitCode == 0 {
-			return shellCmd
-		}
-	}
-	return ""
-}
-
-// handleStreamExec handles interactive container shell
-func (a *Agent) handleStreamExec(w http.ResponseWriter, r *http.Request) {
-	id := r.URL.Query().Get("id")
-	if id == "" {
-		http.Error(w, "Missing container ID", http.StatusBadRequest)
-		return
-	}
-
-	// Validate the shell parameter at the API boundary, before upgrading:
-	// it lands in exec Cmd argv and must stay within the fixed allowlist.
-	preferredShell := r.URL.Query().Get("shell")
-	if !validateShellArg(preferredShell) {
-		http.Error(w, "Invalid shell", http.StatusBadRequest)
-		return
-	}
-
-	ws, err := a.websocketUpgrader().Upgrade(w, r, nil)
-	if err != nil {
-		return
-	}
-	defer ws.Close()
-	// Client->agent frames are small input/resize JSON messages.
-	ws.SetReadLimit(64 << 10)
-
-	if _, err := a.dockerClient().ContainerInspect(context.Background(), id); err != nil {
-		ws.WriteJSON(map[string]string{"error": "Container not found"})
-		return
-	}
-
-	shellCmd := a.detectContainerShell(context.Background(), id, preferredShell)
-	if shellCmd == "" {
-		wsWriter := &WSWriter{Conn: ws}
-		msg := "\r\n\x1b[1;33m[Conman] ⚠️ No Shell Found in Container\x1b[0m\r\n\r\n" +
-			"\x1b[90mThis container appears to be built from a \x1b[1;37mscratch\x1b[0;90m or \x1b[1;37mdistroless\x1b[0;90m image without an internal shell (/bin/sh, /bin/bash, /bin/ash).\r\n\r\n" +
-			"Interactive terminal sessions require an installed shell binary inside the container.\r\n" +
-			"Containers packaging standalone static binaries (such as Dozzle, Traefik, or pure Go/Rust images) do not provide a shell.\x1b[0m\r\n\r\n"
-		_, _ = wsWriter.Write([]byte(msg))
-		return
-	}
-
-	execConfig := types.ExecConfig{
-		AttachStdin:  true,
-		AttachStdout: true,
-		AttachStderr: true,
-		Tty:          true,
-		Cmd:          []string{shellCmd},
-	}
-
-	execIDResp, err := a.dockerClient().ContainerExecCreate(context.Background(), id, execConfig)
-	if err != nil {
-		ws.WriteJSON(map[string]string{"error": err.Error()})
-		return
-	}
-
-	attachConfig := types.ExecStartCheck{
-		Tty: true,
-	}
-	resp, err := a.dockerClient().ContainerExecAttach(context.Background(), execIDResp.ID, attachConfig)
-	if err != nil {
-		ws.WriteJSON(map[string]string{"error": err.Error()})
-		return
-	}
-	defer resp.Close()
-
-	go func() {
-		wsWriter := &WSWriter{Conn: ws}
-		_, _ = io.Copy(wsWriter, resp.Reader)
-	}()
-
-	for {
-		_, msg, err := ws.ReadMessage()
-		if err != nil {
-			break
-		}
-
-		var execMsg ExecMessage
-		if err := json.Unmarshal(msg, &execMsg); err != nil {
-			continue
-		}
-
-		if execMsg.Type == "resize" {
-			_ = a.dockerClient().ContainerExecResize(context.Background(), execIDResp.ID, container.ResizeOptions{
-				Height: uint(execMsg.Rows),
-				Width:  uint(execMsg.Cols),
-			})
-		} else if execMsg.Type == "input" {
-			_, _ = resp.Conn.Write([]byte(execMsg.Data))
-		}
-	}
-}
-
 type FileEntry struct {
 	Name    string `json:"name"`
 	Size    int64  `json:"size"`
@@ -235,307 +101,6 @@ func isValidFileMode(mode string) bool {
 	return true
 }
 
-func listContainerFilesViaArchive(ctx context.Context, cli *client.Client, containerID, targetPath string) ([]FileEntry, error) {
-	cleanTarget := path.Clean("/" + strings.TrimPrefix(targetPath, "/"))
-	if cleanTarget == "." {
-		cleanTarget = "/"
-	}
-
-	reader, _, err := cli.CopyFromContainer(ctx, containerID, cleanTarget)
-	if err != nil {
-		return nil, err
-	}
-	defer reader.Close()
-
-	tarReader := tar.NewReader(reader)
-	files := []FileEntry{}
-	seen := make(map[string]bool)
-
-	prefix := strings.TrimPrefix(cleanTarget, "/")
-	if prefix != "" && !strings.HasSuffix(prefix, "/") {
-		prefix += "/"
-	}
-
-	for {
-		header, err := tarReader.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			break
-		}
-
-		rawName := strings.TrimPrefix(header.Name, "/")
-		if rawName == "" || rawName == "." {
-			continue
-		}
-
-		relPath := rawName
-		if prefix != "" && strings.HasPrefix(rawName, prefix) {
-			relPath = strings.TrimPrefix(rawName, prefix)
-		} else if prefix != "" && rawName == strings.TrimSuffix(prefix, "/") {
-			// Target folder itself
-			continue
-		}
-
-		relPath = strings.Trim(relPath, "/")
-		if relPath == "" {
-			continue
-		}
-
-		parts := strings.Split(relPath, "/")
-		childName := parts[0]
-		if seen[childName] {
-			continue
-		}
-		seen[childName] = true
-
-		isDir := header.Typeflag == tar.TypeDir || len(parts) > 1
-		modeStr := header.FileInfo().Mode().String()
-
-		files = append(files, FileEntry{
-			Name:    childName,
-			Size:    header.Size,
-			Mode:    modeStr,
-			ModTime: header.ModTime.Format("2006-01-02 15:04"),
-			IsDir:   isDir,
-		})
-	}
-
-	sort.Slice(files, func(i, j int) bool {
-		if files[i].IsDir != files[j].IsDir {
-			return files[i].IsDir
-		}
-		return strings.ToLower(files[i].Name) < strings.ToLower(files[j].Name)
-	})
-
-	return files, nil
-}
-
-// handleListFiles lists files in a container with native archive fallback for scratch/distroless containers
-func (a *Agent) handleListFiles(w http.ResponseWriter, r *http.Request) {
-	id := r.URL.Query().Get("id")
-	if id == "" {
-		http.Error(w, "Missing container ID", http.StatusBadRequest)
-		return
-	}
-
-	targetPath := r.URL.Query().Get("path")
-	if targetPath == "" {
-		targetPath = "/"
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-
-	// Try standard "ls -lan" first
-	execConfig := types.ExecConfig{
-		AttachStdout: true,
-		AttachStderr: true,
-		Cmd:          []string{"ls", "-lan", targetPath},
-	}
-
-	execIDResp, err := a.dockerClient().ContainerExecCreate(context.Background(), id, execConfig)
-	if err == nil {
-		resp, attachErr := a.dockerClient().ContainerExecAttach(context.Background(), execIDResp.ID, types.ExecStartCheck{})
-		if attachErr == nil {
-			defer resp.Close()
-			var outBuf bytes.Buffer
-			var errBuf bytes.Buffer
-			_, _ = stdcopy.StdCopy(&outBuf, &errBuf, resp.Reader)
-
-			outStr := outBuf.String()
-			errStr := errBuf.String()
-
-			lsFailed := strings.Contains(outStr, "OCI runtime exec failed") ||
-				strings.Contains(outStr, "executable file not found in $PATH") ||
-				strings.Contains(errStr, "executable file not found in $PATH") ||
-				strings.Contains(errStr, "OCI runtime exec failed")
-
-			if !lsFailed {
-				files := []FileEntry{}
-				lines := strings.Split(outStr, "\n")
-
-				for _, line := range lines {
-					line = strings.TrimSpace(line)
-					if line == "" || strings.HasPrefix(line, "total") {
-						continue
-					}
-
-					fields := strings.Fields(line)
-					if len(fields) < 9 || !isValidFileMode(fields[0]) {
-						continue
-					}
-
-					mode := fields[0]
-					isDir := strings.HasPrefix(mode, "d")
-					name := strings.Join(fields[8:], " ")
-					modTime := strings.Join(fields[5:8], " ")
-
-					var size int64
-					if parsed, err := strconv.ParseInt(fields[4], 10, 64); err == nil {
-						size = parsed
-					}
-
-					files = append(files, FileEntry{
-						Name:    name,
-						Size:    size,
-						Mode:    mode,
-						ModTime: modTime,
-						IsDir:   isDir,
-					})
-				}
-
-				if len(files) > 0 {
-					json.NewEncoder(w).Encode(files)
-					return
-				}
-			}
-		}
-	}
-
-	// Fallback for scratch/distroless containers via Docker native Archive API
-	archiveFiles, archiveErr := listContainerFilesViaArchive(context.Background(), a.dockerClient(), id, targetPath)
-	if archiveErr != nil {
-		http.Error(w, archiveErr.Error(), http.StatusBadRequest)
-		return
-	}
-
-	json.NewEncoder(w).Encode(archiveFiles)
-}
-
-// handleDownloadFile streams a file or directory tarball from container
-func (a *Agent) handleDownloadFile(w http.ResponseWriter, r *http.Request) {
-	id := r.URL.Query().Get("id")
-	targetPath := r.URL.Query().Get("path")
-	if id == "" || targetPath == "" {
-		http.Error(w, "Missing container ID or path", http.StatusBadRequest)
-		return
-	}
-
-	reader, _, err := a.dockerClient().CopyFromContainer(context.Background(), id, targetPath)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	defer reader.Close()
-
-	w.Header().Set("Content-Type", "application/x-tar")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s.tar\"", filepath.Base(targetPath)))
-	_, _ = io.Copy(w, reader)
-}
-
-// handleUploadFile extracts uploaded file into container via tar archive stream
-func (a *Agent) handleUploadFile(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	id := r.URL.Query().Get("id")
-	targetDir := r.URL.Query().Get("path")
-	if id == "" {
-		http.Error(w, "Missing container ID", http.StatusBadRequest)
-		return
-	}
-	if targetDir == "" {
-		targetDir = "/"
-	}
-
-	var fileHeaderName string
-	var fileContent []byte
-
-	// Hard-cap the request body so a client cannot stream an unbounded upload
-	// (multipart parsing buffers to disk; the direct-body fallback reads it all).
-	r.Body = http.MaxBytesReader(w, r.Body, 110<<20)
-
-	// Try parsing multipart form first (up to 100MB)
-	err := r.ParseMultipartForm(100 << 20)
-	if err == nil && r.MultipartForm != nil && len(r.MultipartForm.File) > 0 {
-		for _, headers := range r.MultipartForm.File {
-			if len(headers) > 0 {
-				fileHeaderName = filepath.Base(headers[0].Filename)
-				var file multipart.File
-				file, err = headers[0].Open()
-				if err != nil {
-					http.Error(w, fmt.Sprintf("Failed to open uploaded file: %v", err), http.StatusBadRequest)
-					return
-				}
-				fileContent, err = io.ReadAll(file)
-				file.Close()
-				if err != nil {
-					http.Error(w, fmt.Sprintf("Failed to read file: %v", err), http.StatusInternalServerError)
-					return
-				}
-				break
-			}
-		}
-	} else {
-		// Fallback: direct body upload with ?filename=
-		fileHeaderName = r.URL.Query().Get("filename")
-		if fileHeaderName == "" {
-			fileHeaderName = "upload.bin"
-		}
-		fileHeaderName = filepath.Base(fileHeaderName)
-		fileContent, err = io.ReadAll(r.Body)
-		if err != nil {
-			http.Error(w, fmt.Sprintf("Failed to read body: %v", err), http.StatusInternalServerError)
-			return
-		}
-	}
-
-	if len(fileHeaderName) == 0 || len(fileContent) == 0 {
-		http.Error(w, "No file content uploaded", http.StatusBadRequest)
-		return
-	}
-
-	// Package file into a TAR archive in-memory
-	var tarBuf bytes.Buffer
-	tw := tar.NewWriter(&tarBuf)
-
-	header := &tar.Header{
-		Name:    fileHeaderName,
-		Mode:    0644,
-		Size:    int64(len(fileContent)),
-		ModTime: time.Now(),
-	}
-
-	if err := tw.WriteHeader(header); err != nil {
-		http.Error(w, fmt.Sprintf("Failed to write tar header: %v", err), http.StatusInternalServerError)
-		return
-	}
-	if _, err := tw.Write(fileContent); err != nil {
-		http.Error(w, fmt.Sprintf("Failed to write tar body: %v", err), http.StatusInternalServerError)
-		return
-	}
-	if err := tw.Close(); err != nil {
-		http.Error(w, fmt.Sprintf("Failed to finalize tar: %v", err), http.StatusInternalServerError)
-		return
-	}
-
-	// Copy into container
-	err = a.dockerClient().CopyToContainer(
-		context.Background(),
-		id,
-		targetDir,
-		&tarBuf,
-		types.CopyToContainerOptions{
-			AllowOverwriteDirWithFile: true,
-		},
-	)
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Docker CopyToContainer failed: %v", err), http.StatusInternalServerError)
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"status":   "success",
-		"message":  fmt.Sprintf("File %s successfully uploaded to %s", fileHeaderName, targetDir),
-		"filename": fileHeaderName,
-		"size":     len(fileContent),
-	})
-}
-
 // UpdateContainerRequest holds resource constraints and restart policies for live container tuning
 type UpdateContainerRequest struct {
 	Memory        int64  `json:"memory"`         // In bytes, 0 for unlimited
@@ -545,164 +110,6 @@ type UpdateContainerRequest struct {
 	CPUPeriod     int64  `json:"cpu_period"`     // Microseconds period (e.g. 100000)
 	NanoCPUs      int64  `json:"nano_cpus"`      // CPU quota in units of 10^-9 CPUs
 	RestartPolicy string `json:"restart_policy"` // "no", "always", "unless-stopped", "on-failure"
-}
-
-// handleUpdateContainer dynamically updates container resources (docker update) without container recreation
-func (a *Agent) handleUpdateContainer(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	id := r.URL.Query().Get("id")
-	if id == "" {
-		http.Error(w, "Missing container ID", http.StatusBadRequest)
-		return
-	}
-
-	var req UpdateContainerRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, fmt.Sprintf("Invalid update payload: %v", err), http.StatusBadRequest)
-		return
-	}
-
-	updateConfig := container.UpdateConfig{
-		Resources: container.Resources{
-			Memory:     req.Memory,
-			MemorySwap: req.MemorySwap,
-			CPUShares:  req.CPUShares,
-			CPUQuota:   req.CPUQuota,
-			CPUPeriod:  req.CPUPeriod,
-			NanoCPUs:   req.NanoCPUs,
-		},
-	}
-
-	if req.RestartPolicy != "" {
-		updateConfig.RestartPolicy = container.RestartPolicy{
-			Name: container.RestartPolicyMode(req.RestartPolicy),
-		}
-	}
-
-	resp, err := a.dockerClient().ContainerUpdate(context.Background(), id, updateConfig)
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Failed to update container: %v", err), http.StatusInternalServerError)
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"status":   "success",
-		"warnings": resp.Warnings,
-		"message":  "Container resources updated successfully",
-	})
-}
-
-// handleStreamLogs streams container logs via WebSocket
-func (a *Agent) handleStreamLogs(w http.ResponseWriter, r *http.Request) {
-	id := r.URL.Query().Get("id")
-	if id == "" {
-		http.Error(w, "Missing container ID", http.StatusBadRequest)
-		return
-	}
-
-	tail := r.URL.Query().Get("tail")
-	if tail == "" {
-		tail = "100"
-	}
-	since := r.URL.Query().Get("since")
-
-	// Upgrade to WebSocket first — any error before this sends a plain HTTP error
-	ws, err := a.websocketUpgrader().Upgrade(w, r, nil)
-	if err != nil {
-		log.Printf("Upgrade error: %v", err)
-		return
-	}
-	defer ws.Close()
-	// Logs relay only reads occasional client control messages.
-	ws.SetReadLimit(1 << 20)
-
-	// Create log stream options
-	opts := container.LogsOptions{
-		ShowStdout: true,
-		ShowStderr: true,
-		Follow:     true,
-		Tail:       tail,
-		Timestamps: true,
-		Since:      since,
-	}
-
-	// Connect to Docker logs
-	reader, err := a.dockerClient().ContainerLogs(context.Background(), id, opts)
-	if err != nil {
-		ws.WriteMessage(websocket.TextMessage, []byte("Error getting logs: "+err.Error()))
-		return
-	}
-	defer reader.Close()
-
-	// Multiplex stdout/stderr into the WebSocket
-	// Using a custom writer that strips headers if strictly needed,
-	// but stdcopy is for writing to two streams.
-	// For simple text streaming, we can just read the stdcopy frame headers and payload.
-	// Or closer: use stdcopy to write to our WS Writer.
-
-	wsWriter := &WSWriter{Conn: ws}
-
-	// stdcopy.StdCopy demultiplexes the stream.
-	// We want to merge them into the websocket.
-	_, err = stdcopy.StdCopy(wsWriter, wsWriter, reader)
-	if err != nil && !isExpectedDisconnect(err) {
-		log.Printf("Stream error: %v", err)
-	}
-}
-
-// handleStreamStats streams container stats via WebSocket
-func (a *Agent) handleStreamStats(w http.ResponseWriter, r *http.Request) {
-	id := r.URL.Query().Get("id")
-	if id == "" {
-		http.Error(w, "Missing container ID", http.StatusBadRequest)
-		return
-	}
-
-	ws, err := a.websocketUpgrader().Upgrade(w, r, nil)
-	if err != nil {
-		log.Printf("Upgrade error: %v", err)
-		return
-	}
-	defer ws.Close()
-	// Stats relay only reads occasional client control messages.
-	ws.SetReadLimit(1 << 20)
-
-	stats, err := a.dockerClient().ContainerStats(context.Background(), id, true)
-	if err != nil {
-		ws.WriteMessage(websocket.TextMessage, []byte("Error getting stats: "+err.Error()))
-		return
-	}
-	defer stats.Body.Close()
-
-	// Stats are streamed as JSON objects
-	wsWriter := &WSWriter{Conn: ws}
-	_, err = io.Copy(wsWriter, stats.Body)
-	if err != nil && !isExpectedDisconnect(err) {
-		log.Printf("Stats stream error: %v", err)
-	}
-}
-
-// handleInspectContainer returns detailed container info
-func (a *Agent) handleInspectContainer(w http.ResponseWriter, r *http.Request) {
-	id := r.URL.Query().Get("id")
-	if id == "" {
-		http.Error(w, "Missing ID", http.StatusBadRequest)
-		return
-	}
-
-	info, err := a.dockerClient().ContainerInspect(context.Background(), id)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusNotFound)
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(info)
 }
 
 func sanitizeImageID(rawID string) string {
@@ -719,315 +126,6 @@ func sanitizeImageID(rawID string) string {
 		}
 	}
 	return strings.TrimSpace(id)
-}
-
-// handleInspectImage returns detailed image info
-func (a *Agent) handleInspectImage(w http.ResponseWriter, r *http.Request) {
-	id := sanitizeImageID(r.URL.Query().Get("id"))
-	if id == "" {
-		http.Error(w, "Missing ID", http.StatusBadRequest)
-		return
-	}
-
-	info, _, err := a.dockerClient().ImageInspectWithRaw(context.Background(), id)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusNotFound)
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(info)
-}
-
-// handleInspectNetwork returns detailed network info
-func (a *Agent) handleInspectNetwork(w http.ResponseWriter, r *http.Request) {
-	id := r.URL.Query().Get("id")
-	if id == "" {
-		http.Error(w, "Missing ID", http.StatusBadRequest)
-		return
-	}
-
-	info, err := a.dockerClient().NetworkInspect(context.Background(), id, types.NetworkInspectOptions{})
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusNotFound)
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(info)
-}
-
-// handleInspectVolume returns detailed volume info
-func (a *Agent) handleInspectVolume(w http.ResponseWriter, r *http.Request) {
-	name := r.URL.Query().Get("name")
-	if name == "" {
-		http.Error(w, "Missing name", http.StatusBadRequest)
-		return
-	}
-
-	info, err := a.dockerClient().VolumeInspect(context.Background(), name)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusNotFound)
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(info)
-}
-
-// handleSystemDF returns system disk usage
-func (a *Agent) handleSystemDF(w http.ResponseWriter, r *http.Request) {
-	usage, err := a.dockerClient().DiskUsage(context.Background(), types.DiskUsageOptions{})
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(usage)
-}
-
-// handlePruneContainers removes stopped containers
-func (a *Agent) handlePruneContainers(w http.ResponseWriter, r *http.Request) {
-	report, err := a.dockerClient().ContainersPrune(context.Background(), filters.Args{})
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{
-		"containers_deleted": report.ContainersDeleted,
-		"space_reclaimed":    report.SpaceReclaimed,
-	})
-}
-
-// handlePruneImages removes unused images (both dangling layers and unreferenced tagged images)
-func (a *Agent) handlePruneImages(w http.ResponseWriter, r *http.Request) {
-	pruneFilters := filters.NewArgs()
-	danglingParam := r.URL.Query().Get("dangling")
-	if danglingParam == "true" || danglingParam == "1" {
-		pruneFilters.Add("dangling", "true")
-	} else {
-		// By default or with all=true, prune all unused images not in use by containers
-		pruneFilters.Add("dangling", "false")
-	}
-
-	report, err := a.dockerClient().ImagesPrune(context.Background(), pruneFilters)
-	if err != nil {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusBadRequest)
-		json.NewEncoder(w).Encode(map[string]any{"error": err.Error()})
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{
-		"images_deleted":  report.ImagesDeleted,
-		"space_reclaimed": report.SpaceReclaimed,
-	})
-}
-
-// handlePruneVolumes removes unused volumes
-func (a *Agent) handlePruneVolumes(w http.ResponseWriter, r *http.Request) {
-	report, err := a.dockerClient().VolumesPrune(context.Background(), filters.Args{})
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{
-		"volumes_deleted": report.VolumesDeleted,
-		"space_reclaimed": report.SpaceReclaimed,
-	})
-}
-
-// handlePruneNetworks removes unused networks
-func (a *Agent) handlePruneNetworks(w http.ResponseWriter, r *http.Request) {
-	report, err := a.dockerClient().NetworksPrune(context.Background(), filters.Args{})
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{
-		"networks_deleted": report.NetworksDeleted,
-	})
-}
-
-// handleSystemPrune removes all unused containers, images, networks, and volumes
-func (a *Agent) handleSystemPrune(w http.ResponseWriter, r *http.Request) {
-	ctx := context.Background()
-	results := map[string]any{}
-
-	if cr, err := a.dockerClient().ContainersPrune(ctx, filters.Args{}); err == nil {
-		results["containers_deleted"] = cr.ContainersDeleted
-		results["containers_space"] = cr.SpaceReclaimed
-	}
-	if ir, err := a.dockerClient().ImagesPrune(ctx, filters.Args{}); err == nil {
-		results["images_deleted"] = ir.ImagesDeleted
-		results["images_space"] = ir.SpaceReclaimed
-	}
-	if vr, err := a.dockerClient().VolumesPrune(ctx, filters.Args{}); err == nil {
-		results["volumes_deleted"] = vr.VolumesDeleted
-		results["volumes_space"] = vr.SpaceReclaimed
-	}
-	if nr, err := a.dockerClient().NetworksPrune(ctx, filters.Args{}); err == nil {
-		results["networks_deleted"] = nr.NetworksDeleted
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(results)
-}
-
-func (a *Agent) handleDuplicateNetwork(w http.ResponseWriter, r *http.Request) {
-	id := r.URL.Query().Get("id")
-	if id == "" {
-		http.Error(w, "Missing ID", http.StatusBadRequest)
-		return
-	}
-
-	ctx := context.Background()
-	source, err := a.dockerClient().NetworkInspect(ctx, id, types.NetworkInspectOptions{})
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusNotFound)
-		return
-	}
-
-	ipam := network.IPAM{
-		Driver: source.IPAM.Driver,
-	}
-
-	options := make(map[string]string)
-	for k, v := range source.Options {
-		if k != "com.docker.network.bridge.name" {
-			options[k] = v
-		}
-	}
-
-	createOpts := types.NetworkCreate{
-		CheckDuplicate: true,
-		Driver:         source.Driver,
-		Scope:          source.Scope,
-		EnableIPv6:     source.EnableIPv6,
-		IPAM:           &ipam,
-		Internal:       source.Internal,
-		Attachable:     source.Attachable,
-		Ingress:        source.Ingress,
-		ConfigOnly:     source.ConfigOnly,
-		Options:        options,
-		Labels:         source.Labels,
-	}
-
-	newName := source.Name + "-copy"
-
-	resp, err := a.dockerClient().NetworkCreate(ctx, newName, createOpts)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(resp)
-}
-
-func (a *Agent) handleConnectNetwork(w http.ResponseWriter, r *http.Request) {
-	id := r.URL.Query().Get("id")
-	if id == "" {
-		http.Error(w, "Missing network ID", http.StatusBadRequest)
-		return
-	}
-
-	var req struct {
-		ContainerID string `json:"container_id"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		log.Printf("ConnectNetwork: invalid body: %v", err)
-		http.Error(w, "Invalid body", http.StatusBadRequest)
-		return
-	}
-	log.Printf("ConnectNetwork: connecting container %s to network %s", req.ContainerID, id)
-
-	err := a.dockerClient().NetworkConnect(context.Background(), id, req.ContainerID, nil)
-	if err != nil {
-		log.Printf("ConnectNetwork: failed: %v", err)
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	w.WriteHeader(http.StatusOK)
-}
-
-// handleStartContainer starts a container
-func (a *Agent) handleStartContainer(w http.ResponseWriter, r *http.Request) {
-	id := r.URL.Query().Get("id")
-	if id == "" {
-		http.Error(w, "Missing ID", http.StatusBadRequest)
-		return
-	}
-	if a.runtime == nil {
-		http.Error(w, conmanruntime.ErrNotSupported.Error(), http.StatusNotImplemented)
-		return
-	}
-	if err := a.runtime.ContainerStart(r.Context(), id); err != nil {
-		status := http.StatusInternalServerError
-		if errors.Is(err, conmanruntime.ErrNotSupported) {
-			status = http.StatusNotImplemented
-		}
-		http.Error(w, err.Error(), status)
-		return
-	}
-	w.WriteHeader(http.StatusOK)
-}
-
-// handleStopContainer stops a container with system protection
-func (a *Agent) handleStopContainer(w http.ResponseWriter, r *http.Request) {
-	id := r.URL.Query().Get("id")
-	if id == "" {
-		http.Error(w, "Missing ID", http.StatusBadRequest)
-		return
-	}
-	if a.runtime == nil {
-		http.Error(w, conmanruntime.ErrNotSupported.Error(), http.StatusNotImplemented)
-		return
-	}
-
-	// Protect Conman's own containers from being stopped from the panel
-	if info, err := a.runtime.InspectContainer(r.Context(), id); err == nil && info != nil {
-		if isConmanProtectedContainer(info.Name, info.Image) {
-			http.Error(w, "Cannot stop Conman core system container from within the panel", http.StatusForbidden)
-			return
-		}
-	}
-
-	if err := a.runtime.ContainerStop(r.Context(), id, nil); err != nil {
-		status := http.StatusInternalServerError
-		if errors.Is(err, conmanruntime.ErrNotSupported) {
-			status = http.StatusNotImplemented
-		}
-		http.Error(w, err.Error(), status)
-		return
-	}
-	w.WriteHeader(http.StatusOK)
-}
-
-// handleRestartContainer restarts a container
-func (a *Agent) handleRestartContainer(w http.ResponseWriter, r *http.Request) {
-	id := r.URL.Query().Get("id")
-	if id == "" {
-		http.Error(w, "Missing ID", http.StatusBadRequest)
-		return
-	}
-	if a.runtime == nil {
-		http.Error(w, conmanruntime.ErrNotSupported.Error(), http.StatusNotImplemented)
-		return
-	}
-	if err := a.runtime.ContainerRestart(r.Context(), id, nil); err != nil {
-		status := http.StatusInternalServerError
-		if errors.Is(err, conmanruntime.ErrNotSupported) {
-			status = http.StatusNotImplemented
-		}
-		http.Error(w, err.Error(), status)
-		return
-	}
-	w.WriteHeader(http.StatusOK)
 }
 
 func isConmanProtectedContainer(name string, imageStr string) bool {
@@ -1064,222 +162,6 @@ func isConmanProtectedImage(id string, tags []string) bool {
 	}
 	cleanID := strings.ToLower(id)
 	return strings.Contains(cleanID, "conman-server") || strings.Contains(cleanID, "conman-agent")
-}
-
-// handleRemoveContainer removes a container with system protection
-func (a *Agent) handleRemoveContainer(w http.ResponseWriter, r *http.Request) {
-	id := r.URL.Query().Get("id")
-	if id == "" {
-		http.Error(w, "Missing ID", http.StatusBadRequest)
-		return
-	}
-	if a.runtime == nil {
-		http.Error(w, conmanruntime.ErrNotSupported.Error(), http.StatusNotImplemented)
-		return
-	}
-
-	// Protect Conman's own containers from self-destruction
-	if info, err := a.runtime.InspectContainer(r.Context(), id); err == nil && info != nil {
-		if isConmanProtectedContainer(info.Name, info.Image) {
-			http.Error(w, "Cannot remove Conman core system container from within the panel", http.StatusForbidden)
-			return
-		}
-	}
-
-	// Force remove? Usually good for UI.
-	err := a.runtime.RemoveContainer(r.Context(), id, true)
-	if err != nil {
-		status := http.StatusInternalServerError
-		if errors.Is(err, conmanruntime.ErrNotSupported) {
-			status = http.StatusNotImplemented
-		}
-		http.Error(w, err.Error(), status)
-		return
-	}
-
-	w.WriteHeader(http.StatusOK)
-}
-
-// handleRemoveImage removes an image with system protection
-func (a *Agent) handleRemoveImage(w http.ResponseWriter, r *http.Request) {
-	id := sanitizeImageID(r.URL.Query().Get("id"))
-	if id == "" {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusBadRequest)
-		json.NewEncoder(w).Encode(map[string]string{"error": "Missing image ID"})
-		return
-	}
-
-	// Protect Conman's own images from removal
-	if info, _, err := a.dockerClient().ImageInspectWithRaw(context.Background(), id); err == nil {
-		if isConmanProtectedImage(info.ID, info.RepoTags) {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusForbidden)
-			json.NewEncoder(w).Encode(map[string]string{"error": "Cannot remove Conman core system image from within the panel"})
-			return
-		}
-	}
-
-	_, err := a.dockerClient().ImageRemove(context.Background(), id, image.RemoveOptions{Force: true})
-	if err != nil {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusBadRequest)
-		errMsg := err.Error()
-		if strings.Contains(strings.ToLower(errMsg), "used by running container") || strings.Contains(strings.ToLower(errMsg), "is being used") {
-			errMsg = "Image is currently in use by one or more active containers. Stop and remove the containers first."
-		}
-		json.NewEncoder(w).Encode(map[string]string{"error": errMsg})
-		return
-	}
-
-	w.WriteHeader(http.StatusOK)
-}
-
-// handleRemoveNetwork removes a network
-func (a *Agent) handleRemoveNetwork(w http.ResponseWriter, r *http.Request) {
-	id := r.URL.Query().Get("id")
-	if id == "" {
-		http.Error(w, "Missing ID", http.StatusBadRequest)
-		return
-	}
-
-	// Inspect network to prevent deleting predefined Docker networks
-	info, err := a.dockerClient().NetworkInspect(context.Background(), id, types.NetworkInspectOptions{})
-	if err == nil {
-		netName := strings.ToLower(strings.TrimSpace(info.Name))
-		if netName == "bridge" || netName == "host" || netName == "none" || info.Driver == "null" || info.Driver == "host" {
-			http.Error(w, fmt.Sprintf("Predefined Docker network '%s' cannot be removed", info.Name), http.StatusBadRequest)
-			return
-		}
-	}
-
-	err = a.dockerClient().NetworkRemove(context.Background(), id)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-
-	w.WriteHeader(http.StatusOK)
-}
-
-// handleRemoveVolume removes a volume
-func (a *Agent) handleRemoveVolume(w http.ResponseWriter, r *http.Request) {
-	name := r.URL.Query().Get("name")
-	if name == "" {
-		http.Error(w, "Missing name", http.StatusBadRequest)
-		return
-	}
-
-	err := a.dockerClient().VolumeRemove(context.Background(), name, true)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	w.WriteHeader(http.StatusOK)
-}
-
-// handleCheckImageUpdate checks if a newer version of the image is available
-func (a *Agent) handleCheckImageUpdate(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	id := sanitizeImageID(r.URL.Query().Get("id"))
-	if id == "" {
-		json.NewEncoder(w).Encode(map[string]interface{}{
-			"update_available": false,
-			"error":            "Missing image ID",
-		})
-		return
-	}
-
-	// Inspect local image to get repo tag
-	info, _, err := a.dockerClient().ImageInspectWithRaw(context.Background(), id)
-	if err != nil {
-		json.NewEncoder(w).Encode(map[string]interface{}{
-			"update_available": false,
-			"error":            fmt.Sprintf("Failed to inspect image: %v", err),
-		})
-		return
-	}
-
-	if len(info.RepoTags) == 0 {
-		json.NewEncoder(w).Encode(map[string]interface{}{
-			"update_available": false,
-			"error":            "Image has no repository tags",
-		})
-		return
-	}
-
-	tag := info.RepoTags[0]
-	if tag == "<none>:<none>" || strings.HasPrefix(tag, "<none>") {
-		json.NewEncoder(w).Encode(map[string]interface{}{
-			"update_available": false,
-			"error":            "Untagged image layer",
-		})
-		return
-	}
-
-	parts := strings.Split(tag, ":")
-	if len(parts) == 1 {
-		tag = parts[0] + ":latest"
-	}
-
-	dist, err := a.dockerClient().DistributionInspect(context.Background(), tag, "")
-	if err != nil {
-		json.NewEncoder(w).Encode(map[string]interface{}{
-			"update_available": false,
-			"current_tag":      tag,
-			"error":            fmt.Sprintf("Registry check: %v", err),
-		})
-		return
-	}
-
-	remoteDigest := dist.Descriptor.Digest.String()
-	updateAvailable := true
-
-	for _, localDigest := range info.RepoDigests {
-		if strings.Contains(localDigest, remoteDigest) {
-			updateAvailable = false
-			break
-		}
-	}
-
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"update_available": updateAvailable,
-		"current_tag":      tag,
-		"available_tag":    tag,
-		"remote_digest":    remoteDigest,
-	})
-}
-
-// handlePullImage pulls a docker image
-func (a *Agent) handlePullImage(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Image string `json:"image"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "Invalid request body", http.StatusBadRequest)
-		return
-	}
-
-	if req.Image == "" {
-		http.Error(w, "Missing image name", http.StatusBadRequest)
-		return
-	}
-
-	// Pull the image
-	// Note: ImagePull usually streams output.
-	out, err := a.dockerClient().ImagePull(context.Background(), req.Image, image.PullOptions{})
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Failed to pull image: %v", err), http.StatusInternalServerError)
-		return
-	}
-	defer out.Close()
-
-	// Stream output to client
-	w.Header().Set("Content-Type", "application/json") // Docker pull output is effectively a stream of JSON objects
-	if _, err := io.Copy(w, out); err != nil {
-		log.Printf("Error streaming pull output: %v", err)
-	}
 }
 
 // -- Stack Management Handlers --
@@ -1332,117 +214,6 @@ func stackDirForConfig(configPath string) string {
 		return configPath[:idx]
 	}
 	return configPath
-}
-
-func (a *Agent) handleListStacks(w http.ResponseWriter, r *http.Request) {
-	containers, err := a.dockerClient().ContainerList(context.Background(), container.ListOptions{All: true})
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Failed to list containers: %v", err), http.StatusInternalServerError)
-		return
-	}
-
-	type Stack struct {
-		Name        string `json:"Name"`
-		Status      string `json:"Status"`
-		Services    int    `json:"Services"`
-		ConfigFiles string `json:"ConfigFiles"`
-	}
-
-	stacks := make(map[string]*Stack)
-
-	for _, c := range containers {
-		projectName := c.Labels["com.docker.compose.project"]
-		if projectName == "" {
-			continue
-		}
-
-		if _, exists := stacks[projectName]; !exists {
-			stacks[projectName] = &Stack{
-				Name:   projectName,
-				Status: "active",
-			}
-		}
-
-		stacks[projectName].Services++
-
-		if c.State != "running" {
-			if stacks[projectName].Status == "active" {
-				stacks[projectName].Status = "partial"
-			}
-		}
-
-		if cfg := c.Labels["com.docker.compose.project.config_files"]; cfg != "" {
-			stacks[projectName].ConfigFiles = cfg
-		}
-	}
-
-	// Persist any newly discovered config paths into the registry.
-	// Prune entries whose directories no longer exist on disk.
-	// If the registry cannot be read (corrupt/unreadable) we must NOT prune
-	// or rewrite it, or a torn write would wipe all known stacks.
-	reg, regErr := a.loadStackRegistry()
-	changed := false
-
-	if regErr != nil {
-		log.Printf("Stack registry unreadable, skipping registry update/prune: %v", regErr)
-	}
-
-	if regErr == nil {
-		// Add newly discovered stacks
-		for name, s := range stacks {
-			if s.ConfigFiles != "" {
-				// Same translation the config endpoint uses, so the list and the
-				// editor never disagree about where a stack's files are.
-				if dir, ok := a.usableStackPath(stackDirForConfig(s.ConfigFiles)); ok {
-					if reg[name] != dir {
-						reg[name] = dir
-						changed = true
-					}
-				}
-			}
-		}
-
-		// Prune stacks whose directories have been deleted
-		for name, dir := range reg {
-			if _, err := os.Stat(dir); err != nil {
-				delete(reg, name)
-				changed = true
-				// Also remove conman-managed copy if it existed
-				a.getStackStorage().DeleteStackDir(name)
-				os.RemoveAll(fmt.Sprintf("/tmp/conman-stacks/%s", name))
-			}
-		}
-
-		if changed {
-			if err := a.saveStackRegistry(reg); err != nil {
-				log.Printf("Failed to save stack registry: %v", err)
-			}
-		}
-	}
-
-	// Include stopped stacks from registry that have no running containers
-	if regErr == nil {
-		for name, dir := range reg {
-			if _, exists := stacks[name]; !exists {
-				stacks[name] = &Stack{
-					Name:        name,
-					Status:      "exited",
-					Services:    0,
-					ConfigFiles: dir,
-				}
-			}
-		}
-	} else {
-		// Registry is unknown; rebuild the view from running containers only.
-	}
-
-	result := make([]*Stack, 0, len(stacks))
-	for _, s := range stacks {
-		result = append(result, s)
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(result)
 }
 
 // resolveStackDir returns the directory for a stack by checking the registry,
@@ -1692,274 +463,6 @@ func composeArgs(files stack.ComposeFileSet, subcommand ...string) []string {
 	return append(args, subcommand...)
 }
 
-// handleCreateStack accepts docker-compose content and runs "docker compose up"
-func (a *Agent) handleCreateStack(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Name           string                 `json:"name"`
-		ComposeContent string                 `json:"compose_content"`
-		EnvContent     string                 `json:"env_content"`
-		ExtraFiles     []stack.StackFileEntry `json:"extra_files"`
-		RemoveFiles    []string               `json:"remove_files"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "Invalid request body", http.StatusBadRequest)
-		return
-	}
-
-	if req.Name == "" || req.ComposeContent == "" {
-		http.Error(w, "Name and ComposeContent are required", http.StatusBadRequest)
-		return
-	}
-
-	if !stack.ValidStackName(req.Name) {
-		http.Error(w, "Invalid stack name: only [A-Za-z0-9._-] characters are allowed", http.StatusBadRequest)
-		return
-	}
-
-	// Validate and stage the support-file changes before the compose/env pair is
-	// written. GetStackDir is the same pure function WriteStackFiles uses, so the
-	// directory being staged into is the one the stack is about to occupy; a
-	// request rejected here must leave no trace of either.
-	extraTxn, err := stack.BeginExtraFiles(a.getStackStorage().GetStackDir(req.Name), req.ExtraFiles, req.RemoveFiles)
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Invalid file changes: %v", err), http.StatusBadRequest)
-		return
-	}
-
-	spec, err := a.getStackStorage().WriteStackFiles(req.Name, req.ComposeContent, req.EnvContent, "managed")
-	if err != nil {
-		_ = extraTxn.Rollback()
-		http.Error(w, fmt.Sprintf("Failed to write stack files: %v", err), http.StatusInternalServerError)
-		return
-	}
-	stackDir := spec.Directory
-
-	fileSet := stack.ResolveComposeFiles(stackDir)
-	stack.LogComposeFileWarnings(req.Name, fileSet)
-	cmd := exec.Command("docker", composeArgs(fileSet, "up", "-d")...)
-	cmd.Dir = stackDir
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		_ = extraTxn.Rollback()
-		http.Error(w, fmt.Sprintf("Docker Compose failed: %s\nOutput: %s", err, string(output)), http.StatusInternalServerError)
-		return
-	}
-	if err := extraTxn.Commit(); err != nil {
-		log.Printf("stack %q: deployed, but stale transaction staging could not be cleared: %v", req.Name, err)
-	}
-
-	// Register the stack
-	if err := a.updateStackRegistry(func(reg map[string]string) {
-		reg[req.Name] = stackDir
-	}); err != nil {
-		log.Printf("Failed to update stack registry for %q: %v", req.Name, err)
-	}
-
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(map[string]string{"status": "deployed", "output": string(output)})
-}
-
-// handleUpStack runs "docker compose up -d" on an existing stack
-func (a *Agent) handleUpStack(w http.ResponseWriter, r *http.Request) {
-	name := r.URL.Query().Get("name")
-	if name == "" {
-		http.Error(w, "Missing stack name", http.StatusBadRequest)
-		return
-	}
-	if !stack.ValidStackName(name) {
-		http.Error(w, "Invalid stack name", http.StatusBadRequest)
-		return
-	}
-
-	stackDir := a.resolveStackDir(name)
-	if stackDir == "" {
-		http.Error(w, "Stack directory not found", http.StatusNotFound)
-		return
-	}
-
-	fileSet := stack.ResolveComposeFiles(stackDir)
-	stack.LogComposeFileWarnings(name, fileSet)
-	cmd := exec.Command("docker", composeArgs(fileSet, "up", "-d")...)
-	cmd.Dir = stackDir
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Docker Compose Up failed: %v\nOutput: %s", err, string(output)), http.StatusInternalServerError)
-		return
-	}
-
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(map[string]string{"status": "started", "output": string(output)})
-}
-
-// handleRestartStack runs "docker compose restart" on a stack
-func (a *Agent) handleRestartStack(w http.ResponseWriter, r *http.Request) {
-	name := r.URL.Query().Get("name")
-	if name == "" {
-		http.Error(w, "Missing stack name", http.StatusBadRequest)
-		return
-	}
-	if !stack.ValidStackName(name) {
-		http.Error(w, "Invalid stack name", http.StatusBadRequest)
-		return
-	}
-
-	stackDir := a.resolveStackDir(name)
-	if stackDir == "" {
-		http.Error(w, "Stack directory not found", http.StatusNotFound)
-		return
-	}
-
-	fileSet := stack.ResolveComposeFiles(stackDir)
-	stack.LogComposeFileWarnings(name, fileSet)
-	cmd := exec.Command("docker", composeArgs(fileSet, "restart")...)
-	cmd.Dir = stackDir
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		http.Error(w, fmt.Sprintf("Docker Compose Restart failed: %v\nOutput: %s", err, string(output)), http.StatusInternalServerError)
-		return
-	}
-
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(map[string]string{"status": "restarted", "output": string(output)})
-}
-
-// handleRemoveStack runs "docker compose down"
-func (a *Agent) handleRemoveStack(w http.ResponseWriter, r *http.Request) {
-	name := r.URL.Query().Get("name")
-	if name == "" {
-		http.Error(w, "Missing stack name", http.StatusBadRequest)
-		return
-	}
-	if !stack.ValidStackName(name) {
-		http.Error(w, "Invalid stack name", http.StatusBadRequest)
-		return
-	}
-
-	stackDir := a.resolveStackDir(name)
-	if stackDir != "" {
-		fileSet := stack.ResolveComposeFiles(stackDir)
-		stack.LogComposeFileWarnings(name, fileSet)
-		cmd := exec.Command("docker", composeArgs(fileSet, "down")...)
-		cmd.Dir = stackDir
-		if out, err := cmd.CombinedOutput(); err != nil {
-			http.Error(w, fmt.Sprintf("Docker Compose Down failed: %v\nOutput: %s", err, string(out)), http.StatusInternalServerError)
-			return
-		}
-		// Clean up conman-managed dir (but not external dirs)
-		managed := a.getStackStorage().GetStackDir(name)
-		legacyManaged := fmt.Sprintf("/tmp/conman-stacks/%s", name)
-		if stackDir == managed || stackDir == legacyManaged {
-			a.getStackStorage().DeleteStackDir(name)
-			os.RemoveAll(legacyManaged)
-		}
-	} else {
-		// Fallback: try project-name-based down
-		cmd := exec.Command("docker", "compose", "-p", name, "down")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			http.Error(w, fmt.Sprintf("Stack config not found and generic down failed: %v\nOutput: %s", err, string(out)), http.StatusNotFound)
-			return
-		}
-	}
-
-	// Remove from registry
-	if err := a.updateStackRegistry(func(reg map[string]string) {
-		delete(reg, name)
-	}); err != nil {
-		log.Printf("Failed to update stack registry for %q: %v", name, err)
-	}
-
-	w.WriteHeader(http.StatusOK)
-}
-
-// handleContainerTop returns running processes inside a container
-func (a *Agent) handleContainerTop(w http.ResponseWriter, r *http.Request) {
-	id := r.URL.Query().Get("id")
-	if id == "" {
-		http.Error(w, "Missing ID", http.StatusBadRequest)
-		return
-	}
-	psArgs := r.URL.Query().Get("ps_args")
-	// ps_args is passed to the in-container ps as argv; validate each element
-	// to block option injection and shell metacharacters.
-	var psArgList []string
-	if psArgs != "" {
-		for _, arg := range strings.Fields(psArgs) {
-			if !validatePsArgs(arg) {
-				http.Error(w, "Invalid ps_args", http.StatusBadRequest)
-				return
-			}
-			psArgList = append(psArgList, arg)
-		}
-	}
-
-	var top container.ContainerTopOKBody
-	var err error
-
-	if len(psArgList) > 0 {
-		top, err = a.dockerClient().ContainerTop(context.Background(), id, psArgList)
-	} else {
-		// Try standard -ef first, fallback to default if unsupported
-		top, err = a.dockerClient().ContainerTop(context.Background(), id, []string{"-ef"})
-		if err != nil {
-			top, err = a.dockerClient().ContainerTop(context.Background(), id, nil)
-		}
-	}
-
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(top)
-}
-
-// handleScanImage triggers a Trivy vulnerability scan on an image on the agent node
-func (a *Agent) handleScanImage(w http.ResponseWriter, r *http.Request) {
-	imageRef := r.URL.Query().Get("image")
-	if imageRef == "" {
-		imageRef = r.URL.Query().Get("id")
-	}
-	if imageRef == "" {
-		http.Error(w, "Missing image or id query parameter", http.StatusBadRequest)
-		return
-	}
-	// imageRef lands in the trivy container's argv ("docker run ... image
-	// <ref>"); reject leading dashes / out-of-charset values before exec.
-	if err := validateImageReference(imageRef); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	if err := validateTrivyImageReference(a.cfg.TrivyImage); err != nil {
-		http.Error(w, err.Error(), http.StatusServiceUnavailable)
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
-	defer cancel()
-
-	var stdout, stderr bytes.Buffer
-	// An offline scan reads only the database already mounted in the cache
-	// volume. Without this a disconnected host spends the whole 3-minute
-	// window failing to download a database, which makes "scanning works
-	// air-gapped" a claim we could not make.
-	cmd := exec.CommandContext(ctx, "docker", trivyScanArgs(a.cfg.TrivyImage, imageRef, a.cfg.TrivyOffline)...)
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	if err := cmd.Run(); err != nil {
-		errMsg := stderr.String()
-		if errMsg == "" {
-			errMsg = err.Error()
-		}
-		http.Error(w, fmt.Sprintf("Trivy scan failed: %s", errMsg), http.StatusInternalServerError)
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	w.Write(stdout.Bytes())
-}
-
 // handleStackConfig handles GET and POST/PUT for reading and live-reconciling stack configs
 func (a *Agent) handleStackConfig(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
@@ -2062,7 +565,11 @@ func (a *Agent) handleStackConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		result, err := stack.ReconcileStack(r.Context(), a.getStackStorage(), req)
+		result, err := stack.ReconcileStack(r.Context(), a.getStackStorage(), req, a.composeRunner())
+		if errors.Is(err, conmanruntime.ErrNotSupported) {
+			a.writeRuntimeError(w, r, protocol.CapComposeApply, err, http.StatusUnprocessableEntity)
+			return
+		}
 		if err != nil {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusUnprocessableEntity)
@@ -2086,6 +593,1698 @@ func (a *Agent) handleStackConfig(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+// detectContainerShell returns the first shell from the candidate list that can
+// run `exit 0` inside the container, or "" when none can.
+func (a *Agent) detectContainerShell(ctx context.Context, containerID, preferred string) string {
+	var candidates []string
+	if preferred != "" && preferred != "auto" {
+		// The shell value lands in exec Cmd argv; only the fixed allowlist is
+		// accepted (also enforced at the API boundary in handleStreamExec).
+		if !validateShellArg(preferred) {
+			return ""
+		}
+		candidates = []string{preferred}
+	} else {
+		candidates = append([]string(nil), shellCandidates...)
+	}
+
+	for _, shellCmd := range candidates {
+		probeCtx, cancel := context.WithTimeout(ctx, 400*time.Millisecond)
+		res, err := a.runtime.ExecOnce(probeCtx, containerID, []string{shellCmd, "-c", "exit 0"})
+		cancel()
+		if err != nil {
+			continue
+		}
+		if res.ExitCode == 0 {
+			return shellCmd
+		}
+	}
+	return ""
+}
+
+// handleStreamExec handles interactive container shell
+func (a *Agent) handleStreamExec(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	if id == "" {
+		http.Error(w, "Missing container ID", http.StatusBadRequest)
+		return
+	}
+
+	// Validate the shell parameter at the API boundary, before upgrading:
+	// it lands in exec Cmd argv and must stay within the fixed allowlist.
+	preferredShell := r.URL.Query().Get("shell")
+	if !validateShellArg(preferredShell) {
+		http.Error(w, "Invalid shell", http.StatusBadRequest)
+		return
+	}
+
+	ws, err := a.websocketUpgrader().Upgrade(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer ws.Close()
+	// Client->agent frames are small input/resize JSON messages.
+	ws.SetReadLimit(64 << 10)
+
+	ctx := context.Background()
+	if _, err := a.runtime.InspectContainerDetail(ctx, id); err != nil {
+		if errors.Is(err, conmanruntime.ErrNotSupported) {
+			a.wsRuntimeError(ctx, ws, protocol.CapContainerExec, "", err)
+			return
+		}
+		ws.WriteJSON(map[string]string{"error": "Container not found"})
+		return
+	}
+
+	shellCmd := a.detectContainerShell(ctx, id, preferredShell)
+	if shellCmd == "" {
+		wsWriter := &WSWriter{Conn: ws}
+		msg := "\r\n\x1b[1;33m[Conman] ⚠️ No Shell Found in Container\x1b[0m\r\n\r\n" +
+			"\x1b[90mThis container appears to be built from a \x1b[1;37mscratch\x1b[0;90m or \x1b[1;37mdistroless\x1b[0;90m image without an internal shell (/bin/sh, /bin/bash, /bin/ash).\r\n\r\n" +
+			"Interactive terminal sessions require an installed shell binary inside the container.\r\n" +
+			"Containers packaging standalone static binaries (such as Dozzle, Traefik, or pure Go/Rust images) do not provide a shell.\x1b[0m\r\n\r\n"
+		_, _ = wsWriter.Write([]byte(msg))
+		return
+	}
+
+	session, err := a.runtime.ExecInteractive(ctx, id, []string{shellCmd})
+	if err != nil {
+		if errors.Is(err, conmanruntime.ErrNotSupported) {
+			a.wsRuntimeError(ctx, ws, protocol.CapContainerExec, "", err)
+			return
+		}
+		ws.WriteJSON(map[string]string{"error": err.Error()})
+		return
+	}
+	defer session.Close()
+
+	go func() {
+		wsWriter := &WSWriter{Conn: ws}
+		_, _ = io.Copy(wsWriter, session)
+	}()
+
+	for {
+		_, msg, err := ws.ReadMessage()
+		if err != nil {
+			break
+		}
+
+		var execMsg ExecMessage
+		if err := json.Unmarshal(msg, &execMsg); err != nil {
+			continue
+		}
+
+		if execMsg.Type == "resize" {
+			_ = session.Resize(uint(execMsg.Rows), uint(execMsg.Cols))
+		} else if execMsg.Type == "input" {
+			_, _ = session.Write([]byte(execMsg.Data))
+		}
+	}
+}
+
+// listContainerFilesViaArchive lists a directory from a tar stream of the path,
+// for containers with no shell or ls (scratch and distroless images).
+func listContainerFilesViaArchive(ctx context.Context, rt conmanruntime.ContainerRuntime, containerID, targetPath string) ([]FileEntry, error) {
+	cleanTarget := path.Clean("/" + strings.TrimPrefix(targetPath, "/"))
+	if cleanTarget == "." {
+		cleanTarget = "/"
+	}
+
+	reader, err := rt.DownloadContainerFile(ctx, containerID, cleanTarget)
+	if err != nil {
+		return nil, err
+	}
+	defer reader.Close()
+
+	tarReader := tar.NewReader(reader)
+	files := []FileEntry{}
+	seen := make(map[string]bool)
+
+	prefix := strings.TrimPrefix(cleanTarget, "/")
+	if prefix != "" && !strings.HasSuffix(prefix, "/") {
+		prefix += "/"
+	}
+
+	for {
+		header, err := tarReader.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			break
+		}
+
+		rawName := strings.TrimPrefix(header.Name, "/")
+		if rawName == "" || rawName == "." {
+			continue
+		}
+
+		relPath := rawName
+		if prefix != "" && strings.HasPrefix(rawName, prefix) {
+			relPath = strings.TrimPrefix(rawName, prefix)
+		} else if prefix != "" && rawName == strings.TrimSuffix(prefix, "/") {
+			// Target folder itself
+			continue
+		}
+
+		relPath = strings.Trim(relPath, "/")
+		if relPath == "" {
+			continue
+		}
+
+		parts := strings.Split(relPath, "/")
+		childName := parts[0]
+		if seen[childName] {
+			continue
+		}
+		seen[childName] = true
+
+		isDir := header.Typeflag == tar.TypeDir || len(parts) > 1
+		modeStr := header.FileInfo().Mode().String()
+
+		files = append(files, FileEntry{
+			Name:    childName,
+			Size:    header.Size,
+			Mode:    modeStr,
+			ModTime: header.ModTime.Format("2006-01-02 15:04"),
+			IsDir:   isDir,
+		})
+	}
+
+	sort.Slice(files, func(i, j int) bool {
+		if files[i].IsDir != files[j].IsDir {
+			return files[i].IsDir
+		}
+		return strings.ToLower(files[i].Name) < strings.ToLower(files[j].Name)
+	})
+
+	return files, nil
+}
+
+// handleListFiles lists files in a container with native archive fallback for scratch/distroless containers
+func (a *Agent) handleListFiles(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	if id == "" {
+		http.Error(w, "Missing container ID", http.StatusBadRequest)
+		return
+	}
+
+	targetPath := r.URL.Query().Get("path")
+	if targetPath == "" {
+		targetPath = "/"
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+
+	// Try standard "ls -lan" first
+	ctx := context.Background()
+	res, execErr := a.runtime.ExecOnce(ctx, id, []string{"ls", "-lan", targetPath})
+	if execErr == nil {
+		outStr := string(res.Stdout)
+		errStr := string(res.Stderr)
+
+		lsFailed := strings.Contains(outStr, "OCI runtime exec failed") ||
+			strings.Contains(outStr, "executable file not found in $PATH") ||
+			strings.Contains(errStr, "executable file not found in $PATH") ||
+			strings.Contains(errStr, "OCI runtime exec failed")
+
+		if !lsFailed {
+			files := []FileEntry{}
+			lines := strings.Split(outStr, "\n")
+
+			for _, line := range lines {
+				line = strings.TrimSpace(line)
+				if line == "" || strings.HasPrefix(line, "total") {
+					continue
+				}
+
+				fields := strings.Fields(line)
+				if len(fields) < 9 || !isValidFileMode(fields[0]) {
+					continue
+				}
+
+				mode := fields[0]
+				isDir := strings.HasPrefix(mode, "d")
+				name := strings.Join(fields[8:], " ")
+				modTime := strings.Join(fields[5:8], " ")
+
+				var size int64
+				if parsed, err := strconv.ParseInt(fields[4], 10, 64); err == nil {
+					size = parsed
+				}
+
+				files = append(files, FileEntry{
+					Name:    name,
+					Size:    size,
+					Mode:    mode,
+					ModTime: modTime,
+					IsDir:   isDir,
+				})
+			}
+
+			if len(files) > 0 {
+				json.NewEncoder(w).Encode(files)
+				return
+			}
+		}
+	}
+
+	// Fallback for scratch/distroless containers via the runtime's archive API
+	archiveFiles, archiveErr := listContainerFilesViaArchive(ctx, a.runtime, id, targetPath)
+	if archiveErr != nil {
+		a.writeRuntimeError(w, r, protocol.CapContainerFilesRead, archiveErr, http.StatusBadRequest)
+		return
+	}
+
+	json.NewEncoder(w).Encode(archiveFiles)
+}
+
+// handleDownloadFile streams a file or directory tarball from container
+func (a *Agent) handleDownloadFile(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	targetPath := r.URL.Query().Get("path")
+	if id == "" || targetPath == "" {
+		http.Error(w, "Missing container ID or path", http.StatusBadRequest)
+		return
+	}
+
+	reader, err := a.runtime.DownloadContainerFile(context.Background(), id, targetPath)
+	if err != nil {
+		a.writeRuntimeError(w, r, protocol.CapContainerFilesRead, err, http.StatusInternalServerError)
+		return
+	}
+	defer reader.Close()
+
+	w.Header().Set("Content-Type", "application/x-tar")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s.tar\"", filepath.Base(targetPath)))
+	_, _ = io.Copy(w, reader)
+}
+
+// handleUploadFile extracts uploaded file into container via tar archive stream
+func (a *Agent) handleUploadFile(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	id := r.URL.Query().Get("id")
+	targetDir := r.URL.Query().Get("path")
+	if id == "" {
+		http.Error(w, "Missing container ID", http.StatusBadRequest)
+		return
+	}
+	if targetDir == "" {
+		targetDir = "/"
+	}
+
+	var fileHeaderName string
+	var fileContent []byte
+
+	// Hard-cap the request body so a client cannot stream an unbounded upload
+	// (multipart parsing buffers to disk; the direct-body fallback reads it all).
+	r.Body = http.MaxBytesReader(w, r.Body, 110<<20)
+
+	// Try parsing multipart form first (up to 100MB)
+	err := r.ParseMultipartForm(100 << 20)
+	if err == nil && r.MultipartForm != nil && len(r.MultipartForm.File) > 0 {
+		for _, headers := range r.MultipartForm.File {
+			if len(headers) > 0 {
+				fileHeaderName = filepath.Base(headers[0].Filename)
+				var file multipart.File
+				file, err = headers[0].Open()
+				if err != nil {
+					http.Error(w, fmt.Sprintf("Failed to open uploaded file: %v", err), http.StatusBadRequest)
+					return
+				}
+				fileContent, err = io.ReadAll(file)
+				file.Close()
+				if err != nil {
+					http.Error(w, fmt.Sprintf("Failed to read file: %v", err), http.StatusInternalServerError)
+					return
+				}
+				break
+			}
+		}
+	} else {
+		// Fallback: direct body upload with ?filename=
+		fileHeaderName = r.URL.Query().Get("filename")
+		if fileHeaderName == "" {
+			fileHeaderName = "upload.bin"
+		}
+		fileHeaderName = filepath.Base(fileHeaderName)
+		fileContent, err = io.ReadAll(r.Body)
+		if err != nil {
+			http.Error(w, fmt.Sprintf("Failed to read body: %v", err), http.StatusInternalServerError)
+			return
+		}
+	}
+
+	if len(fileHeaderName) == 0 || len(fileContent) == 0 {
+		http.Error(w, "No file content uploaded", http.StatusBadRequest)
+		return
+	}
+
+	// Package file into a TAR archive in-memory
+	var tarBuf bytes.Buffer
+	tw := tar.NewWriter(&tarBuf)
+
+	header := &tar.Header{
+		Name:    fileHeaderName,
+		Mode:    0644,
+		Size:    int64(len(fileContent)),
+		ModTime: time.Now(),
+	}
+
+	if err := tw.WriteHeader(header); err != nil {
+		http.Error(w, fmt.Sprintf("Failed to write tar header: %v", err), http.StatusInternalServerError)
+		return
+	}
+	if _, err := tw.Write(fileContent); err != nil {
+		http.Error(w, fmt.Sprintf("Failed to write tar body: %v", err), http.StatusInternalServerError)
+		return
+	}
+	if err := tw.Close(); err != nil {
+		http.Error(w, fmt.Sprintf("Failed to finalize tar: %v", err), http.StatusInternalServerError)
+		return
+	}
+
+	// Copy into container
+	err = a.runtime.UploadToContainer(context.Background(), id, targetDir, &tarBuf, true)
+	if err != nil {
+		a.writeRuntimeError(w, r, protocol.CapContainerFilesWrite, err, http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"status":   "success",
+		"message":  fmt.Sprintf("File %s successfully uploaded to %s", fileHeaderName, targetDir),
+		"filename": fileHeaderName,
+		"size":     len(fileContent),
+	})
+}
+
+// handleUpdateContainer dynamically updates container resources (docker update) without container recreation
+func (a *Agent) handleUpdateContainer(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	id := r.URL.Query().Get("id")
+	if id == "" {
+		http.Error(w, "Missing container ID", http.StatusBadRequest)
+		return
+	}
+
+	var req UpdateContainerRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, fmt.Sprintf("Invalid update payload: %v", err), http.StatusBadRequest)
+		return
+	}
+
+	updateConfig := container.UpdateConfig{
+		Resources: container.Resources{
+			Memory:     req.Memory,
+			MemorySwap: req.MemorySwap,
+			CPUShares:  req.CPUShares,
+			CPUQuota:   req.CPUQuota,
+			CPUPeriod:  req.CPUPeriod,
+			NanoCPUs:   req.NanoCPUs,
+		},
+	}
+
+	if req.RestartPolicy != "" {
+		updateConfig.RestartPolicy = container.RestartPolicy{
+			Name: container.RestartPolicyMode(req.RestartPolicy),
+		}
+	}
+
+	resp, err := a.runtime.ContainerUpdate(context.Background(), id, updateConfig)
+	if err != nil {
+		a.writeRuntimeError(w, r, protocol.CapContainerUpdate, fmt.Errorf("Failed to update container: %w", err), http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"status":   "success",
+		"warnings": resp.Warnings,
+		"message":  "Container resources updated successfully",
+	})
+}
+
+// handleStreamLogs streams container logs over a WebSocket, one text frame per
+// line in the form "<RFC3339Nano timestamp> <message>".
+func (a *Agent) handleStreamLogs(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	if id == "" {
+		http.Error(w, "Missing container ID", http.StatusBadRequest)
+		return
+	}
+
+	tail := r.URL.Query().Get("tail")
+	if tail == "" {
+		tail = "100"
+	}
+	since := r.URL.Query().Get("since")
+
+	// Upgrade to WebSocket first — any error before this sends a plain HTTP error
+	ws, err := a.websocketUpgrader().Upgrade(w, r, nil)
+	if err != nil {
+		log.Printf("Upgrade error: %v", err)
+		return
+	}
+	defer ws.Close()
+	// Logs relay only reads occasional client control messages.
+	ws.SetReadLimit(1 << 20)
+
+	ctx := context.Background()
+	stream, err := a.runtime.ContainerLogs(ctx, id, conmanruntime.LogsOptions{
+		Follow:     true,
+		Tail:       tail,
+		Since:      since,
+		Timestamps: true,
+	})
+	if err != nil {
+		a.wsRuntimeError(ctx, ws, protocol.CapContainerLogs, "Error getting logs: ", err)
+		return
+	}
+	defer stream.Close()
+
+	for {
+		line, err := stream.Next()
+		if err != nil {
+			if err != io.EOF && !isExpectedDisconnect(err) {
+				log.Printf("Stream error: %v", err)
+			}
+			return
+		}
+		frame := line.TS.Format(time.RFC3339Nano) + " " + line.Msg + "\n"
+		if err := ws.WriteMessage(websocket.TextMessage, []byte(frame)); err != nil {
+			return
+		}
+	}
+}
+
+// handleStreamStats streams container stats via WebSocket
+func (a *Agent) handleStreamStats(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	if id == "" {
+		http.Error(w, "Missing container ID", http.StatusBadRequest)
+		return
+	}
+
+	ws, err := a.websocketUpgrader().Upgrade(w, r, nil)
+	if err != nil {
+		log.Printf("Upgrade error: %v", err)
+		return
+	}
+	defer ws.Close()
+	// Stats relay only reads occasional client control messages.
+	ws.SetReadLimit(1 << 20)
+
+	ctx := context.Background()
+	stats, err := a.runtime.ContainerStatsStream(ctx, id)
+	if err != nil {
+		a.wsRuntimeError(ctx, ws, protocol.CapContainerStats, "Error getting stats: ", err)
+		return
+	}
+	defer stats.Close()
+
+	// Stats are streamed as JSON objects
+	wsWriter := &WSWriter{Conn: ws}
+	_, err = io.Copy(wsWriter, stats)
+	if err != nil && !isExpectedDisconnect(err) {
+		log.Printf("Stats stream error: %v", err)
+	}
+}
+
+// handleInspectContainer returns detailed container info
+func (a *Agent) handleInspectContainer(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	if id == "" {
+		http.Error(w, "Missing ID", http.StatusBadRequest)
+		return
+	}
+
+	info, err := a.runtime.InspectContainerDetail(context.Background(), id)
+	if err != nil {
+		a.writeRuntimeError(w, r, "", err, http.StatusNotFound)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(info)
+}
+
+// handleInspectImage returns detailed image info
+func (a *Agent) handleInspectImage(w http.ResponseWriter, r *http.Request) {
+	id := sanitizeImageID(r.URL.Query().Get("id"))
+	if id == "" {
+		http.Error(w, "Missing ID", http.StatusBadRequest)
+		return
+	}
+
+	info, err := a.runtime.InspectImageDetail(context.Background(), id)
+	if err != nil {
+		a.writeRuntimeError(w, r, "", err, http.StatusNotFound)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(info)
+}
+
+// handleInspectNetwork returns detailed network info
+func (a *Agent) handleInspectNetwork(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	if id == "" {
+		http.Error(w, "Missing ID", http.StatusBadRequest)
+		return
+	}
+
+	info, err := a.runtime.InspectNetworkDetail(context.Background(), id)
+	if err != nil {
+		a.writeRuntimeError(w, r, protocol.CapNetworkList, err, http.StatusNotFound)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(info)
+}
+
+// handleInspectVolume returns detailed volume info
+func (a *Agent) handleInspectVolume(w http.ResponseWriter, r *http.Request) {
+	name := r.URL.Query().Get("name")
+	if name == "" {
+		http.Error(w, "Missing name", http.StatusBadRequest)
+		return
+	}
+
+	info, err := a.runtime.InspectVolumeDetail(context.Background(), name)
+	if err != nil {
+		a.writeRuntimeError(w, r, protocol.CapVolumeList, err, http.StatusNotFound)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(info)
+}
+
+// handleSystemDF returns system disk usage
+func (a *Agent) handleSystemDF(w http.ResponseWriter, r *http.Request) {
+	usage, err := a.runtime.SystemDiskUsage(context.Background())
+	if err != nil {
+		a.writeRuntimeError(w, r, protocol.CapSystemDF, err, http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(usage)
+}
+
+// handlePruneContainers removes stopped containers
+func (a *Agent) handlePruneContainers(w http.ResponseWriter, r *http.Request) {
+	report, err := a.runtime.PruneContainers(context.Background())
+	if err != nil {
+		a.writeRuntimeError(w, r, protocol.CapContainerPrune, err, http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{
+		"containers_deleted": report.ContainersDeleted,
+		"space_reclaimed":    report.SpaceReclaimed,
+	})
+}
+
+// handlePruneImages removes unused images (both dangling layers and unreferenced tagged images)
+func (a *Agent) handlePruneImages(w http.ResponseWriter, r *http.Request) {
+	pruneFilters := filters.NewArgs()
+	danglingParam := r.URL.Query().Get("dangling")
+	if danglingParam == "true" || danglingParam == "1" {
+		pruneFilters.Add("dangling", "true")
+	} else {
+		// By default or with all=true, prune all unused images not in use by containers
+		pruneFilters.Add("dangling", "false")
+	}
+
+	report, err := a.runtime.PruneImages(context.Background(), pruneFilters)
+	if err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		if errors.Is(err, conmanruntime.ErrNotSupported) {
+			w.WriteHeader(http.StatusNotImplemented)
+			json.NewEncoder(w).Encode(a.notSupportedBody(r.Context(), protocol.CapImagePrune, err))
+			return
+		}
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(map[string]any{"error": err.Error()})
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{
+		"images_deleted":  report.ImagesDeleted,
+		"space_reclaimed": report.SpaceReclaimed,
+	})
+}
+
+// handlePruneVolumes removes unused volumes
+func (a *Agent) handlePruneVolumes(w http.ResponseWriter, r *http.Request) {
+	report, err := a.runtime.PruneVolumes(context.Background())
+	if err != nil {
+		a.writeRuntimeError(w, r, protocol.CapVolumePrune, err, http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{
+		"volumes_deleted": report.VolumesDeleted,
+		"space_reclaimed": report.SpaceReclaimed,
+	})
+}
+
+// handlePruneNetworks removes unused networks
+func (a *Agent) handlePruneNetworks(w http.ResponseWriter, r *http.Request) {
+	report, err := a.runtime.PruneNetworks(context.Background())
+	if err != nil {
+		a.writeRuntimeError(w, r, protocol.CapNetworkPrune, err, http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{
+		"networks_deleted": report.NetworksDeleted,
+	})
+}
+
+// handleSystemPrune removes all unused containers, images, networks, and volumes
+func (a *Agent) handleSystemPrune(w http.ResponseWriter, r *http.Request) {
+	ctx := context.Background()
+	results := map[string]any{}
+
+	if cr, err := a.runtime.PruneContainers(ctx); err == nil {
+		results["containers_deleted"] = cr.ContainersDeleted
+		results["containers_space"] = cr.SpaceReclaimed
+	}
+	if ir, err := a.runtime.PruneImages(ctx, filters.NewArgs()); err == nil {
+		results["images_deleted"] = ir.ImagesDeleted
+		results["images_space"] = ir.SpaceReclaimed
+	}
+	if vr, err := a.runtime.PruneVolumes(ctx); err == nil {
+		results["volumes_deleted"] = vr.VolumesDeleted
+		results["volumes_space"] = vr.SpaceReclaimed
+	}
+	if nr, err := a.runtime.PruneNetworks(ctx); err == nil {
+		results["networks_deleted"] = nr.NetworksDeleted
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(results)
+}
+
+func (a *Agent) handleDuplicateNetwork(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	if id == "" {
+		http.Error(w, "Missing ID", http.StatusBadRequest)
+		return
+	}
+
+	resp, err := a.runtime.DuplicateNetwork(context.Background(), id)
+	if err != nil {
+		a.writeRuntimeError(w, r, protocol.CapNetworkCreate, err, http.StatusInternalServerError)
+		return
+	}
+
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(resp)
+}
+
+func (a *Agent) handleConnectNetwork(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	if id == "" {
+		http.Error(w, "Missing network ID", http.StatusBadRequest)
+		return
+	}
+
+	var req struct {
+		ContainerID string `json:"container_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		log.Printf("ConnectNetwork: invalid body: %v", err)
+		http.Error(w, "Invalid body", http.StatusBadRequest)
+		return
+	}
+	log.Printf("ConnectNetwork: connecting container %s to network %s", req.ContainerID, id)
+
+	err := a.runtime.ConnectContainerToNetwork(context.Background(), req.ContainerID, id)
+	if err != nil {
+		log.Printf("ConnectNetwork: failed: %v", err)
+		a.writeRuntimeError(w, r, protocol.CapNetworkConnect, err, http.StatusInternalServerError)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
+
+// requireRuntimeID reads the required id query parameter and checks the runtime
+// exists. It writes the error response itself and reports whether to continue.
+func (a *Agent) requireRuntimeID(w http.ResponseWriter, r *http.Request) (string, bool) {
+	id := r.URL.Query().Get("id")
+	if id == "" {
+		http.Error(w, "Missing ID", http.StatusBadRequest)
+		return "", false
+	}
+	if a.runtime == nil {
+		a.writeRuntimeError(w, r, "", conmanruntime.ErrNotSupported, http.StatusNotImplemented)
+		return "", false
+	}
+	return id, true
+}
+
+// protectedContainerGuard refuses lifecycle actions on Conman's own containers.
+// It reports whether the caller may continue.
+func (a *Agent) protectedContainerGuard(w http.ResponseWriter, r *http.Request, id, message string) bool {
+	if info, err := a.runtime.InspectContainer(r.Context(), id); err == nil && info != nil {
+		if isConmanProtectedContainer(info.Name, info.Image) {
+			http.Error(w, message, http.StatusForbidden)
+			return false
+		}
+	}
+	return true
+}
+
+// handleStartContainer starts a container
+func (a *Agent) handleStartContainer(w http.ResponseWriter, r *http.Request) {
+	id, ok := a.requireRuntimeID(w, r)
+	if !ok {
+		return
+	}
+	if err := a.runtime.ContainerStart(r.Context(), id); err != nil {
+		a.writeRuntimeError(w, r, protocol.CapContainerStart, err, http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
+// handleStopContainer stops a container with system protection
+func (a *Agent) handleStopContainer(w http.ResponseWriter, r *http.Request) {
+	id, ok := a.requireRuntimeID(w, r)
+	if !ok {
+		return
+	}
+	// Protect Conman's own containers from being stopped from the panel
+	if !a.protectedContainerGuard(w, r, id, "Cannot stop Conman core system container from within the panel") {
+		return
+	}
+	if err := a.runtime.ContainerStop(r.Context(), id, nil); err != nil {
+		a.writeRuntimeError(w, r, protocol.CapContainerStop, err, http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
+// handleKillContainer sends a signal to a container (default SIGKILL, as Docker does).
+func (a *Agent) handleKillContainer(w http.ResponseWriter, r *http.Request) {
+	id, ok := a.requireRuntimeID(w, r)
+	if !ok {
+		return
+	}
+	if !a.protectedContainerGuard(w, r, id, "Cannot kill Conman core system container from within the panel") {
+		return
+	}
+	signal := r.URL.Query().Get("signal")
+	if !validateKillSignal(signal) {
+		http.Error(w, "Invalid signal", http.StatusBadRequest)
+		return
+	}
+	if err := a.runtime.ContainerKill(r.Context(), id, signal); err != nil {
+		a.writeRuntimeError(w, r, protocol.CapContainerKill, err, http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
+// handlePauseContainer freezes a container's processes.
+func (a *Agent) handlePauseContainer(w http.ResponseWriter, r *http.Request) {
+	id, ok := a.requireRuntimeID(w, r)
+	if !ok {
+		return
+	}
+	if !a.protectedContainerGuard(w, r, id, "Cannot pause Conman core system container from within the panel") {
+		return
+	}
+	if err := a.runtime.ContainerPause(r.Context(), id); err != nil {
+		a.writeRuntimeError(w, r, protocol.CapContainerPause, err, http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
+// handleUnpauseContainer resumes a paused container.
+func (a *Agent) handleUnpauseContainer(w http.ResponseWriter, r *http.Request) {
+	id, ok := a.requireRuntimeID(w, r)
+	if !ok {
+		return
+	}
+	if err := a.runtime.ContainerUnpause(r.Context(), id); err != nil {
+		a.writeRuntimeError(w, r, protocol.CapContainerPause, err, http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
+// handleCreateContainer creates a container from a Docker-shaped spec. It does
+// not start it; the response is the Docker create response ({"Id", "Warnings"}).
+func (a *Agent) handleCreateContainer(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if a.runtime == nil {
+		a.writeRuntimeError(w, r, protocol.CapContainerCreate, conmanruntime.ErrNotSupported, http.StatusNotImplemented)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	var spec conmanruntime.ContainerSpec
+	if err := json.NewDecoder(r.Body).Decode(&spec); err != nil {
+		http.Error(w, fmt.Sprintf("Invalid create payload: %v", err), http.StatusBadRequest)
+		return
+	}
+	if spec.Config == nil || spec.Config.Image == "" {
+		http.Error(w, "config.image is required", http.StatusBadRequest)
+		return
+	}
+	if spec.Name != "" && !stack.ValidStackName(spec.Name) {
+		http.Error(w, "Invalid container name: only [A-Za-z0-9._-] characters are allowed", http.StatusBadRequest)
+		return
+	}
+
+	id, err := a.runtime.CreateContainer(r.Context(), spec)
+	if err != nil {
+		a.writeRuntimeError(w, r, protocol.CapContainerCreate, err, http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(container.CreateResponse{ID: id, Warnings: []string{}})
+}
+
+// handleRestartContainer restarts a container
+func (a *Agent) handleRestartContainer(w http.ResponseWriter, r *http.Request) {
+	id, ok := a.requireRuntimeID(w, r)
+	if !ok {
+		return
+	}
+	if err := a.runtime.ContainerRestart(r.Context(), id, nil); err != nil {
+		a.writeRuntimeError(w, r, protocol.CapContainerRestart, err, http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
+// handleRemoveContainer removes a container with system protection
+func (a *Agent) handleRemoveContainer(w http.ResponseWriter, r *http.Request) {
+	id, ok := a.requireRuntimeID(w, r)
+	if !ok {
+		return
+	}
+	// Protect Conman's own containers from self-destruction
+	if !a.protectedContainerGuard(w, r, id, "Cannot remove Conman core system container from within the panel") {
+		return
+	}
+
+	// Force remove? Usually good for UI.
+	err := a.runtime.RemoveContainer(r.Context(), id, true)
+	if err != nil {
+		a.writeRuntimeError(w, r, protocol.CapContainerRemove, err, http.StatusInternalServerError)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
+
+// handleRemoveImage removes an image with system protection
+func (a *Agent) handleRemoveImage(w http.ResponseWriter, r *http.Request) {
+	id := sanitizeImageID(r.URL.Query().Get("id"))
+	if id == "" {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(map[string]string{"error": "Missing image ID"})
+		return
+	}
+
+	// Protect Conman's own images from removal
+	if info, err := a.runtime.InspectImageDetail(r.Context(), id); err == nil {
+		if isConmanProtectedImage(info.ID, info.RepoTags) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			json.NewEncoder(w).Encode(map[string]string{"error": "Cannot remove Conman core system image from within the panel"})
+			return
+		}
+	}
+
+	err := a.runtime.RemoveImage(r.Context(), id, true)
+	if err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		if errors.Is(err, conmanruntime.ErrNotSupported) {
+			w.WriteHeader(http.StatusNotImplemented)
+			json.NewEncoder(w).Encode(a.notSupportedBody(r.Context(), protocol.CapImageRemove, err))
+			return
+		}
+		w.WriteHeader(http.StatusBadRequest)
+		errMsg := err.Error()
+		if strings.Contains(strings.ToLower(errMsg), "used by running container") || strings.Contains(strings.ToLower(errMsg), "is being used") {
+			errMsg = "Image is currently in use by one or more active containers. Stop and remove the containers first."
+		}
+		json.NewEncoder(w).Encode(map[string]string{"error": errMsg})
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
+
+// handleRemoveNetwork removes a network
+func (a *Agent) handleRemoveNetwork(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	if id == "" {
+		http.Error(w, "Missing ID", http.StatusBadRequest)
+		return
+	}
+
+	// Inspect network to prevent deleting predefined Docker networks
+	info, err := a.runtime.InspectNetworkDetail(r.Context(), id)
+	if err == nil {
+		netName := strings.ToLower(strings.TrimSpace(info.Name))
+		if netName == "bridge" || netName == "host" || netName == "none" || info.Driver == "null" || info.Driver == "host" {
+			http.Error(w, fmt.Sprintf("Predefined Docker network '%s' cannot be removed", info.Name), http.StatusBadRequest)
+			return
+		}
+	}
+
+	err = a.runtime.RemoveNetwork(r.Context(), id)
+	if err != nil {
+		a.writeRuntimeError(w, r, protocol.CapNetworkRemove, err, http.StatusBadRequest)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
+
+// handleRemoveVolume removes a volume
+func (a *Agent) handleRemoveVolume(w http.ResponseWriter, r *http.Request) {
+	name := r.URL.Query().Get("name")
+	if name == "" {
+		http.Error(w, "Missing name", http.StatusBadRequest)
+		return
+	}
+
+	err := a.runtime.RemoveVolume(r.Context(), name, true)
+	if err != nil {
+		a.writeRuntimeError(w, r, protocol.CapVolumeRemove, err, http.StatusInternalServerError)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
+
+// handleCreateVolume creates a named volume from a Docker volume.CreateOptions body.
+func (a *Agent) handleCreateVolume(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req volume.CreateOptions
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid body", http.StatusBadRequest)
+		return
+	}
+	if req.Name != "" && !stack.ValidStackName(req.Name) {
+		http.Error(w, "Invalid volume name: only [A-Za-z0-9._-] characters are allowed", http.StatusBadRequest)
+		return
+	}
+
+	vol, err := a.runtime.CreateVolume(r.Context(), req)
+	if err != nil {
+		a.writeRuntimeError(w, r, protocol.CapVolumeCreate, err, http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(vol)
+}
+
+// browseHelperImage is the image used for the volume browser helper container.
+const browseHelperImage = "alpine:latest"
+
+// handleBrowseVolume returns the id of a helper container with the volume mounted
+// at /mnt/volume, creating and starting it when needed. The UI browses the volume
+// with the container file endpoints.
+func (a *Agent) handleBrowseVolume(w http.ResponseWriter, r *http.Request) {
+	volName := r.URL.Query().Get("name")
+	if volName == "" || !stack.ValidStackName(volName) {
+		http.Error(w, "Missing or invalid volume name", http.StatusBadRequest)
+		return
+	}
+
+	ctx := r.Context()
+	helperName := "conman-browser-" + volName
+
+	containers, err := a.runtime.ListContainers(ctx, true)
+	if err != nil {
+		a.writeRuntimeError(w, r, protocol.CapVolumeBrowse, err, http.StatusInternalServerError)
+		return
+	}
+	for _, c := range containers {
+		if c.Name != helperName {
+			continue
+		}
+		if c.State != "running" {
+			if err := a.runtime.ContainerStart(ctx, c.ID); err != nil {
+				a.writeRuntimeError(w, r, protocol.CapVolumeBrowse, err, http.StatusInternalServerError)
+				return
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]string{"containerId": c.ID})
+		return
+	}
+
+	if _, err := a.runtime.InspectImageDetail(ctx, browseHelperImage); err != nil {
+		if errors.Is(err, conmanruntime.ErrNotSupported) {
+			a.writeRuntimeError(w, r, protocol.CapVolumeBrowse, err, http.StatusNotImplemented)
+			return
+		}
+		stream, pullErr := a.runtime.PullImageStream(ctx, browseHelperImage)
+		if pullErr != nil {
+			a.writeRuntimeError(w, r, protocol.CapVolumeBrowse, fmt.Errorf("Failed to pull alpine: %w", pullErr), http.StatusInternalServerError)
+			return
+		}
+		_, _ = io.Copy(io.Discard, stream)
+		stream.Close()
+	}
+
+	id, err := a.runtime.CreateContainer(ctx, conmanruntime.ContainerSpec{
+		Name: helperName,
+		Config: &container.Config{
+			Image: browseHelperImage,
+			Cmd:   []string{"tail", "-f", "/dev/null"},
+		},
+		HostConfig: &container.HostConfig{
+			Binds: []string{volName + ":/mnt/volume"},
+		},
+	})
+	if err != nil {
+		a.writeRuntimeError(w, r, protocol.CapVolumeBrowse, fmt.Errorf("Failed to create browser container: %w", err), http.StatusInternalServerError)
+		return
+	}
+	if err := a.runtime.ContainerStart(ctx, id); err != nil {
+		a.writeRuntimeError(w, r, protocol.CapVolumeBrowse, fmt.Errorf("Failed to start browser: %w", err), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{"containerId": id})
+}
+
+// handleCreateNetwork creates a network from {"Name", "Driver"} and returns the
+// Docker create response ({"Id", "Warning"}).
+func (a *Agent) handleCreateNetwork(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Name   string `json:"name"`
+		Driver string `json:"driver"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid body", http.StatusBadRequest)
+		return
+	}
+	if req.Name == "" || !stack.ValidStackName(req.Name) {
+		http.Error(w, "Invalid network name: only [A-Za-z0-9._-] characters are allowed", http.StatusBadRequest)
+		return
+	}
+	if req.Driver != "" && !validNetworkDriver(req.Driver) {
+		http.Error(w, "Invalid network driver", http.StatusBadRequest)
+		return
+	}
+
+	id, err := a.runtime.CreateNetwork(r.Context(), req.Name, req.Driver)
+	if err != nil {
+		a.writeRuntimeError(w, r, protocol.CapNetworkCreate, err, http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{"Id": id, "Warning": ""})
+}
+
+// handleCheckImageUpdate checks if a newer version of the image is available
+func (a *Agent) handleCheckImageUpdate(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	id := sanitizeImageID(r.URL.Query().Get("id"))
+	if id == "" {
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"update_available": false,
+			"error":            "Missing image ID",
+		})
+		return
+	}
+
+	// Inspect local image to get repo tag
+	info, err := a.runtime.InspectImageDetail(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, conmanruntime.ErrNotSupported) {
+			a.writeRuntimeError(w, r, protocol.CapImageUpdateCheck, err, http.StatusNotImplemented)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"update_available": false,
+			"error":            fmt.Sprintf("Failed to inspect image: %v", err),
+		})
+		return
+	}
+
+	if len(info.RepoTags) == 0 {
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"update_available": false,
+			"error":            "Image has no repository tags",
+		})
+		return
+	}
+
+	tag := info.RepoTags[0]
+	if tag == "<none>:<none>" || strings.HasPrefix(tag, "<none>") {
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"update_available": false,
+			"error":            "Untagged image layer",
+		})
+		return
+	}
+
+	parts := strings.Split(tag, ":")
+	if len(parts) == 1 {
+		tag = parts[0] + ":latest"
+	}
+
+	remoteDigest, err := a.runtime.RegistryDigest(r.Context(), tag)
+	if err != nil {
+		if errors.Is(err, conmanruntime.ErrNotSupported) {
+			a.writeRuntimeError(w, r, protocol.CapImageUpdateCheck, err, http.StatusNotImplemented)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"update_available": false,
+			"current_tag":      tag,
+			"error":            fmt.Sprintf("Registry check: %v", err),
+		})
+		return
+	}
+
+	updateAvailable := true
+	for _, localDigest := range info.RepoDigests {
+		if strings.Contains(localDigest, remoteDigest) {
+			updateAvailable = false
+			break
+		}
+	}
+
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"update_available": updateAvailable,
+		"current_tag":      tag,
+		"available_tag":    tag,
+		"remote_digest":    remoteDigest,
+	})
+}
+
+// handlePullImage pulls an image and streams the progress JSON to the client.
+func (a *Agent) handlePullImage(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Image string `json:"image"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	if req.Image == "" {
+		http.Error(w, "Missing image name", http.StatusBadRequest)
+		return
+	}
+
+	out, err := a.runtime.PullImageStream(r.Context(), req.Image)
+	if err != nil {
+		if errors.Is(err, conmanruntime.ErrNotSupported) {
+			a.writeRuntimeError(w, r, protocol.CapImagePull, err, http.StatusNotImplemented)
+			return
+		}
+		http.Error(w, fmt.Sprintf("Failed to pull image: %v", err), http.StatusInternalServerError)
+		return
+	}
+	defer out.Close()
+
+	// Stream output to client
+	w.Header().Set("Content-Type", "application/json") // Pull output is a stream of JSON objects
+	if _, err := io.Copy(w, out); err != nil {
+		log.Printf("Error streaming pull output: %v", err)
+	}
+}
+
+// -- Stack Management Handlers --
+
+// handleListStacks groups containers by the com.docker.compose.project label, which
+// is the only discovery signal every compose-managed stack carries.
+func (a *Agent) handleListStacks(w http.ResponseWriter, r *http.Request) {
+	containers, err := a.runtime.ListContainers(context.Background(), true)
+	if err != nil {
+		a.writeRuntimeError(w, r, "", err, http.StatusInternalServerError)
+		return
+	}
+
+	type Stack struct {
+		Name        string `json:"Name"`
+		Status      string `json:"Status"`
+		Services    int    `json:"Services"`
+		ConfigFiles string `json:"ConfigFiles"`
+	}
+
+	stacks := make(map[string]*Stack)
+
+	for _, c := range containers {
+		projectName := c.Labels["com.docker.compose.project"]
+		if projectName == "" {
+			continue
+		}
+
+		if _, exists := stacks[projectName]; !exists {
+			stacks[projectName] = &Stack{
+				Name:   projectName,
+				Status: "active",
+			}
+		}
+
+		stacks[projectName].Services++
+
+		if c.State != "running" {
+			if stacks[projectName].Status == "active" {
+				stacks[projectName].Status = "partial"
+			}
+		}
+
+		if cfg := c.Labels["com.docker.compose.project.config_files"]; cfg != "" {
+			stacks[projectName].ConfigFiles = cfg
+		}
+	}
+
+	// Persist any newly discovered config paths into the registry.
+	// Prune entries whose directories no longer exist on disk.
+	// If the registry cannot be read (corrupt/unreadable) we must NOT prune
+	// or rewrite it, or a torn write would wipe all known stacks.
+	reg, regErr := a.loadStackRegistry()
+	changed := false
+
+	if regErr != nil {
+		log.Printf("Stack registry unreadable, skipping registry update/prune: %v", regErr)
+	}
+
+	if regErr == nil {
+		// Add newly discovered stacks
+		for name, s := range stacks {
+			if s.ConfigFiles != "" {
+				// Same translation the config endpoint uses, so the list and the
+				// editor never disagree about where a stack's files are.
+				if dir, ok := a.usableStackPath(stackDirForConfig(s.ConfigFiles)); ok {
+					if reg[name] != dir {
+						reg[name] = dir
+						changed = true
+					}
+				}
+			}
+		}
+
+		// Prune stacks whose directories have been deleted
+		for name, dir := range reg {
+			if _, err := os.Stat(dir); err != nil {
+				delete(reg, name)
+				changed = true
+				// Also remove conman-managed copy if it existed
+				a.getStackStorage().DeleteStackDir(name)
+				os.RemoveAll(fmt.Sprintf("/tmp/conman-stacks/%s", name))
+			}
+		}
+
+		if changed {
+			if err := a.saveStackRegistry(reg); err != nil {
+				log.Printf("Failed to save stack registry: %v", err)
+			}
+		}
+	}
+
+	// Include stopped stacks from registry that have no running containers
+	if regErr == nil {
+		for name, dir := range reg {
+			if _, exists := stacks[name]; !exists {
+				stacks[name] = &Stack{
+					Name:        name,
+					Status:      "exited",
+					Services:    0,
+					ConfigFiles: dir,
+				}
+			}
+		}
+	}
+
+	result := make([]*Stack, 0, len(stacks))
+	for _, s := range stacks {
+		result = append(result, s)
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(result)
+}
+
+// handleCreateStack accepts docker-compose content and runs "docker compose up"
+func (a *Agent) handleCreateStack(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name           string                 `json:"name"`
+		ComposeContent string                 `json:"compose_content"`
+		EnvContent     string                 `json:"env_content"`
+		ExtraFiles     []stack.StackFileEntry `json:"extra_files"`
+		RemoveFiles    []string               `json:"remove_files"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	if req.Name == "" || req.ComposeContent == "" {
+		http.Error(w, "Name and ComposeContent are required", http.StatusBadRequest)
+		return
+	}
+
+	if !stack.ValidStackName(req.Name) {
+		http.Error(w, "Invalid stack name: only [A-Za-z0-9._-] characters are allowed", http.StatusBadRequest)
+		return
+	}
+
+	// Validate and stage the support-file changes before the compose/env pair is
+	// written. GetStackDir is the same pure function WriteStackFiles uses, so the
+	// directory being staged into is the one the stack is about to occupy; a
+	// request rejected here must leave no trace of either.
+	extraTxn, err := stack.BeginExtraFiles(a.getStackStorage().GetStackDir(req.Name), req.ExtraFiles, req.RemoveFiles)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Invalid file changes: %v", err), http.StatusBadRequest)
+		return
+	}
+
+	spec, err := a.getStackStorage().WriteStackFiles(req.Name, req.ComposeContent, req.EnvContent, "managed")
+	if err != nil {
+		_ = extraTxn.Rollback()
+		http.Error(w, fmt.Sprintf("Failed to write stack files: %v", err), http.StatusInternalServerError)
+		return
+	}
+	stackDir := spec.Directory
+
+	fileSet := stack.ResolveComposeFiles(stackDir)
+	stack.LogComposeFileWarnings(req.Name, fileSet)
+	output, err := a.composeRunner().Up(context.Background(), composeProjectFor(stackDir, fileSet), conmanruntime.ComposeUpOptions{})
+	if err != nil {
+		_ = extraTxn.Rollback()
+		if errors.Is(err, conmanruntime.ErrNotSupported) {
+			a.writeRuntimeError(w, r, protocol.CapComposeApply, err, http.StatusInternalServerError)
+			return
+		}
+		http.Error(w, fmt.Sprintf("Docker Compose failed: %s\nOutput: %s", err, string(output)), http.StatusInternalServerError)
+		return
+	}
+	if err := extraTxn.Commit(); err != nil {
+		log.Printf("stack %q: deployed, but stale transaction staging could not be cleared: %v", req.Name, err)
+	}
+
+	// Register the stack
+	if err := a.updateStackRegistry(func(reg map[string]string) {
+		reg[req.Name] = stackDir
+	}); err != nil {
+		log.Printf("Failed to update stack registry for %q: %v", req.Name, err)
+	}
+
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(map[string]string{"status": "deployed", "output": string(output)})
+}
+
+// stackNameParam validates the name query parameter shared by the stack lifecycle
+// handlers. It writes the error and returns false when the request is unusable.
+func stackNameParam(w http.ResponseWriter, r *http.Request) (string, bool) {
+	name := r.URL.Query().Get("name")
+	if name == "" {
+		http.Error(w, "Missing stack name", http.StatusBadRequest)
+		return "", false
+	}
+	if !stack.ValidStackName(name) {
+		http.Error(w, "Invalid stack name", http.StatusBadRequest)
+		return "", false
+	}
+	return name, true
+}
+
+// handleUpStack runs "docker compose up -d" on an existing stack
+func (a *Agent) handleUpStack(w http.ResponseWriter, r *http.Request) {
+	name, ok := stackNameParam(w, r)
+	if !ok {
+		return
+	}
+
+	stackDir := a.resolveStackDir(name)
+	if stackDir == "" {
+		http.Error(w, "Stack directory not found", http.StatusNotFound)
+		return
+	}
+
+	fileSet := stack.ResolveComposeFiles(stackDir)
+	stack.LogComposeFileWarnings(name, fileSet)
+	output, err := a.composeRunner().Up(context.Background(), composeProjectFor(stackDir, fileSet), conmanruntime.ComposeUpOptions{})
+	if err != nil {
+		if errors.Is(err, conmanruntime.ErrNotSupported) {
+			a.writeRuntimeError(w, r, protocol.CapComposeApply, err, http.StatusInternalServerError)
+			return
+		}
+		http.Error(w, fmt.Sprintf("Docker Compose Up failed: %v\nOutput: %s", err, string(output)), http.StatusInternalServerError)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(map[string]string{"status": "started", "output": string(output)})
+}
+
+// handleRestartStack runs "docker compose restart" on a stack
+func (a *Agent) handleRestartStack(w http.ResponseWriter, r *http.Request) {
+	name, ok := stackNameParam(w, r)
+	if !ok {
+		return
+	}
+
+	stackDir := a.resolveStackDir(name)
+	if stackDir == "" {
+		http.Error(w, "Stack directory not found", http.StatusNotFound)
+		return
+	}
+
+	fileSet := stack.ResolveComposeFiles(stackDir)
+	stack.LogComposeFileWarnings(name, fileSet)
+	output, err := a.composeRunner().Restart(context.Background(), composeProjectFor(stackDir, fileSet))
+	if err != nil {
+		if errors.Is(err, conmanruntime.ErrNotSupported) {
+			a.writeRuntimeError(w, r, protocol.CapComposeApply, err, http.StatusInternalServerError)
+			return
+		}
+		http.Error(w, fmt.Sprintf("Docker Compose Restart failed: %v\nOutput: %s", err, string(output)), http.StatusInternalServerError)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(map[string]string{"status": "restarted", "output": string(output)})
+}
+
+// handleRemoveStack runs "docker compose down"
+func (a *Agent) handleRemoveStack(w http.ResponseWriter, r *http.Request) {
+	name, ok := stackNameParam(w, r)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	compose := a.composeRunner()
+
+	stackDir := a.resolveStackDir(name)
+	if stackDir != "" {
+		fileSet := stack.ResolveComposeFiles(stackDir)
+		stack.LogComposeFileWarnings(name, fileSet)
+		if out, err := compose.Down(ctx, composeProjectFor(stackDir, fileSet)); err != nil {
+			if errors.Is(err, conmanruntime.ErrNotSupported) {
+				a.writeRuntimeError(w, r, protocol.CapComposeApply, err, http.StatusInternalServerError)
+				return
+			}
+			http.Error(w, fmt.Sprintf("Docker Compose Down failed: %v\nOutput: %s", err, string(out)), http.StatusInternalServerError)
+			return
+		}
+		// Clean up conman-managed dir (but not external dirs)
+		managed := a.getStackStorage().GetStackDir(name)
+		legacyManaged := fmt.Sprintf("/tmp/conman-stacks/%s", name)
+		if stackDir == managed || stackDir == legacyManaged {
+			a.getStackStorage().DeleteStackDir(name)
+			os.RemoveAll(legacyManaged)
+		}
+	} else {
+		// Fallback: try project-name-based down
+		out, err := compose.Down(ctx, conmanruntime.ComposeProject{Name: name})
+		if err != nil {
+			if errors.Is(err, conmanruntime.ErrNotSupported) {
+				a.writeRuntimeError(w, r, protocol.CapComposeApply, err, http.StatusInternalServerError)
+				return
+			}
+			http.Error(w, fmt.Sprintf("Stack config not found and generic down failed: %v\nOutput: %s", err, string(out)), http.StatusNotFound)
+			return
+		}
+	}
+
+	// Remove from registry
+	if err := a.updateStackRegistry(func(reg map[string]string) {
+		delete(reg, name)
+	}); err != nil {
+		log.Printf("Failed to update stack registry for %q: %v", name, err)
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
+
+// handleContainerTop returns running processes inside a container
+func (a *Agent) handleContainerTop(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	if id == "" {
+		http.Error(w, "Missing ID", http.StatusBadRequest)
+		return
+	}
+	psArgs := r.URL.Query().Get("ps_args")
+	// ps_args is passed to the in-container ps as argv; validate each element
+	// to block option injection and shell metacharacters.
+	var psArgList []string
+	if psArgs != "" {
+		for _, arg := range strings.Fields(psArgs) {
+			if !validatePsArgs(arg) {
+				http.Error(w, "Invalid ps_args", http.StatusBadRequest)
+				return
+			}
+			psArgList = append(psArgList, arg)
+		}
+	}
+
+	ctx := context.Background()
+	var top container.ContainerTopOKBody
+	var err error
+
+	if len(psArgList) > 0 {
+		top, err = a.runtime.ContainerTop(ctx, id, psArgList)
+	} else {
+		// Try standard -ef first, fallback to default if unsupported
+		top, err = a.runtime.ContainerTop(ctx, id, []string{"-ef"})
+		if err != nil {
+			top, err = a.runtime.ContainerTop(ctx, id, nil)
+		}
+	}
+
+	if err != nil {
+		a.writeRuntimeError(w, r, protocol.CapContainerTop, err, http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(top)
+}
+
+// handleScanImage triggers a Trivy vulnerability scan on an image on the agent node
+// useHostTrivy reports whether scans run the host trivy binary instead of the
+// trivy container: containerd has no docker CLI to run it, and a Docker host
+// without the CLI cannot either.
+func (a *Agent) useHostTrivy() bool {
+	if a.cfg.RuntimeType == string(conmanruntime.RuntimeContainerd) {
+		return true
+	}
+	_, err := exec.LookPath("docker")
+	return err != nil
+}
+
+func (a *Agent) handleScanImage(w http.ResponseWriter, r *http.Request) {
+	imageRef := r.URL.Query().Get("image")
+	if imageRef == "" {
+		imageRef = r.URL.Query().Get("id")
+	}
+	if imageRef == "" {
+		http.Error(w, "Missing image or id query parameter", http.StatusBadRequest)
+		return
+	}
+	// imageRef lands in the trivy container's argv ("docker run ... image
+	// <ref>"); reject leading dashes / out-of-charset values before exec.
+	if err := validateImageReference(imageRef); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if c := a.capability(r.Context(), protocol.CapImageScan); !c.Supported {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotImplemented)
+		_ = json.NewEncoder(w).Encode(notSupportedBody{
+			Error:      "image scanning is not supported by this runtime",
+			Capability: protocol.CapImageScan,
+			Reason:     c.Reason,
+		})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+	defer cancel()
+
+	var stdout, stderr bytes.Buffer
+	if a.useHostTrivy() {
+		bin, ok := conmanruntime.HostTrivyPath()
+		if !ok {
+			http.Error(w, "trivy is not installed on the agent host", http.StatusNotImplemented)
+			return
+		}
+		cmd := exec.CommandContext(ctx, bin, hostTrivyScanArgs(imageRef, a.cfg.TrivyOffline)...)
+		cmd.Stdout = &stdout
+		cmd.Stderr = &stderr
+		if err := cmd.Run(); err != nil {
+			errMsg := stderr.String()
+			if errMsg == "" {
+				errMsg = err.Error()
+			}
+			http.Error(w, fmt.Sprintf("Trivy scan failed: %s", errMsg), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(stdout.Bytes())
+		return
+	}
+	if err := validateTrivyImageReference(a.cfg.TrivyImage); err != nil {
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		return
+	}
+	// An offline scan reads only the database already mounted in the cache
+	// volume. Without this a disconnected host spends the whole 3-minute
+	// window failing to download a database, which makes "scanning works
+	// air-gapped" a claim we could not make.
+	cmd := exec.CommandContext(ctx, "docker", trivyScanArgs(a.cfg.TrivyImage, imageRef, a.cfg.TrivyOffline)...)
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+
+	if err := cmd.Run(); err != nil {
+		errMsg := stderr.String()
+		if errMsg == "" {
+			errMsg = err.Error()
+		}
+		http.Error(w, fmt.Sprintf("Trivy scan failed: %s", errMsg), http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Write(stdout.Bytes())
 }
 
 // handleStackConfigFile streams one support file out of a stack directory so the
@@ -2155,9 +2354,17 @@ func (a *Agent) handleAdoptContainerToStack(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "Missing 'container_id' field", http.StatusBadRequest)
 		return
 	}
+	if c := a.capability(r.Context(), protocol.CapStackAdopt); !c.Supported {
+		a.writeRuntimeError(w, r, protocol.CapStackAdopt, conmanruntime.ErrNotSupported, http.StatusNotImplemented)
+		return
+	}
 
-	inspect, err := a.dockerClient().ContainerInspect(r.Context(), req.ContainerID)
+	inspect, err := a.runtime.InspectContainerDetail(r.Context(), req.ContainerID)
 	if err != nil {
+		if errors.Is(err, conmanruntime.ErrNotSupported) {
+			a.writeRuntimeError(w, r, protocol.CapStackAdopt, err, http.StatusNotImplemented)
+			return
+		}
 		http.Error(w, fmt.Sprintf("Failed to inspect container: %v", err), http.StatusNotFound)
 		return
 	}
@@ -2201,4 +2408,67 @@ func (a *Agent) handleAdoptContainerToStack(w http.ResponseWriter, r *http.Reque
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(resp)
+}
+
+// handleScaleStack sets the replica count of one service in a stack:
+// POST /api/stacks/scale?name=<stack> with {"service":"web","replicas":3}.
+// The count is persisted in the stack's conman.scale.override.yml before compose
+// runs, so later up and restart calls keep it.
+func (a *Agent) handleScaleStack(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	name, ok := stackNameParam(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Service  string `json:"service"`
+		Replicas *int   `json:"replicas"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
+		http.Error(w, "invalid JSON body", http.StatusBadRequest)
+		return
+	}
+	if !stack.ValidServiceName(req.Service) {
+		http.Error(w, "invalid service name", http.StatusBadRequest)
+		return
+	}
+	if req.Replicas == nil || *req.Replicas < 0 || *req.Replicas > conmanruntime.MaxScaleReplicas {
+		http.Error(w, fmt.Sprintf("replicas must be between 0 and %d", conmanruntime.MaxScaleReplicas), http.StatusBadRequest)
+		return
+	}
+	if c := a.capability(r.Context(), protocol.CapComposeScale); !c.Supported {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotImplemented)
+		_ = json.NewEncoder(w).Encode(notSupportedBody{
+			Error:      "scaling services is not supported by this runtime",
+			Capability: protocol.CapComposeScale,
+			Reason:     c.Reason,
+		})
+		return
+	}
+
+	stackDir := a.resolveStackDir(name)
+	if stackDir == "" {
+		http.Error(w, "Stack directory not found", http.StatusNotFound)
+		return
+	}
+	fileSet := stack.ResolveComposeFiles(stackDir)
+	stack.LogComposeFileWarnings(name, fileSet)
+	out, err := a.composeRunner().Scale(r.Context(), composeProjectFor(stackDir, fileSet), req.Service, *req.Replicas)
+	if err != nil {
+		switch {
+		case errors.Is(err, conmanruntime.ErrScaleInvalid):
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		case errors.Is(err, conmanruntime.ErrNotSupported):
+			a.writeRuntimeError(w, r, protocol.CapComposeScale, err, http.StatusNotImplemented)
+		default:
+			http.Error(w, fmt.Sprintf("scale failed: %v\nOutput: %s", err, string(out)), http.StatusInternalServerError)
+		}
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{"service": req.Service, "replicas": *req.Replicas})
 }

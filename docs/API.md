@@ -947,11 +947,21 @@ path segment.
 | `GET` | `/api/stacks/export/archive?name=X&env=…` | Stream the stack as a zip download |
 | `POST` | `/api/stacks/export/git` | Push the stack directory to a remote |
 | `GET` | `/api/stacks/config/file?name=X&path=REL` | Read one custom file from the stack directory |
+| `POST` | `/api/stacks/scale?name=X` | Set one service's replica count. Body `{"service":"web","replicas":3}`; returns `200 {"service","replicas"}` |
+
 
 The config and deploy routes sit on the same listener under the same rule
 (`GET`/`POST`/`PUT /api/stacks/config` and `POST /api/stacks`), with the stack name
 in the query string or the body, and accept the `extra_files` / `remove_files`
 fields documented in [POST /agents/{id}/stacks](#post-agentsidstacks).
+
+
+`/api/stacks/scale` persists the count in `conman.scale.override.yml` in the stack
+directory and converges that one service, so later `up` and restart calls keep it.
+It returns `400` when the service is unknown, the count is outside `0`–`100`, or the
+service pins `container_name` or publishes a fixed host port (remove the host port to
+scale it). It returns `501` with `compose.scale` in the body when the host has no
+compose path (for containerd, no host `nerdctl`).
 
 `env` accepts `exclude` (default) and `names`; `include` (or the alias
 `values`) copies `.env` verbatim, and `example` is accepted as an alias of

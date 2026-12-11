@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"os"
 	"runtime"
@@ -68,6 +69,10 @@ func DetectAndRegisterLocalAgent(db *gorm.DB, registrar LocalAgentRegistrar) {
 		log.Println("Local agent detect: no container runtime socket found on this host")
 		return
 	}
+	if ok, reason := localRegistrationAllowed(runtimeType); !ok {
+		log.Printf("Local agent detect: %s (found %s at %s); skipping local registration", reason, runtimeType, socketPath)
+		return
+	}
 
 	// Collect host info
 	hostInfo := collectLocalHostInfo(runtimeType)
@@ -84,6 +89,18 @@ func DetectAndRegisterLocalAgent(db *gorm.DB, registrar LocalAgentRegistrar) {
 
 	registrar.RegisterLocalAgent(reg)
 	log.Printf("Auto-registered local host: %s (runtime: %s at %s)", hostname, runtimeType, socketPath)
+}
+
+// localRegistrationAllowed reports whether the server may auto-register the
+// host it runs on. Only Docker is registered: the server reaches the local
+// runtime through its own client, and the containerd and Podman paths have no
+// server-side client, so an auto-registered host would show an empty or
+// misleading inventory. Those hosts need an agent, which is the supported path.
+func localRegistrationAllowed(runtimeType string) (bool, string) {
+	if runtimeType == "docker" {
+		return true, ""
+	}
+	return false, fmt.Sprintf("auto-registration is Docker-only; run a conman agent on this host to manage %s", runtimeType)
 }
 
 func detectLocalRuntime() (runtimeType string, socketPath string) {

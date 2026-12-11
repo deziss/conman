@@ -1,3 +1,4 @@
+import type { ContainerOwnership } from '../types/host';
 
 // Interface matching backend/pkg/protocol/types.go Container struct
 export interface AgentContainer {
@@ -26,6 +27,12 @@ export interface AgentContainer {
     mode: string;
     rw: boolean;
   }>;
+  // Optional: older agents and backends omit these.
+  namespace?: string;
+  restart_count?: number;
+  pod_id?: string;
+  pod_name?: string;
+  ownership?: ContainerOwnership | null;
 }
 
 // Interface matching ContainerDetails.tsx state

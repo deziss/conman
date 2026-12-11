@@ -128,3 +128,68 @@ func TestAgentProxyStackConfigAndCredentialIsolation(t *testing.T) {
 		}
 	})
 }
+
+// Scale passes the agent's contract statuses through untouched: 400 for a service
+// the agent refuses and 501 with the capability reason when compose.scale is
+// unsupported. The dashboard relies on both reaching the browser verbatim.
+func TestProxyScaleStackPassesAgentStatusThrough(t *testing.T) {
+	oldConfig := config.AppConfig
+	config.AppConfig = &config.Config{
+		AgentToken:           "strong-agent-psk-0123456789abcdef",
+		AgentScrapeAllowlist: "agent.example.test",
+	}
+	defer func() { config.AppConfig = oldConfig }()
+
+	cases := []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{"fixed ports", http.StatusBadRequest, `{"error":"service web has container_name or fixed host ports"}`},
+		{"unsupported", http.StatusNotImplemented, `{"error":"not supported","capability":"compose.scale","reason":"nerdctl not installed"}`},
+		{"ok", http.StatusOK, `{"service":"web","replicas":3}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var gotPath, gotBody string
+			client := &http.Client{Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+				gotPath = r.URL.RequestURI()
+				b, _ := io.ReadAll(r.Body)
+				gotBody = string(b)
+				return &http.Response{
+					StatusCode: tc.status,
+					Header:     http.Header{"Content-Type": []string{"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(tc.body)),
+					Request:    r,
+				}, nil
+			})}
+			handler := &AgentHandler{
+				agents: map[string]*AgentState{
+					"agent-1": {ID: "agent-1", Name: "test-agent", ScrapeURL: "https://agent.example.test:5073"},
+				},
+				proxyHTTPClient: client,
+			}
+			r := chi.NewRouter()
+			r.Post("/agents/{id}/stacks/{stackName}/scale", handler.ProxyScaleStack)
+
+			payload := `{"service":"web","replicas":3}`
+			req := httptest.NewRequest("POST", "/agents/agent-1/stacks/my-web/scale", strings.NewReader(payload))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			r.ServeHTTP(rec, req)
+
+			if rec.Code != tc.status {
+				t.Fatalf("status = %d, want %d", rec.Code, tc.status)
+			}
+			if rec.Body.String() != tc.body {
+				t.Errorf("body = %s, want %s", rec.Body.String(), tc.body)
+			}
+			if gotPath != "/api/stacks/scale?name=my-web" {
+				t.Errorf("upstream path = %s", gotPath)
+			}
+			if gotBody != payload {
+				t.Errorf("upstream body = %s, want %s", gotBody, payload)
+			}
+		})
+	}
+}

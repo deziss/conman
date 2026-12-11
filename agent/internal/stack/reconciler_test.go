@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	conmanruntime "conman-agent/internal/runtime"
 )
 
 func TestValidateComposeYAML(t *testing.T) {
@@ -148,7 +150,7 @@ func TestReconcileFirstFailureRemovesNewlyWrittenFiles(t *testing.T) {
 		EnvContent:     "FOO=bar\n",
 	}
 
-	result, err := ReconcileStack(context.Background(), storage, req)
+	result, err := ReconcileStack(context.Background(), storage, req, conmanruntime.NewDockerComposeRunner())
 	if err == nil {
 		t.Fatal("expected reconciliation failure")
 	}
@@ -188,7 +190,7 @@ func TestReconcileStackRejectsUnsafeTargetService(t *testing.T) {
 		ComposeContent: "services:\n  app:\n    image: alpine\n",
 		TargetService:  "--help",
 	}
-	if _, err := ReconcileStack(context.Background(), storage, req); err == nil {
+	if _, err := ReconcileStack(context.Background(), storage, req, conmanruntime.NewDockerComposeRunner()); err == nil {
 		t.Fatal("expected rejection of unsafe target service")
 	}
 	if _, err := os.Stat(storage.GetStackDir(req.Name)); !os.IsNotExist(err) {

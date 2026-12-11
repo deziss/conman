@@ -673,3 +673,13 @@ func validateTrivyImageReference(imageRef string) error {
 	}
 	return nil
 }
+
+// hostTrivyScanArgs are the arguments for the host trivy binary. The offline
+// flags match trivyScanArgs: an air-gapped host reads only the local database.
+func hostTrivyScanArgs(imageRef string, offline bool) []string {
+	args := []string{"image", "--format", "json", "--quiet"}
+	if offline {
+		args = append(args, "--offline-scan", "--skip-db-update", "--skip-java-db-update")
+	}
+	return append(args, imageRef)
+}

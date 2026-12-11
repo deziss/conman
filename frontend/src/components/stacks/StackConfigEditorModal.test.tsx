@@ -19,6 +19,12 @@ vi.mock('react-hot-toast', () => ({
     default: { success: vi.fn(), error: vi.fn() },
 }));
 
+// The modal reads the host's compose capability (useHostCapability), which needs
+// a HostContext. An unknown capability means supported, so a bare host is enough.
+vi.mock('../../contexts/HostContext', () => ({
+    useHost: () => ({ currentHost: { id: 'h1' }, hosts: [] }),
+}));
+
 const toast = (await import('react-hot-toast')).default as unknown as {
     success: ReturnType<typeof vi.fn>;
     error: ReturnType<typeof vi.fn>;

@@ -9,6 +9,7 @@ import {
     ArrowPathIcon
 } from '@heroicons/react/24/solid';
 import api from '../services/api';
+import { useHostCapability } from '../lib/containerActions';
 import { clsx } from 'clsx';
 import { toast } from 'react-hot-toast';
 import { useHost } from '../contexts/HostContext';
@@ -52,7 +53,16 @@ export const FileBrowser = ({ containerId, agentId }: FileBrowserProps) => {
     // Allow prop override, otherwise use context
     const targetAgentId = agentId || currentHost?.id;
 
+    // Listing needs files.read, uploads need files.write. Show the agent's reason instead of failing requests.
+    const readCap = useHostCapability(targetAgentId, 'container.files.read');
+    const writeCap = useHostCapability(targetAgentId, 'container.files.write');
+    const readReason = readCap.supported ? undefined : (readCap.reason ?? 'File access is not supported by this host');
+
     const fetchFiles = async (currentPath: string) => {
+        if (readReason) {
+            setFiles([]);
+            return;
+        }
         setLoading(true);
         try {
             const endpoint = targetAgentId 
@@ -77,7 +87,7 @@ export const FileBrowser = ({ containerId, agentId }: FileBrowserProps) => {
 
     useEffect(() => {
         fetchFiles(createPath);
-    }, [containerId, createPath, targetAgentId]);
+    }, [containerId, createPath, targetAgentId, readReason]);
 
     const handleNavigate = (entry: FileEntry) => {
         if (entry.is_dir) {
@@ -98,6 +108,10 @@ export const FileBrowser = ({ containerId, agentId }: FileBrowserProps) => {
 
     const uploadFile = async (file: File) => {
         if (!file) return;
+        if (!writeCap.supported) {
+            toast.error(writeCap.reason ?? 'Uploads are not supported by this host');
+            return;
+        }
         setUploading(true);
         const toastId = toast.loading(`Uploading ${file.name}...`);
         try {
@@ -226,14 +240,20 @@ export const FileBrowser = ({ containerId, agentId }: FileBrowserProps) => {
                 </button>
                 <button
                     onClick={() => fileInputRef.current?.click()}
-                    disabled={uploading}
+                    disabled={uploading || !writeCap.supported}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-copper-on bg-copper hover:bg-copper-strong rounded-lg transition-colors shadow-sm disabled:opacity-50"
-                    title="Upload file to container"
+                    title={writeCap.supported ? "Upload file to container" : writeCap.reason}
                 >
                     <ArrowUpTrayIcon className="w-4 h-4" />
                     <span>{uploading ? 'Uploading...' : 'Upload'}</span>
                 </button>
             </div>
+
+            {readReason && (
+                <div className="px-4 py-3 text-sm text-warning bg-warning/10 border-b border-warning/30">
+                    {readReason}
+                </div>
+            )}
 
             {/* Drag & drop overlay indicator */}
             {isDragOver && (

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"conman-agent/internal/logdriver"
 	"context"
 	"log"
 	"os"
@@ -12,6 +13,11 @@ import (
 )
 
 func main() {
+	// containerd starts this binary as a log driver (binary:// URI). That mode
+	// must not load server config or start the agent.
+	if len(os.Args) > 1 && os.Args[1] == logdriver.Subcommand {
+		os.Exit(logdriver.Main(os.Args[2:]))
+	}
 	log.SetFlags(log.LstdFlags | log.Lshortfile)
 	log.Println("🚀 Starting Conman Agent...")
 

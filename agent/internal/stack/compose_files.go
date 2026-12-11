@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"conman-agent/internal/runtime"
 )
 
 // baseComposeFileName is the canonical base manifest every stack directory
@@ -71,7 +73,19 @@ func (s ComposeFileSet) ArgsWithOverrides() []string {
 // refuses a root that is a symlink to somewhere else) before it can become an
 // argv element. Anything rejected is dropped with a warning rather than
 // failing the operation, so a stale or hostile entry cannot wedge a stack.
+// ResolveComposeFiles returns the manifest set for a stack directory: the base
+// file, the imported overrides, then conman's scale override when one exists.
+// The scale override is last, so a replica count wins over the manifest.
 func ResolveComposeFiles(stackDir string) ComposeFileSet {
+	set := resolveImportedFiles(stackDir)
+	override := filepath.Join(stackDir, runtime.ScaleOverrideFileName)
+	if info, err := os.Stat(override); err == nil && !info.IsDir() {
+		set.Files = append(set.Files, override)
+	}
+	return set
+}
+
+func resolveImportedFiles(stackDir string) ComposeFileSet {
 	set := ComposeFileSet{Files: []string{filepath.Join(stackDir, baseComposeFileName)}}
 	meta := ReadImportMeta(stackDir)
 	if meta == nil || len(meta.ExtraComposeFiles) == 0 {

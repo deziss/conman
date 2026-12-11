@@ -590,6 +590,9 @@ func main() {
 	alertEvaluator := alerts.NewEvaluator(db, agentHandler)
 	go alertEvaluator.Run(ctx)
 
+	// Pull runtime events from scrape and hybrid agents (stops with ctx).
+	go agentHandler.RunEventPoller(ctx)
+
 	// Auto-detect local host
 	go service.DetectAndRegisterLocalAgent(db, agentHandler)
 

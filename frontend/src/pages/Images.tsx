@@ -19,6 +19,7 @@ import { Menu, Transition } from '@headlessui/react';
 import { Fragment } from 'react';
 import api from '../services/api';
 import { toast } from 'react-hot-toast';
+import { useHostCapability } from '../lib/containerActions';
 import { InspectModal } from '../components/InspectModal';
 import { useSidebar } from '../layouts/DashboardLayout';
 import { useHost } from '../contexts/HostContext';
@@ -92,6 +93,10 @@ export const Images = () => {
   const [checkingAll, setCheckingAll] = useState(false);
   const { isCollapsed } = useSidebar();
   const { currentHost } = useHost();
+  const pullCap = useHostCapability(currentHost?.id, 'image.pull');
+  const pruneCap = useHostCapability(currentHost?.id, 'image.prune');
+  const removeCap = useHostCapability(currentHost?.id, 'image.remove');
+  const updateCheckCap = useHostCapability(currentHost?.id, 'image.update_check');
   const { startTask } = useTask();
 
   const handleViewModeChange = (mode: 'table' | 'grid') => {
@@ -241,6 +246,10 @@ export const Images = () => {
     e.preventDefault();
     const targetImage = pullImageName.trim();
     if (!targetImage) return;
+    if (!pullCap.supported) {
+      toast.error(pullCap.reason ?? 'Pulling images is not supported by this host');
+      return;
+    }
 
     setPulling(true);
     const task = startTask({
@@ -278,6 +287,10 @@ export const Images = () => {
   const [isPruning, setIsPruning] = useState(false);
 
   const handleRemoveImage = (id: string) => {
+      if (!removeCap.supported) {
+          toast.error(removeCap.reason ?? 'Image removal is not supported by this host');
+          return;
+      }
       const targetImg = images.find(img => img.id === id);
       if (targetImg && isConmanSystemImage(targetImg.repo_tags, targetImg.id)) {
           toast.error('Cannot remove Conman core system image from within the panel.');
@@ -292,6 +305,10 @@ export const Images = () => {
 
   const handlePruneImages = async () => {
       if (!currentHost) return;
+      if (!pruneCap.supported) {
+          toast.error(pruneCap.reason ?? 'Pruning is not supported by this host');
+          return;
+      }
       setIsPruning(true);
       const task = startTask({
           type: 'prune',
@@ -531,7 +548,7 @@ export const Images = () => {
 
           <button
             onClick={checkAllUpdates}
-            disabled={checkingAll}
+            disabled={checkingAll || !updateCheckCap.supported}
             className="inline-flex h-8 items-center gap-1.5 px-3.5 rounded-lg text-xs font-medium bg-elevated hover:bg-border text-ink border border-border transition-colors disabled:opacity-50"
             title="Check all images for newer tags"
           >
@@ -541,7 +558,7 @@ export const Images = () => {
 
           <button
             onClick={() => setConfirmPrune(true)}
-            disabled={isPruning}
+            disabled={isPruning || !pruneCap.supported}
             className="inline-flex h-8 items-center gap-1.5 px-3.5 rounded-lg text-xs font-medium bg-critical/10 hover:bg-critical/20 text-critical border border-critical/30 dark:border-critical/20 transition-colors disabled:opacity-50"
           >
             <TrashIcon className="w-3.5 h-3.5" />
@@ -566,7 +583,7 @@ export const Images = () => {
                 />
                 <button
                     type="submit"
-                    disabled={pulling || !pullImageName}
+                    disabled={pulling || !pullImageName || !pullCap.supported}
                     className="bg-copper hover:bg-copper-strong disabled:opacity-50 disabled:cursor-not-allowed text-on-accent px-4 py-1.5 rounded-lg text-xs font-medium transition-all shadow-md shadow-copper/20 whitespace-nowrap flex items-center gap-1.5"
                 >
                     <ArrowDownTrayIcon className="w-3.5 h-3.5" />
@@ -755,7 +772,7 @@ export const Images = () => {
                             {/* Remove */}
                             <button
                               onClick={() => handleRemoveImage(img.id)}
-                              disabled={isDeleting || isSystem}
+                              disabled={isDeleting || isSystem || !removeCap.supported}
                               className={clsx(
                                 "p-1.5 rounded-lg transition-colors",
                                 isSystem
@@ -856,7 +873,7 @@ export const Images = () => {
 
                                 <button 
                                     onClick={(e) => { e.stopPropagation(); handleRemoveImage(img.id); }}
-                                    disabled={isDeleting || isSystem}
+                                    disabled={isDeleting || isSystem || !removeCap.supported}
                                     className={clsx(
                                         "p-1 rounded transition-colors",
                                         isSystem 
@@ -938,11 +955,11 @@ export const Images = () => {
                                       </div>
 
                                       <div className="py-1">
-                                        <Menu.Item disabled={isDeleting || isSystem}>
+                                        <Menu.Item disabled={isDeleting || isSystem || !removeCap.supported}>
                                           {({ active }) => (
                                             <button
                                               onClick={(e) => { e.stopPropagation(); handleRemoveImage(img.id); }}
-                                              disabled={isDeleting || isSystem}
+                                              disabled={isDeleting || isSystem || !removeCap.supported}
                                               className={clsx(
                                                 "w-full flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-lg transition-colors",
                                                 isSystem

@@ -10,6 +10,7 @@ import {
   UserIcon
 } from '@heroicons/react/24/outline';
 import api from '../services/api';
+import { useHostCapability } from '../lib/containerActions';
 import { GlassCard } from './ui/GlassCard';
 import clsx from 'clsx';
 import toast from 'react-hot-toast';
@@ -58,8 +59,17 @@ export const ContainerProcesses = ({
   const [sortColumn, setSortColumn] = useState<number | null>(null);
   const [sortAsc, setSortAsc] = useState(true);
 
+  // Process listing needs container.top. Show the agent's reason rather than a failed request.
+  const topCap = useHostCapability(agentId, 'container.top');
+  const topReason = topCap.supported ? undefined : (topCap.reason ?? 'Process listing is not supported by this host');
+
   const fetchProcesses = useCallback(async (isSilent = false) => {
     if (!agentId || !containerId) return;
+    if (topReason) {
+      setError(topReason);
+      setLoading(false);
+      return;
+    }
     if (!isSilent) setRefreshing(true);
     setError(null);
 
@@ -74,7 +84,7 @@ export const ContainerProcesses = ({
       setTitles(data?.Titles || []);
       setProcesses(data?.Processes || []);
     } catch (err: any) {
-      const raw = err.response?.data?.error || err.response?.data || err.message || 'Failed to fetch processes';
+      const raw = err.isUnsupported ? err.unsupportedReason : (err.response?.data?.error || err.response?.data || err.message || 'Failed to fetch processes');
       let errMsg = typeof raw === 'object' ? JSON.stringify(raw) : String(raw);
       if (err.response?.status === 400 && /ps_args/i.test(errMsg)) {
         errMsg = `${errMsg} — "${psArgs}" is not accepted. Pick "Default", or an option-free value such as "aux".`;
@@ -84,7 +94,7 @@ export const ContainerProcesses = ({
       setLoading(false);
       setRefreshing(false);
     }
-  }, [agentId, containerId, psArgs]);
+  }, [agentId, containerId, psArgs, topReason]);
 
   // Initial load and reload on psArgs change
   useEffect(() => {

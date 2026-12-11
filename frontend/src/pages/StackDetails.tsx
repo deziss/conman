@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../services/api';
+import { useHostCapability } from '../lib/containerActions';
 import toast from 'react-hot-toast';
 import { CubeIcon, ArrowLeftIcon, StopIcon, ArrowPathIcon } from '@heroicons/react/24/solid';
 import { ClipboardDocumentIcon, CheckIcon, BoltIcon } from '@heroicons/react/24/outline';
@@ -14,6 +15,8 @@ import {
 
 export const StackDetails = () => {
     const { id } = useParams();
+    // Stack actions run on the current host; the capability check falls back to it.
+    const composeCap = useHostCapability(null, 'compose.apply');
     const navigate = useNavigate();
     const [stack, setStack] = useState<Stack | null>(null);
     const [loading, setLoading] = useState(true);
@@ -84,6 +87,10 @@ export const StackDetails = () => {
     }, [id]);
 
     const handleSave = async () => {
+        if (!composeCap.supported) {
+          toast.error(composeCap.reason ?? "Stack updates are not supported by this host");
+          return;
+        }
         savingRef.current = true;
         setSaving(true);
         try {
@@ -105,6 +112,10 @@ export const StackDetails = () => {
     };
     
     const handleTriggerWebhook = async () => {
+        if (!composeCap.supported) {
+          toast.error(composeCap.reason ?? "Stack deployment is not supported by this host");
+          return;
+        }
         setTriggering(true);
         try {
             await api.post(`/stacks/${id}/webhook`);
@@ -125,6 +136,10 @@ export const StackDetails = () => {
     };
 
     const handleStop = async () => {
+        if (!composeCap.supported) {
+          toast.error(composeCap.reason ?? "Stack actions are not supported by this host");
+          return;
+        }
         try {
             await api.post(`/stacks/${id}/stop`);
             toast.success('Stopping stack...');
@@ -177,14 +192,14 @@ export const StackDetails = () => {
                 <div className="ml-auto flex items-center gap-2">
                      <button 
                         onClick={handleTriggerWebhook}
-                        disabled={triggering || stack.Status === 'deploying' || stack.Status === 'updating'}
+                        disabled={triggering || stack.Status === 'deploying' || stack.Status === 'updating' || !composeCap.supported}
                         className="flex items-center gap-2 px-3.5 py-1.5 bg-copper hover:bg-copper-strong text-copper-on rounded-lg transition-colors text-sm font-medium shadow-sm disabled:opacity-50"
                         title="Trigger Instant Zero-Downtime Redeploy"
                      >
                         <ArrowPathIcon className={`w-4 h-4 ${triggering ? 'animate-spin' : ''}`} />
                         <span>{triggering ? 'Triggering...' : 'Redeploy'}</span>
                     </button>
-                     <button onClick={handleStop} className="flex items-center gap-2 px-3 py-1.5 bg-critical/10 text-critical dark:bg-critical/10 dark:text-critical hover:bg-critical/20 rounded-lg transition-colors text-sm font-medium">
+                     <button onClick={handleStop} disabled={!composeCap.supported} title={composeCap.supported ? undefined : composeCap.reason} className="flex items-center gap-2 px-3 py-1.5 bg-critical/10 text-critical dark:bg-critical/10 dark:text-critical hover:bg-critical/20 rounded-lg transition-colors text-sm font-medium">
                         <StopIcon className="w-4 h-4" /> Stop
                     </button>
                 </div>
@@ -314,7 +329,7 @@ export const StackDetails = () => {
                         <div className="pt-4 flex justify-end">
                             <button 
                                 onClick={handleSave} 
-                                disabled={saving}
+                                disabled={saving || !composeCap.supported}
                                 className={`flex items-center gap-2 px-6 py-2 bg-copper hover:bg-copper-strong text-copper-on rounded-lg font-medium shadow-lg shadow-copper/30 transition-all ${saving ? 'opacity-50 cursor-not-allowed' : ''}`}
                             >
                                 {saving ? 'Deploying...' : 'Save & Redeploy'}
@@ -339,7 +354,7 @@ export const StackDetails = () => {
                             </div>
                             <button
                                 onClick={handleTriggerWebhook}
-                                disabled={triggering || stack.Status === 'deploying' || stack.Status === 'updating'}
+                                disabled={triggering || stack.Status === 'deploying' || stack.Status === 'updating' || !composeCap.supported}
                                 className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-copper-on bg-copper hover:bg-copper-strong rounded-xl transition-all shadow-md shadow-copper/20 disabled:opacity-50"
                             >
                                 <ArrowPathIcon className={`w-4 h-4 ${triggering ? 'animate-spin' : ''}`} />

@@ -13,11 +13,10 @@ import (
 	"time"
 
 	"conman-agent/internal/buildinfo"
+	"conman-agent/internal/logdriver"
 	"conman-agent/internal/runtime"
 	"conman-agent/internal/stack"
 	"conman-agent/pkg/protocol"
-
-	"github.com/docker/docker/client"
 )
 
 // Agent is the main agent struct
@@ -35,6 +34,7 @@ type Agent struct {
 	hostInfo   *protocol.HostInfo
 	stats      *protocol.SystemStats
 	containers []protocol.Container
+	pods       []protocol.Pod
 	images     []protocol.Image
 	networks   []protocol.Network
 	volumes    []protocol.Volume
@@ -50,10 +50,15 @@ type Agent struct {
 	lastReport        time.Time
 	lastHeartbeat     time.Time
 
-	// Channels
-	eventsCh  chan protocol.ContainerEvent
+	// Channels and event history
 	stopCh    chan struct{}
 	closeOnce sync.Once
+	events    *eventRing
+	// bootID is random per process. Seq restarts at 1 after a restart, so the
+	// backend uses bootID to reset its dedupe cursor.
+	bootID    string
+	pushQueue chan protocol.ContainerEvent
+	compose   runtime.ComposeRunner
 
 	// Report buffer for offline resilience
 	buffer *ReportBuffer
@@ -66,11 +71,22 @@ func New(cfg *Config) (*Agent, error) {
 	}
 
 	// Create runtime provider based on configuration
+	containerdOpts := containerdOptions(cfg)
+	if runtime.RuntimeType(cfg.RuntimeType) == runtime.RuntimeContainerd {
+		// containerd executes the log driver from the host, so a containerized
+		// agent stages its binary into a host bind mount first. If that fails the
+		// conman log URI is left out and containers keep their own logging.
+		if bin, err := logdriver.StageLogDriver(cfg.HostBinDir); err != nil {
+			log.Printf("conman log driver unavailable: %v", err)
+		} else {
+			containerdOpts.LogDriverBinary = bin
+		}
+	}
 	runtimeCfg := runtime.RuntimeConfig{
 		Type:       runtime.RuntimeType(cfg.RuntimeType),
 		SocketPath: cfg.RuntimeSocketPath,
 		UseCLI:     cfg.RuntimeUseCLI,
-		Namespace:  cfg.ContainerdNamespace,
+		Containerd: containerdOpts,
 	}
 
 	runtimeProvider, err := runtime.NewRuntime(runtimeCfg)
@@ -90,25 +106,15 @@ func New(cfg *Config) (*Agent, error) {
 		cfg:        cfg,
 		runtime:    runtimeProvider,
 		serverPins: newServerAddressPins(),
-		eventsCh:   make(chan protocol.ContainerEvent, 100),
 		stopCh:     make(chan struct{}),
+		events:     newEventRing(eventRingCapacity),
+		bootID:     newBootID(),
+		pushQueue:  make(chan protocol.ContainerEvent, eventQueueCapacity),
+		compose:    composeRunnerFor(cfg, containerdOpts),
 		buffer:     NewReportBuffer(),
 		stackStore: stack.NewStorage(""),
 		staging:    stack.NewStagingStore(),
 	}, nil
-}
-
-// dockerClient returns the underlying Docker-compatible API client from the runtime provider.
-// Used by api.go for advanced operations (exec, logs streaming, stats streaming) that require
-// direct Docker SDK access. Returns nil if the runtime doesn't expose a Docker client.
-func (a *Agent) dockerClient() *client.Client {
-	type clientProvider interface {
-		Client() *client.Client
-	}
-	if cp, ok := a.runtime.(clientProvider); ok {
-		return cp.Client()
-	}
-	return nil
 }
 
 // Run starts the agent
@@ -154,6 +160,15 @@ func (a *Agent) Run(ctx context.Context) error {
 		go func() {
 			defer wg.Done()
 			a.runScrapeServer(ctx)
+		}()
+	}
+
+	// Drain the event push queue (bounded, with retry) whenever events are pushed.
+	if a.cfg.PushEnabled {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			a.runEventPusher(ctx)
 		}()
 	}
 
@@ -221,6 +236,12 @@ func (a *Agent) runCollector(ctx context.Context) {
 }
 
 func (a *Agent) collect(ctx context.Context) {
+	// Host facts (capabilities, Swarm membership, namespaces) can change while the
+	// agent runs, so they are refreshed every interval rather than only at startup.
+	if err := a.collectHostInfo(ctx); err != nil {
+		log.Printf("Error refreshing host info: %v", err)
+	}
+
 	// Always collect system stats
 	if err := a.collectSystemStats(ctx); err != nil {
 		log.Printf("Error collecting system stats: %v", err)
@@ -333,6 +354,7 @@ func (a *Agent) scrapeHandler() http.Handler {
 	})
 	mux.HandleFunc("/api/stacks/up", a.handleUpStack)
 	mux.HandleFunc("/api/stacks/restart", a.handleRestartStack)
+	mux.HandleFunc("/api/stacks/scale", a.handleScaleStack)
 	mux.HandleFunc("/api/stacks/remove", a.handleRemoveStack)
 	mux.HandleFunc("/api/stacks/config", a.handleStackConfig)
 	mux.HandleFunc("/api/stacks/config/file", a.handleStackConfigFile)
@@ -361,6 +383,10 @@ func (a *Agent) scrapeHandler() http.Handler {
 	mux.HandleFunc("/prom/metrics", a.handlePromMetrics)
 
 	// Container Lifecycle Endpoints
+	mux.HandleFunc("/api/containers/kill", a.handleKillContainer)
+	mux.HandleFunc("/api/containers/pause", a.handlePauseContainer)
+	mux.HandleFunc("/api/containers/unpause", a.handleUnpauseContainer)
+	mux.HandleFunc("/api/containers/create", a.handleCreateContainer)
 	mux.HandleFunc("/api/containers/start", a.handleStartContainer)
 	mux.HandleFunc("/api/containers/stop", a.handleStopContainer)
 	mux.HandleFunc("/api/containers/restart", a.handleRestartContainer)
@@ -371,6 +397,10 @@ func (a *Agent) scrapeHandler() http.Handler {
 	mux.HandleFunc("/api/images/remove", a.handleRemoveImage)
 	mux.HandleFunc("/api/networks/remove", a.handleRemoveNetwork)
 	mux.HandleFunc("/api/volumes/remove", a.handleRemoveVolume)
+	mux.HandleFunc("/api/volumes/create", a.handleCreateVolume)
+	mux.HandleFunc("/api/volumes/browse", a.handleBrowseVolume)
+	mux.HandleFunc("/api/networks/create", a.handleCreateNetwork)
+	mux.HandleFunc("/api/events", a.handleEvents)
 
 	// Remote Control Endpoints
 	mux.HandleFunc("/api/exec", a.handleStreamExec)
@@ -381,7 +411,19 @@ func (a *Agent) scrapeHandler() http.Handler {
 	mux.HandleFunc("/api/logs", a.handleStreamLogs)
 	mux.HandleFunc("/api/stats", a.handleStreamStats)
 
-	return agentAPIAuth(a.cfg.ServerToken, mux)
+	return agentAPIAuth(a.cfg.ServerToken, withNamespaceQuery(mux))
+}
+
+// withNamespaceQuery moves the ?ns= query parameter onto the request context.
+// Container endpoints use it to pick a containerd namespace when the same ID
+// exists in several; runtimes that have no namespaces ignore it.
+func withNamespaceQuery(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if ns := r.URL.Query().Get("ns"); ns != "" {
+			r = r.WithContext(runtime.WithNamespace(r.Context(), ns))
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // healthStatusLocked derives the agent health status from push/heartbeat
@@ -563,6 +605,7 @@ func (a *Agent) buildReport() *protocol.AgentReport {
 		HostInfo:   a.hostInfo,
 		Stats:      a.stats,
 		Containers: a.containers,
+		Pods:       a.pods,
 		Metrics:    a.metrics, // Added field
 		Images:     a.images,
 		Networks:   a.networks,
@@ -593,4 +636,58 @@ func (a *Agent) handlePromMetrics(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, "# HELP conman_agent_buffer_size Number of reports buffered for retry.\n")
 	fmt.Fprintf(w, "# TYPE conman_agent_buffer_size gauge\n")
 	fmt.Fprintf(w, "conman_agent_buffer_size %d\n", bufferSize)
+}
+
+// containerdOptions maps the agent config onto the containerd provider. Without
+// CONTAINERD_NAMESPACES (or the legacy CONTAINERD_NAMESPACE) every namespace is
+// watched, except moby and buildkit when a Docker socket shares the host: moby
+// is Docker's own namespace and must not be managed as containerd containers.
+func containerdOptions(cfg *Config) runtime.ContainerdOptions {
+	opts := runtime.ContainerdOptions{
+		SocketPath:          cfg.RuntimeSocketPath,
+		FIFODir:             cfg.ContainerdFIFODir,
+		LogDir:              cfg.ConmanLogDir,
+		K8sOps:              cfg.K8sContainerOps,
+		ProtectedNamespaces: cfg.K8sProtectedNS,
+	}
+	switch {
+	case len(cfg.ContainerdNamespaces) > 0:
+		// "*" anywhere in the list means discover, so the list is ignored.
+		wildcard := false
+		for _, ns := range cfg.ContainerdNamespaces {
+			if ns == "*" {
+				wildcard = true
+			}
+		}
+		if !wildcard {
+			opts.Namespaces = cfg.ContainerdNamespaces
+		} else if socketExists("/var/run/docker.sock") {
+			opts.Excluded = []string{"moby", "buildkit"}
+		}
+	case cfg.ContainerdNamespace != "":
+		opts.Namespaces = []string{cfg.ContainerdNamespace}
+	default:
+		if socketExists("/var/run/docker.sock") {
+			opts.Excluded = []string{"moby", "buildkit"}
+		}
+	}
+	return opts
+}
+
+// composeRunnerFor picks the compose implementation. containerd gets the host
+// nerdctl, pinned to the agent's socket and to one namespace: the first explicit
+// CONTAINERD_NAMESPACES entry, else nerdctl's "default".
+func composeRunnerFor(cfg *Config, opts runtime.ContainerdOptions) runtime.ComposeRunner {
+	if runtime.RuntimeType(cfg.RuntimeType) != runtime.RuntimeContainerd {
+		return runtime.NewComposeRunner(runtime.RuntimeType(cfg.RuntimeType))
+	}
+	ns := "default"
+	if len(opts.Namespaces) > 0 {
+		ns = opts.Namespaces[0]
+	}
+	socket := opts.SocketPath
+	if socket == "" {
+		socket = runtime.DefaultContainerdSocket
+	}
+	return runtime.NewNerdctlComposeRunner(socket, ns)
 }

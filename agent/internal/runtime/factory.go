@@ -16,7 +16,9 @@ type RuntimeConfig struct {
 	Type       RuntimeType
 	SocketPath string
 	UseCLI     bool
-	Namespace  string // containerd namespace (default "default")
+	// Containerd configures the containerd provider (namespaces, FIFO and log
+	// directories, Kubernetes policy). Ignored for other runtimes.
+	Containerd ContainerdOptions
 }
 
 func NewRuntime(cfg RuntimeConfig) (ContainerRuntime, error) {
@@ -26,11 +28,11 @@ func NewRuntime(cfg RuntimeConfig) (ContainerRuntime, error) {
 	case RuntimePodman:
 		return NewPodmanProvider(cfg.SocketPath, cfg.UseCLI)
 	case RuntimeContainerd:
-		ns := cfg.Namespace
-		if ns == "" {
-			ns = "default"
+		opts := cfg.Containerd
+		if opts.SocketPath == "" {
+			opts.SocketPath = cfg.SocketPath
 		}
-		return NewContainerdProvider(cfg.SocketPath, ns)
+		return NewContainerdProvider(opts)
 	default:
 		return nil, fmt.Errorf("unsupported runtime type: %s", cfg.Type)
 	}

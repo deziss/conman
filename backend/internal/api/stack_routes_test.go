@@ -145,6 +145,7 @@ func TestProxiedStackRoutesRequireStacksFeature(t *testing.T) {
 		{http.MethodPost, "/agents/missing-agent/stacks"},
 		{http.MethodPost, "/agents/missing-agent/stacks/demo/up"},
 		{http.MethodDelete, "/agents/missing-agent/stacks/demo"},
+		{http.MethodPost, "/agents/missing-agent/stacks/demo/scale"},
 	} {
 		t.Run(rt.method+" "+rt.path, func(t *testing.T) {
 			rec := stackRoutesRequest(router, "admin", community, rt.method, rt.path)
@@ -153,4 +154,33 @@ func TestProxiedStackRoutesRequireStacksFeature(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Scale is a write inside the stacks feature group: a viewer must be refused by
+// RBAC, a Community licence by the feature gate, and a permitted admin must reach
+// the handler (the agent lookup answers 404 for an unknown agent).
+func TestProxyScaleStackRoute(t *testing.T) {
+	router := stackRoutesTestHandler(t)
+	enterprise := models.DefaultFeatures(models.TierEnterprise)
+	community := models.DefaultFeatures(models.TierCommunity)
+	const path = "/agents/missing-agent/stacks/demo/scale"
+
+	t.Run("viewer denied", func(t *testing.T) {
+		rec := stackRoutesRequest(router, "viewer", enterprise, http.MethodPost, path)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("status = %d, want 403: %s", rec.Code, rec.Body.String())
+		}
+	})
+	t.Run("community licence refused", func(t *testing.T) {
+		rec := stackRoutesRequest(router, "admin", community, http.MethodPost, path)
+		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "license_required") {
+			t.Fatalf("status = %d, want 403 license_required: %s", rec.Code, rec.Body.String())
+		}
+	})
+	t.Run("admin reaches handler", func(t *testing.T) {
+		rec := stackRoutesRequest(router, "admin", enterprise, http.MethodPost, path)
+		if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "Agent not found") {
+			t.Fatalf("status = %d, want 404 from agent lookup: %s", rec.Code, rec.Body.String())
+		}
+	})
 }

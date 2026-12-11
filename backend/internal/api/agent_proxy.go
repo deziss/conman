@@ -323,6 +323,52 @@ func (h *AgentHandler) ProxyRestartContainer(w http.ResponseWriter, r *http.Requ
 	h.proxyRequest(w, r, "POST", path)
 }
 
+// recordContainerAction writes the user-action audit row and the activity
+// entry for a lifecycle action, the same pair the start/stop/restart handlers
+// record.
+func (h *AgentHandler) recordContainerAction(r *http.Request, agentID, containerID, verb, past, action string) {
+	if h.Activity == nil {
+		return
+	}
+	user := getUserEmail(r)
+	h.Activity.RecordUserAction(user, agentID, containerID, "", action)
+	go h.Activity.RecordActivity(agentID, "", "container", past, "info", containerID, "", "user:"+user, "user", fmt.Sprintf("User %s %s container", user, verb), "", "", nil, time.Now())
+}
+
+// ProxyKillContainer forwards a kill to the agent. The optional JSON body
+// ({"signal": "..."}) is passed through unchanged; the agent validates it.
+func (h *AgentHandler) ProxyKillContainer(w http.ResponseWriter, r *http.Request) {
+	agentID := chi.URLParam(r, "id")
+	containerID := chi.URLParam(r, "containerId")
+	h.recordContainerAction(r, agentID, containerID, "killed", "killed", "container.kill")
+	path := fmt.Sprintf("/api/containers/kill?id=%s", url.QueryEscape(containerID))
+	h.proxyRequest(w, r, "POST", path)
+}
+
+func (h *AgentHandler) ProxyPauseContainer(w http.ResponseWriter, r *http.Request) {
+	agentID := chi.URLParam(r, "id")
+	containerID := chi.URLParam(r, "containerId")
+	h.recordContainerAction(r, agentID, containerID, "paused", "paused", "container.pause")
+	path := fmt.Sprintf("/api/containers/pause?id=%s", url.QueryEscape(containerID))
+	h.proxyRequest(w, r, "POST", path)
+}
+
+func (h *AgentHandler) ProxyUnpauseContainer(w http.ResponseWriter, r *http.Request) {
+	agentID := chi.URLParam(r, "id")
+	containerID := chi.URLParam(r, "containerId")
+	h.recordContainerAction(r, agentID, containerID, "unpaused", "unpaused", "container.unpause")
+	path := fmt.Sprintf("/api/containers/unpause?id=%s", url.QueryEscape(containerID))
+	h.proxyRequest(w, r, "POST", path)
+}
+
+// ProxyCreateContainer forwards a container create. The request body (the
+// create spec) is passed through unchanged.
+func (h *AgentHandler) ProxyCreateContainer(w http.ResponseWriter, r *http.Request) {
+	agentID := chi.URLParam(r, "id")
+	h.recordContainerAction(r, agentID, "", "created", "created", "container.create")
+	h.proxyRequest(w, r, "POST", "/api/containers/create")
+}
+
 func (h *AgentHandler) ProxyRemoveContainer(w http.ResponseWriter, r *http.Request) {
 	agentID := chi.URLParam(r, "id")
 	containerID := chi.URLParam(r, "containerId")
@@ -409,6 +455,24 @@ func (h *AgentHandler) ProxyRemoveStack(w http.ResponseWriter, r *http.Request) 
 	stackName := chi.URLParam(r, "stackName")
 	path := fmt.Sprintf("/api/stacks/remove?name=%s", url.QueryEscape(stackName))
 	h.proxyRequest(w, r, "DELETE", path)
+}
+
+// ProxyScaleStack forwards a per-service replica change for a compose stack.
+// The body ({"service": "...", "replicas": N}) is passed through unchanged and
+// the agent's status and body are returned as-is: 400 for services the agent
+// cannot scale (container_name or fixed host ports), 501 with a capability
+// reason when the runtime lacks compose.scale.
+func (h *AgentHandler) ProxyScaleStack(w http.ResponseWriter, r *http.Request) {
+	agentID := chi.URLParam(r, "id")
+	stackName := chi.URLParam(r, "stackName")
+	user := getUserEmail(r)
+	path := fmt.Sprintf("/api/stacks/scale?name=%s", url.QueryEscape(stackName))
+	h.proxyRequest(w, r, "POST", path)
+
+	if h.Activity != nil {
+		h.Activity.RecordUserAction(user, agentID, "", stackName, "stack.scale")
+		go h.Activity.RecordActivity(agentID, "", "stack", "scaled", "info", "", stackName, "user:"+user, "user", fmt.Sprintf("User %s scaled a service in stack %s", user, stackName), "", "", nil, time.Now())
+	}
 }
 
 func (h *AgentHandler) ProxyGetStackConfig(w http.ResponseWriter, r *http.Request) {

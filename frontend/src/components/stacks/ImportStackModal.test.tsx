@@ -13,6 +13,12 @@ vi.mock('react-hot-toast', () => ({
     default: { success: vi.fn(), error: vi.fn() },
 }));
 
+// The modal asks the host's compose.apply capability; a host that reports
+// nothing is treated as supported, which is what these tests exercise.
+vi.mock('../../contexts/HostContext', () => ({
+    useHost: () => ({ hosts: [{ id: 'h1' }], currentHost: { id: 'h1' } }),
+}));
+
 const { ImportStackModal } = await import('./ImportStackModal');
 
 /** A source with a base compose file plus two overrides — the case the UI used to drop. */

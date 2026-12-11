@@ -6,11 +6,12 @@ import (
 	"io"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
+
+	"conman-agent/internal/runtime"
 
 	"gopkg.in/yaml.v3"
 )
@@ -196,7 +197,10 @@ func copyFile(src, dst string) error {
 }
 
 // ReconcileStack atomically converges a stack with the specified compose and env configs
-func ReconcileStack(ctx context.Context, storage *Storage, req ReconcileRequest) (*ReconcileResult, error) {
+func ReconcileStack(ctx context.Context, storage *Storage, req ReconcileRequest, compose runtime.ComposeRunner) (*ReconcileResult, error) {
+	if compose == nil {
+		compose = runtime.NewDockerComposeRunner()
+	}
 	if req.Name == "" {
 		return nil, fmt.Errorf("stack name is required")
 	}
@@ -238,23 +242,19 @@ func ReconcileStack(ctx context.Context, storage *Storage, req ReconcileRequest)
 	LogComposeFileWarnings(req.Name, fileSet)
 	envPath := filepath.Join(stackDir, ".env")
 
-	args := append([]string{"compose"}, fileSet.Args()...)
+	global := fileSet.Args()
 	if _, err := os.Stat(envPath); err == nil {
-		args = append(args, "--env-file", envPath)
+		global = append(global, "--env-file", envPath)
 	}
-	args = append(args, "up", "-d", "--remove-orphans", "--no-build")
 
 	// TargetService was already validated (and would have been rolled back) above;
 	// there is deliberately no second check here, because an early return from
 	// this point onward would skip the extra-file and .bak rollbacks below and
 	// leave a half-applied stack on disk.
-	if req.TargetService != "" {
-		args = append(args, req.TargetService)
-	}
-
-	cmd := exec.CommandContext(ctx, "docker", args...)
-	cmd.Dir = stackDir
-	output, err := cmd.CombinedOutput()
+	output, err := compose.Up(ctx,
+		runtime.ComposeProject{Dir: stackDir, Global: global},
+		runtime.ComposeUpOptions{RemoveOrphans: true, NoBuild: true, Service: req.TargetService},
+	)
 	if err != nil {
 		// Convergence failed: Roll back files to prior state
 		_ = extraTxn.Rollback()

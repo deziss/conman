@@ -79,8 +79,20 @@ type Config struct {
 	// after a long timeout, because Trivy tries to download its DB first.
 	TrivyOffline bool `json:"trivy_offline"`
 
-	// containerd-specific
-	ContainerdNamespace string `json:"containerd_namespace"` // default "default"
+	// containerd-specific. ContainerdNamespaces is the CONTAINERD_NAMESPACES
+	// list ("*" or empty means discover); ContainerdNamespace is the legacy
+	// CONTAINERD_NAMESPACE, used when the list is unset.
+	ContainerdNamespaces []string `json:"containerd_namespaces,omitempty"`
+	ContainerdNamespace  string   `json:"containerd_namespace,omitempty"`
+	ContainerdFIFODir    string   `json:"containerd_fifo_dir,omitempty"`
+	ConmanLogDir         string   `json:"conman_agent_log_dir,omitempty"`
+	HostBinDir           string   `json:"conman_agent_host_bin_dir,omitempty"`
+	K8sContainerOps      string   `json:"k8s_container_ops"`
+	K8sProtectedNS       []string `json:"k8s_protected_namespaces,omitempty"`
+
+	// ClusterName labels this host's workloads for the server (CLUSTER_NAME). It
+	// scopes Kubernetes namespaces, which are only unique within one cluster.
+	ClusterName string `json:"cluster_name,omitempty"`
 
 	// Networking
 	AdvertisedAddress string `json:"advertised_address"`
@@ -110,7 +122,14 @@ func LoadConfig() (*Config, error) {
 		RuntimeType:                  getEnv("RUNTIME_TYPE", "auto"),
 		RuntimeSocketPath:            getEnv("RUNTIME_SOCKET_PATH", ""),
 		RuntimeUseCLI:                parseBool(getEnv("RUNTIME_USE_CLI", "false")),
-		ContainerdNamespace:          getEnv("CONTAINERD_NAMESPACE", "default"),
+		ContainerdNamespaces:         parseCSV(getEnv("CONTAINERD_NAMESPACES", "")),
+		ContainerdNamespace:          getEnv("CONTAINERD_NAMESPACE", ""),
+		ContainerdFIFODir:            getEnv("CONTAINERD_FIFO_DIR", "/run/containerd/fifo"),
+		ConmanLogDir:                 getEnv("CONMAN_AGENT_LOG_DIR", "/var/lib/conman-agent/logs"),
+		HostBinDir:                   os.Getenv("CONMAN_AGENT_HOST_BIN_DIR"),
+		K8sContainerOps:              getEnv("K8S_CONTAINER_OPS", "ops"),
+		K8sProtectedNS:               parseCSV(getEnv("K8S_PROTECTED_NAMESPACES", "kube-system")),
+		ClusterName:                  getEnv("CLUSTER_NAME", ""),
 		CollectContainers:            parseBool(getEnv("COLLECT_CONTAINERS", "true")),
 		CollectImages:                parseBool(getEnv("COLLECT_IMAGES", "true")),
 		CollectNetworks:              parseBool(getEnv("COLLECT_NETWORKS", "true")),
@@ -123,16 +142,18 @@ func LoadConfig() (*Config, error) {
 		TrivyOffline:                 parseBool(getEnv("CONMAN_TRIVY_OFFLINE", "false")),
 	}
 
-	// Auto-detect runtime if set to "auto" or socket path is empty
-	if cfg.RuntimeType == "auto" || cfg.RuntimeSocketPath == "" {
+	// Auto-detect the runtime when RUNTIME_TYPE=auto. An explicit type with no
+	// socket gets that runtime's own default: RUNTIME_TYPE=containerd must never
+	// dial another runtime's socket.
+	if cfg.RuntimeType == "auto" {
 		detectedType, detectedSocket := detectRuntime()
-		if cfg.RuntimeType == "auto" {
-			cfg.RuntimeType = detectedType
-			log.Printf("Auto-detected container runtime: %s at %s", detectedType, detectedSocket)
-		}
+		cfg.RuntimeType = detectedType
+		log.Printf("Auto-detected container runtime: %s at %s", detectedType, detectedSocket)
 		if cfg.RuntimeSocketPath == "" {
 			cfg.RuntimeSocketPath = detectedSocket
 		}
+	} else if cfg.RuntimeSocketPath == "" {
+		cfg.RuntimeSocketPath = defaultSocketFor(cfg.RuntimeType)
 	}
 
 	// Auto-generate agent ID if not provided, persisting to disk for restart stability
@@ -177,9 +198,13 @@ func detectRuntime() (runtimeType string, socketPath string) {
 		}
 	}
 
-	// 4. containerd socket
-	if _, err := os.Stat("/run/containerd/containerd.sock"); err == nil {
-		return "containerd", "/run/containerd/containerd.sock"
+	// 4. containerd socket, then the k3s-embedded containerd (k3s nodes run it
+	// under its own socket; its Kubernetes workloads live in the k8s.io namespace).
+	if socketExists(defaultContainerdSocket) {
+		return "containerd", defaultContainerdSocket
+	}
+	if socketExists(k3sContainerdSocket) {
+		return "containerd", k3sContainerdSocket
 	}
 
 	// Fallback to Docker default
@@ -257,4 +282,38 @@ func parseCSV(s string) []string {
 		}
 	}
 	return values
+}
+
+const (
+	defaultContainerdSocket = "/run/containerd/containerd.sock"
+	k3sContainerdSocket     = "/run/k3s/containerd/containerd.sock"
+)
+
+// defaultSocketFor returns the socket an explicitly chosen runtime type uses
+// when RUNTIME_SOCKET_PATH is empty.
+func defaultSocketFor(runtimeType string) string {
+	switch runtimeType {
+	case "docker":
+		return "unix:///var/run/docker.sock"
+	case "podman":
+		if socketExists("/run/podman/podman.sock") {
+			return "/run/podman/podman.sock"
+		}
+		if xdg := os.Getenv("XDG_RUNTIME_DIR"); xdg != "" {
+			if sock := xdg + "/podman/podman.sock"; socketExists(sock) {
+				return sock
+			}
+		}
+		return "/run/podman/podman.sock"
+	case "containerd":
+		return defaultContainerdSocket
+	default:
+		return ""
+	}
+}
+
+// socketExists reports whether a socket path exists (any file type).
+func socketExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }

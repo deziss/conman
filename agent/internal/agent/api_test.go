@@ -25,6 +25,12 @@ type lifecycleTestRuntime struct {
 	removeCalled  bool
 }
 
+// Capabilities reports nothing: the 501 path asks the runtime why an operation
+// is unsupported, and the embedded interface is nil.
+func (r *lifecycleTestRuntime) Capabilities(context.Context) map[string]protocol.Capability {
+	return map[string]protocol.Capability{}
+}
+
 func (r *lifecycleTestRuntime) InspectContainer(context.Context, string) (*protocol.Container, error) {
 	return r.inspect, r.inspectErr
 }

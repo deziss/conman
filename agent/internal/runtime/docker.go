@@ -1,12 +1,12 @@
 package runtime
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
-	"os"
-	"os/exec"
 	"strings"
 	"time"
 
@@ -14,10 +14,18 @@ import (
 
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/image"
+	"github.com/docker/docker/api/types/network"
+	"github.com/docker/docker/api/types/swarm"
 	"github.com/docker/docker/api/types/volume"
 	"github.com/docker/docker/client"
+	"github.com/docker/docker/pkg/stdcopy"
 )
+
+// DockerProvider implements ContainerRuntime. The assertion fails the build if the
+// interface and the Docker provider drift apart.
+var _ ContainerRuntime = (*DockerProvider)(nil)
 
 type DockerProvider struct {
 	cli *client.Client
@@ -63,7 +71,27 @@ func (d *DockerProvider) Info(ctx context.Context) (*protocol.HostInfo, error) {
 		StorageDriver:  info.Driver,
 		ContainerCount: info.Containers,
 		ImageCount:     info.Images,
+		Swarm:          swarmInfo(info.Swarm),
 	}, nil
+}
+
+// swarmInfo reports Swarm membership of the node, or nil when Swarm is not active.
+func swarmInfo(s swarm.Info) *protocol.SwarmInfo {
+	if s.LocalNodeState != swarm.LocalNodeStateActive {
+		return nil
+	}
+	out := &protocol.SwarmInfo{
+		NodeID:    s.NodeID,
+		Role:      "worker",
+		IsManager: s.ControlAvailable,
+	}
+	if s.ControlAvailable {
+		out.Role = "manager"
+	}
+	if s.Cluster != nil {
+		out.ClusterID = s.Cluster.ID
+	}
+	return out
 }
 
 func (d *DockerProvider) ServerVersion(ctx context.Context) (string, error) {
@@ -209,18 +237,19 @@ func (d *DockerProvider) InspectContainer(ctx context.Context, id string) (*prot
 	}
 
 	return &protocol.Container{
-		ID:          c.ID,
-		Name:        name,
-		Image:       c.Config.Image,
-		ImageID:     c.Image,
-		Command:     cmd,
-		Created:     created,
-		State:       canonicalInspectState(c.State),
-		Status:      status,
-		Ports:       ports,
-		Labels:      c.Config.Labels,
-		NetworkMode: string(c.HostConfig.NetworkMode),
-		Mounts:      mounts,
+		ID:           c.ID,
+		Name:         name,
+		Image:        c.Config.Image,
+		ImageID:      c.Image,
+		Command:      cmd,
+		Created:      created,
+		State:        canonicalInspectState(c.State),
+		Status:       status,
+		Ports:        ports,
+		Labels:       c.Config.Labels,
+		NetworkMode:  string(c.HostConfig.NetworkMode),
+		Mounts:       mounts,
+		RestartCount: c.RestartCount,
 	}, nil
 }
 
@@ -328,18 +357,26 @@ func (d *DockerProvider) RemoveImage(ctx context.Context, id string, force bool)
 
 func (d *DockerProvider) PullImage(ctx context.Context, imageStr string) error {
 	// This requires an auth config in the client
-	_, err := d.cli.ImagePull(ctx, imageStr, image.PullOptions{})
+	rc, err := d.cli.ImagePull(ctx, imageStr, image.PullOptions{})
+	if err != nil {
+		return err
+	}
+	defer rc.Close()
+	// The pull only completes once the progress stream is drained.
+	_, err = io.Copy(io.Discard, rc)
 	return err
 }
 
 func (d *DockerProvider) CheckImageUpdate(ctx context.Context, imageStr string, tag string) (*protocol.ImageUpdate, error) {
-	// In a real implementation, this would call the registry API
-	// For now, we return a mock or use Docker's pull to check
-	return &protocol.ImageUpdate{
-		Repository: imageStr,
-		Tag:        tag,
-		HasUpdate:  false,
-	}, nil
+	local, err := d.InspectImage(ctx, imageStr)
+	if err != nil {
+		return nil, err
+	}
+	remote, err := d.RegistryDigest(ctx, refWithTag(imageStr, tag))
+	if err != nil {
+		return nil, err
+	}
+	return ImageUpdateFromDigests(imageStr, tag, local.RepoDigests, remote), nil
 }
 
 func (d *DockerProvider) ListNetworks(ctx context.Context) ([]protocol.Network, error) {
@@ -470,46 +507,22 @@ func (d *DockerProvider) RemoveVolume(ctx context.Context, id string, force bool
 	return d.cli.VolumeRemove(ctx, id, force)
 }
 
-func (d *DockerProvider) ApplyCompose(ctx context.Context, config string, project string) error {
-	if err := ValidateCLIPositional("project name", project); err != nil {
-		return err
-	}
-	// Write config to a temporary file
-	tmpFile, err := os.CreateTemp("", "docker-compose-*.yaml")
-	if err != nil {
-		return fmt.Errorf("failed to create temp file: %w", err)
-	}
-	defer os.Remove(tmpFile.Name())
-
-	if _, err := tmpFile.WriteString(config); err != nil {
-		tmpFile.Close()
-		return fmt.Errorf("failed to write compose config: %w", err)
-	}
-	tmpFile.Close()
-
-	// Execute 'docker compose up -d'
-	cmd := exec.CommandContext(ctx, "docker", "compose", "-f", tmpFile.Name(), "-p", project, "up", "-d")
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("docker compose up failed: %w, output: %s", err, string(output))
-	}
-
-	return nil
-}
-
-func (d *DockerProvider) RemoveStack(ctx context.Context, project string) error {
-	if err := ValidateCLIPositional("project name", project); err != nil {
-		return err
-	}
-	cmd := exec.CommandContext(ctx, "docker", "compose", "-p", project, "down")
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("docker compose down failed: %w, output: %s", err, string(output))
-	}
-	return nil
-}
-
 // --- Container lifecycle ---
+
+func (d *DockerProvider) InspectContainerDetail(ctx context.Context, id string) (types.ContainerJSON, error) {
+	return d.cli.ContainerInspect(ctx, id)
+}
+
+func (d *DockerProvider) CreateContainer(ctx context.Context, spec ContainerSpec) (string, error) {
+	if spec.Config == nil {
+		return "", fmt.Errorf("container config is required")
+	}
+	resp, err := d.cli.ContainerCreate(ctx, spec.Config, spec.HostConfig, spec.NetworkingConfig, nil, spec.Name)
+	if err != nil {
+		return "", err
+	}
+	return resp.ID, nil
+}
 
 func (d *DockerProvider) ContainerStart(ctx context.Context, id string) error {
 	return d.cli.ContainerStart(ctx, id, container.StartOptions{})
@@ -533,9 +546,33 @@ func (d *DockerProvider) ContainerRestart(ctx context.Context, id string, timeou
 	return d.cli.ContainerRestart(ctx, id, opts)
 }
 
+func (d *DockerProvider) ContainerKill(ctx context.Context, id string, signal string) error {
+	return d.cli.ContainerKill(ctx, id, signal)
+}
+
+func (d *DockerProvider) ContainerPause(ctx context.Context, id string) error {
+	return d.cli.ContainerPause(ctx, id)
+}
+
+func (d *DockerProvider) ContainerUnpause(ctx context.Context, id string) error {
+	return d.cli.ContainerUnpause(ctx, id)
+}
+
+func (d *DockerProvider) ContainerUpdate(ctx context.Context, id string, cfg container.UpdateConfig) (container.ContainerUpdateOKBody, error) {
+	return d.cli.ContainerUpdate(ctx, id, cfg)
+}
+
+func (d *DockerProvider) ContainerTop(ctx context.Context, id string, psArgs []string) (container.ContainerTopOKBody, error) {
+	return d.cli.ContainerTop(ctx, id, psArgs)
+}
+
+func (d *DockerProvider) PruneContainers(ctx context.Context) (types.ContainersPruneReport, error) {
+	return d.cli.ContainersPrune(ctx, filters.Args{})
+}
+
 // --- Streaming ---
 
-func (d *DockerProvider) ContainerLogs(ctx context.Context, id string, opts LogsOptions) (io.ReadCloser, error) {
+func (d *DockerProvider) ContainerLogs(ctx context.Context, id string, opts LogsOptions) (LogStream, error) {
 	dockerOpts := container.LogsOptions{
 		ShowStdout: true,
 		ShowStderr: true,
@@ -544,7 +581,11 @@ func (d *DockerProvider) ContainerLogs(ctx context.Context, id string, opts Logs
 		Tail:       opts.Tail,
 		Since:      opts.Since,
 	}
-	return d.cli.ContainerLogs(ctx, id, dockerOpts)
+	rc, err := d.cli.ContainerLogs(ctx, id, dockerOpts)
+	if err != nil {
+		return nil, err
+	}
+	return newDockerLogStream(rc, opts.Timestamps), nil
 }
 
 func (d *DockerProvider) ContainerStatsStream(ctx context.Context, id string) (io.ReadCloser, error) {
@@ -579,6 +620,33 @@ func (d *DockerProvider) ExecInteractive(ctx context.Context, id string, cmd []s
 		cli:    d.cli,
 		execID: execID.ID,
 	}, nil
+}
+
+// ExecOnce runs a command without a TTY and returns its exit code and output.
+func (d *DockerProvider) ExecOnce(ctx context.Context, id string, cmd []string) (ExecResult, error) {
+	execID, err := d.cli.ContainerExecCreate(ctx, id, types.ExecConfig{
+		Cmd:          cmd,
+		AttachStdout: true,
+		AttachStderr: true,
+	})
+	if err != nil {
+		return ExecResult{}, err
+	}
+	resp, err := d.cli.ContainerExecAttach(ctx, execID.ID, types.ExecStartCheck{})
+	if err != nil {
+		return ExecResult{}, err
+	}
+	defer resp.Close()
+
+	var outBuf, errBuf bytes.Buffer
+	if _, err := stdcopy.StdCopy(&outBuf, &errBuf, resp.Reader); err != nil && !errors.Is(err, io.EOF) {
+		return ExecResult{}, err
+	}
+	inspect, err := d.cli.ContainerExecInspect(ctx, execID.ID)
+	if err != nil {
+		return ExecResult{}, err
+	}
+	return ExecResult{ExitCode: inspect.ExitCode, Stdout: outBuf.Bytes(), Stderr: errBuf.Bytes()}, nil
 }
 
 type dockerExecSession struct {
@@ -655,7 +723,40 @@ func (d *DockerProvider) DownloadContainerFile(ctx context.Context, id string, p
 	return reader, nil
 }
 
+func (d *DockerProvider) UploadToContainer(ctx context.Context, id string, dstPath string, tarStream io.Reader, allowOverwriteDirWithFile bool) error {
+	return d.cli.CopyToContainer(ctx, id, dstPath, tarStream, types.CopyToContainerOptions{
+		AllowOverwriteDirWithFile: allowOverwriteDirWithFile,
+	})
+}
+
+// --- Images ---
+
+func (d *DockerProvider) InspectImageDetail(ctx context.Context, id string) (types.ImageInspect, error) {
+	info, _, err := d.cli.ImageInspectWithRaw(ctx, id)
+	return info, err
+}
+
+func (d *DockerProvider) PullImageStream(ctx context.Context, imageStr string) (io.ReadCloser, error) {
+	return d.cli.ImagePull(ctx, imageStr, image.PullOptions{})
+}
+
+func (d *DockerProvider) RegistryDigest(ctx context.Context, ref string) (string, error) {
+	dist, err := d.cli.DistributionInspect(ctx, ref, "")
+	if err != nil {
+		return "", err
+	}
+	return dist.Descriptor.Digest.String(), nil
+}
+
+func (d *DockerProvider) PruneImages(ctx context.Context, pruneFilters filters.Args) (types.ImagesPruneReport, error) {
+	return d.cli.ImagesPrune(ctx, pruneFilters)
+}
+
 // --- Networks ---
+
+func (d *DockerProvider) InspectNetworkDetail(ctx context.Context, id string) (types.NetworkResource, error) {
+	return d.cli.NetworkInspect(ctx, id, types.NetworkInspectOptions{})
+}
 
 func (d *DockerProvider) CreateNetwork(ctx context.Context, name string, driver string) (string, error) {
 	if driver == "" {
@@ -668,44 +769,59 @@ func (d *DockerProvider) CreateNetwork(ctx context.Context, name string, driver 
 	return resp.ID, nil
 }
 
-func (d *DockerProvider) DuplicateNetwork(ctx context.Context, srcID string) (string, error) {
-	src, err := d.cli.NetworkInspect(ctx, srcID, types.NetworkInspectOptions{})
+// DuplicateNetwork creates a copy of srcID carrying over the driver, IPAM and
+// options (except the bridge interface name, which must stay unique).
+func (d *DockerProvider) DuplicateNetwork(ctx context.Context, srcID string) (types.NetworkCreateResponse, error) {
+	source, err := d.cli.NetworkInspect(ctx, srcID, types.NetworkInspectOptions{})
 	if err != nil {
-		return "", err
+		return types.NetworkCreateResponse{}, err
 	}
-	resp, err := d.cli.NetworkCreate(ctx, src.Name+"-copy", types.NetworkCreate{
-		Driver:     src.Driver,
-		Internal:   src.Internal,
-		Attachable: src.Attachable,
-		Labels:     src.Labels,
+
+	ipam := network.IPAM{Driver: source.IPAM.Driver}
+	options := make(map[string]string)
+	for k, v := range source.Options {
+		if k != "com.docker.network.bridge.name" {
+			options[k] = v
+		}
+	}
+
+	return d.cli.NetworkCreate(ctx, source.Name+"-copy", types.NetworkCreate{
+		CheckDuplicate: true,
+		Driver:         source.Driver,
+		Scope:          source.Scope,
+		EnableIPv6:     source.EnableIPv6,
+		IPAM:           &ipam,
+		Internal:       source.Internal,
+		Attachable:     source.Attachable,
+		Ingress:        source.Ingress,
+		ConfigOnly:     source.ConfigOnly,
+		Options:        options,
+		Labels:         source.Labels,
 	})
-	if err != nil {
-		return "", err
-	}
-	return resp.ID, nil
+}
+
+func (d *DockerProvider) PruneNetworks(ctx context.Context) (types.NetworksPruneReport, error) {
+	return d.cli.NetworksPrune(ctx, filters.Args{})
+}
+
+// --- Volumes ---
+
+func (d *DockerProvider) InspectVolumeDetail(ctx context.Context, name string) (volume.Volume, error) {
+	return d.cli.VolumeInspect(ctx, name)
+}
+
+func (d *DockerProvider) CreateVolume(ctx context.Context, opts volume.CreateOptions) (volume.Volume, error) {
+	return d.cli.VolumeCreate(ctx, opts)
+}
+
+func (d *DockerProvider) PruneVolumes(ctx context.Context) (types.VolumesPruneReport, error) {
+	return d.cli.VolumesPrune(ctx, filters.Args{})
 }
 
 // --- System ---
 
-func (d *DockerProvider) SystemDiskUsage(ctx context.Context) (*DiskUsage, error) {
-	du, err := d.cli.DiskUsage(ctx, types.DiskUsageOptions{})
-	if err != nil {
-		return nil, err
-	}
-	result := &DiskUsage{}
-	for _, c := range du.Containers {
-		result.ContainersSize += c.SizeRw
-	}
-	for _, img := range du.Images {
-		result.ImagesSize += img.Size
-	}
-	for _, v := range du.Volumes {
-		if v.UsageData != nil {
-			result.VolumesSize += v.UsageData.Size
-		}
-	}
-	result.BuildCacheSize = du.BuilderSize
-	return result, nil
+func (d *DockerProvider) SystemDiskUsage(ctx context.Context) (types.DiskUsage, error) {
+	return d.cli.DiskUsage(ctx, types.DiskUsageOptions{})
 }
 
 func (d *DockerProvider) WatchEvents(ctx context.Context) (<-chan protocol.ContainerEvent, <-chan error) {
@@ -752,9 +868,10 @@ func (d *DockerProvider) WatchEvents(ctx context.Context) (<-chan protocol.Conta
 	return eventsCh, errsCh
 }
 
-// Client exposes the underlying Docker client for advanced operations.
-func (d *DockerProvider) Client() *client.Client {
-	return d.cli
+// Capabilities reports what the Docker provider supports. Compose and image
+// scanning shell out to the docker CLI, so they are reported by its presence.
+func (d *DockerProvider) Capabilities(ctx context.Context) map[string]protocol.Capability {
+	return dockerAPICapabilities("native", binaryOnPath("docker"))
 }
 
 func (d *DockerProvider) Close() error {

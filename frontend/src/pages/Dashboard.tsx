@@ -11,6 +11,7 @@ import {
 } from '@heroicons/react/24/outline';
 import api from '../services/api';
 import toast from 'react-hot-toast';
+import { getHostCapabilitiesAll } from '../lib/containerActions';
 import { useNavigate } from 'react-router-dom';
 import { useSettings } from '../contexts/SettingsContext';
 import { useHost } from '../contexts/HostContext';
@@ -179,6 +180,8 @@ export const Dashboard = () => {
     const navigate = useNavigate();
     const { refreshInterval } = useSettings();
     const { currentHost } = useHost();
+    // System prune touches containers, images, volumes and networks; all four must be supported.
+    const pruneCap = getHostCapabilitiesAll(currentHost, ['container.remove', 'image.prune', 'volume.remove', 'network.remove']);
     // `loading` is deliberately a *first load* flag, not a per-request flag: the
     // poller below calls fetchData() on an interval, and re-arming a spinner
     // every tick would blank a dashboard an operator is actively reading. It
@@ -260,6 +263,10 @@ export const Dashboard = () => {
 
     const handleSystemPrune = async () => {
         if (!currentHost) return;
+        if (!pruneCap.supported) {
+            toast.error(pruneCap.reason ?? 'System prune is not supported by this host');
+            return;
+        }
         setIsPruning(true);
         try {
             const { data } = await api.post(`/agents/${currentHost.id}/system/prune`);
@@ -288,6 +295,8 @@ export const Dashboard = () => {
                 </div>
                 <button
                     onClick={() => setConfirmPrune(true)}
+                    disabled={!pruneCap.supported}
+                    title={pruneCap.supported ? undefined : pruneCap.reason}
                     className="inline-flex h-8 items-center gap-2 text-xs font-medium px-3.5 rounded-lg border border-critical/30 dark:border-critical/20 text-critical hover:bg-critical/10 dark:hover:bg-critical/10 transition-colors"
                 >
                     <TrashIcon className="w-4 h-4" />

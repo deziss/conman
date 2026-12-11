@@ -12,6 +12,7 @@ import clsx from 'clsx';
 import { useTheme } from '../contexts/ThemeContext';
 import { terminalTheme } from '../lib/theme';
 import { controlBase, focusRing } from '../lib/ui';
+import { useHostCapability } from '../lib/containerActions';
 
 interface TerminalProps {
   containerId: string;
@@ -28,6 +29,9 @@ export const Terminal = ({ containerId, agentId }: TerminalProps) => {
   const [status, setStatus] = useState<'connecting' | 'connected' | 'closed'>('connecting');
   const [isScratchContainer, setIsScratchContainer] = useState(false);
   const [reconnectKey, setReconnectKey] = useState(0);
+  // Exec needs the container.exec capability; show the agent's reason instead of opening a socket that would error.
+  const execCap = useHostCapability(agentId, 'container.exec');
+  const execReason = execCap.supported ? undefined : (execCap.reason ?? 'Shell access is not supported by this host');
   const { theme } = useTheme();
 
   const handleReconnect = useCallback(() => {
@@ -75,6 +79,16 @@ export const Terminal = ({ containerId, agentId }: TerminalProps) => {
       setStatus('closed');
       // Dispose this terminal on the early-return path; otherwise it leaks and a
       // second instance is opened when agentId later arrives.
+      return () => {
+        xtermRef.current = null;
+        fitAddonRef.current = null;
+        term.dispose();
+      };
+    }
+
+    if (execReason) {
+      term.write(`\r\n\x1b[33m${execReason}\x1b[0m\r\n`);
+      setStatus('closed');
       return () => {
         xtermRef.current = null;
         fitAddonRef.current = null;
@@ -173,7 +187,7 @@ export const Terminal = ({ containerId, agentId }: TerminalProps) => {
       socketRef.current = null;
       term.dispose();
     };
-  }, [containerId, agentId, selectedShell, reconnectKey]);
+  }, [containerId, agentId, selectedShell, reconnectKey, execReason]);
 
   // Re-skin the terminal when the app theme changes. Kept out of the connect
   // effect on purpose — that one would tear down the live shell session.

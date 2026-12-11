@@ -21,6 +21,7 @@ import {
     type StackFileDraft,
 } from './stackFiles';
 import api from '../../services/api';
+import { useHostCapability } from '../../lib/containerActions';
 import toast from 'react-hot-toast';
 import clsx from 'clsx';
 
@@ -42,6 +43,7 @@ export const StackConfigEditorModal: React.FC<StackConfigEditorModalProps> = ({
     const [activeTab, setActiveTab] = useState<'compose' | 'env' | 'diff' | 'files'>('env');
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
+    const deployCap = useHostCapability(hostId, 'compose.apply');
     const [reconcileOutput, setReconcileOutput] = useState<string | null>(null);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -188,6 +190,10 @@ export const StackConfigEditorModal: React.FC<StackConfigEditorModalProps> = ({
     }, [originalEnv, envContent, originalCompose, composeContent, fileDrafts]);
 
     const handleSaveAndReconcile = async () => {
+        if (!deployCap.supported) {
+            toast.error(deployCap.reason ?? 'Stack updates are not supported by this host');
+            return;
+        }
         // Checked before anything is sent: a bad path would otherwise reach the
         // agent, fail there and roll a perfectly good deploy back.
         const filesError = validateStackDrafts(fileDrafts);
@@ -595,7 +601,7 @@ export const StackConfigEditorModal: React.FC<StackConfigEditorModalProps> = ({
                         <button
                             type="button"
                             onClick={handleSaveAndReconcile}
-                            disabled={saving || loading || !diffSummary.hasChanges}
+                            disabled={saving || loading || !diffSummary.hasChanges || !deployCap.supported}
                             className={clsx(
                                 "flex items-center space-x-2 px-5 py-2 text-xs font-bold rounded-xl transition-all shadow-lg",
                                 !diffSummary.hasChanges || saving

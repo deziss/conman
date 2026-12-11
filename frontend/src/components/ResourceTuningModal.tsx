@@ -3,6 +3,7 @@ import { Dialog, Transition } from '@headlessui/react';
 import { CpuChipIcon, WrenchScrewdriverIcon, BoltIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import clsx from 'clsx';
 import api from '../services/api';
+import { useHostCapability } from '../lib/containerActions';
 import { toast } from 'react-hot-toast';
 
 interface ResourceTuningModalProps {
@@ -44,6 +45,9 @@ export const ResourceTuningModal = ({
   // Restart Policy
   const [restartPolicy, setRestartPolicy] = useState<string>('unless-stopped');
   const [loading, setLoading] = useState<boolean>(false);
+  // Live updates need container.update on this host; show the agent's reason instead of a failing submit.
+  const updateCap = useHostCapability(currentHostId, 'container.update');
+  const updateReason = updateCap.supported ? undefined : (updateCap.reason ?? 'Live resource updates are not supported by this host');
 
   // Sync with current container config when modal opens
   useEffect(() => {
@@ -75,6 +79,10 @@ export const ResourceTuningModal = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (updateReason) {
+      toast.error(updateReason);
+      return;
+    }
     setLoading(true);
     const toastId = toast.loading('Applying live resource limits...');
 
@@ -145,6 +153,11 @@ export const ResourceTuningModal = ({
             >
               <Dialog.Panel className="relative transform overflow-hidden rounded-2xl text-left shadow-2xl transition-all sm:my-8 sm:w-full sm:max-w-xl border border-border bg-surface">
                 <form onSubmit={handleSubmit}>
+                  {updateReason && (
+                    <div className="mx-6 mt-4 rounded-lg border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-warning">
+                      {updateReason}
+                    </div>
+                  )}
                   {/* Header */}
                   <div className="p-6 pb-4 border-b border-border flex items-center justify-between">
                     <div className="flex items-center space-x-3">
@@ -312,7 +325,7 @@ export const ResourceTuningModal = ({
                     </button>
                     <button
                       type="submit"
-                      disabled={loading}
+                      disabled={loading || !!updateReason}
                       className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-on-accent bg-copper hover:bg-copper-strong rounded-xl transition-all shadow-md shadow-copper/25 disabled:opacity-50"
                     >
                       {loading ? (

@@ -4,6 +4,99 @@ All notable changes to the Conman project are documented in this file.
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-11
+
+### Added
+
+- **containerd create.** `CreateContainer` runs the host `nerdctl run -d` (CNI networking, published ports, bind and named volumes, nerdctl logging). `BuildRunArgs` maps a `ContainerSpec` to flags and puts every value in a `--flag=value` token. Without nerdctl, the native path creates host-network containers only, and the capability reason says so. Privileged mode, capabilities, mounts and published ports are refused there.
+- **containerd files.** List, download (tar) and upload run through `/proc/<pid>/root` with `securejoin.OpenInRoot`/`OpenatInRoot` (filepath-securejoin v0.4.1). Upload creates each entry through a directory handle with `O_NOFOLLOW` and refuses absolute or `..` names. A fallback runs `ls -la` and `tar` inside the container when `/proc` access is denied. Stopped containers return `ErrNotSupported` with the reason, because a snapshot mount would need `CAP_SYS_ADMIN`.
+- **containerd volumes.** Volumes use nerdctl's on-disk layout (`<NERDCTL_DATA_ROOT>/<hash>/volumes/<ns>/<name>/_data`, hash = first 8 hex of sha256 of the socket path). They are listed with sizes and reference counts, inspected, created and pruned. Removing a volume that a container mounts is refused.
+- **containerd networks.** CNI conflists in `CNI_CONF_DIR` (default `/etc/cni/net.d`) are listed and inspected. Create uses `nerdctl network create` when nerdctl is on the host, else writes a nerdctl-compatible bridge conflist on a free `10.200–254.x.0/24`. Remove and prune touch only `nerdctl-*` files with no containers, and never `bridge`, `host` or `none`. Connecting a running container returns `ErrNotSupported`: re-create it with the network.
+- **containerd disk usage.** `SystemDiskUsage` reports snapshotter usage as `LayersSize`, image content sizes, volumes and containers in the Docker `DiskUsage` shape.
+- **containerd images.** Pulls use the docker `config.json` credentials (`DOCKER_CONFIG` or `/root/.docker/config.json`) and the host platform matcher. `PruneImages` removes images no container in the namespace references.
+- **Image update checks (shared).** `CheckRegistryUpdate` and `ImageUpdateFromDigests` compare local repo digests with the registry manifest digest. Containerd and Podman's API mode use the helper, and Docker uses the same decision. The Podman stub is gone.
+- **Image scan without docker.** `image.scan` runs the host `trivy` binary when there is no docker CLI (containerd, or a Docker host without the CLI). Docker hosts with the CLI keep the trivy container path unchanged.
+- **Compose on containerd and scale everywhere.** `nerdctl compose` runs through the same runner as Docker and Podman, pinned to the agent's socket and namespace. `ComposeRunner.Scale` (Docker, Podman, nerdctl) and `POST /api/stacks/scale` persist the replica count in `conman.scale.override.yml`, which `ResolveComposeFiles` appends last, so `up -d --remove-orphans`, restart and reconcile keep it. Services with `container_name` or a fixed host port are rejected with `400`. Compose failure restores the previous override.
+- **Containerized log driver.** A containerized agent copies its own binary into `CONMAN_AGENT_HOST_BIN_DIR` (default `/var/lib/conman-agent/bin`, a host bind mount) and containerd runs that copy for the `binary://` log URI. If the copy fails, the URI is omitted and containers keep their own logging.
+- **Capabilities.** The containerd map is truthful per host: create and compose say whether nerdctl is installed, `image.scan` says whether trivy is, and each unsupported key carries a reason.
+- **Config.** `NERDCTL_DATA_ROOT`, `CNI_CONF_DIR` and `CONMAN_AGENT_HOST_BIN_DIR`.
+
+- **Native containerd lifecycle.** Start, stop, restart, kill, pause/unpause, update (resources, persisted to the spec), remove and top use the containerd v2 client. Stop sends SIGTERM, waits for the timeout, then SIGKILL, and deletes the task. Remove kills, waits, deletes the task, and cleans the snapshot. Remove refuses a running container unless `force` is set.
+- **Multi-namespace containerd.** `CONTAINERD_NAMESPACES` takes a list or `*` (discover all; `moby` and `buildkit` are skipped when a Docker socket exists). The legacy `CONTAINERD_NAMESPACE` is still honored. Container APIs accept `?ns=` to pick a namespace, and an ID found in several namespaces returns `409`.
+- **Kubernetes pods from CRI sandboxes.** Sandboxes are hidden from the container list and reported as `AgentReport.Pods` with `kind: "cri"`. Containers carry `Namespace`, `PodID`, `PodName` and `RestartCount`.
+- **Docker-shaped inventory for containerd.** Names come from `nerdctl/name`, then `io.kubernetes.container.name`, then a short ID. Command, environment, mounts and restart count come from the OCI spec. Ports come from `nerdctl/ports`. `InspectContainerDetail` returns a `ContainerJSON`.
+- **Live logs for containerd.** Sources are tried in order: CRI `log_path` (partial lines joined, rotation followed), nerdctl json-file, and conman's own `binary://` log driver. A container with none of these returns `501` with the reason.
+- **`conman-agent log-driver`.** A containerd binary log driver that writes Docker json-file lines to `<CONMAN_AGENT_LOG_DIR>/<namespace>/<id>.log`.
+- **Stats.** `ContainerStats` and `ContainerStatsStream` decode cgroup v1 and v2 metrics. The stream writes Docker `StatsJSON` every second, with CPU percentages computed from the previous sample, host CPU from `/proc/stat`, and network from `/proc/<pid>/net/dev`.
+- **Exec.** Interactive exec uses a TTY and supports resize. One-shot exec returns stdout, stderr and the exit code. Both write an audit line to the agent log.
+- **Events.** One subscription per watched namespace, with the topic filter fixed to a regex (`~=`). Exec probe events are dropped. Events carry the namespace and container name.
+- **Kubernetes policy.** `K8S_CONTAINER_OPS=ops|observe` (default `ops`) and `K8S_PROTECTED_NAMESPACES` (default `kube-system`). Observe mode returns `501` for mutating operations on kubelet-owned containers. Protected namespaces block stop, kill and restart.
+- **Capabilities.** The containerd report is per key. Exec, stats, logs and lifecycle are native or `file`, and everything else has a reason.
+- **Config.** `CONTAINERD_FIFO_DIR`, `CONMAN_AGENT_LOG_DIR`, `K8S_CONTAINER_OPS`, `K8S_PROTECTED_NAMESPACES` and `CONTAINERD_NAMESPACES`.
+- **Integration test.** `RUN_INTEGRATION_TESTS=1` with `CONTAINERD_TEST_SOCKET` runs create-to-remove in the `conman-test` namespace and always cleans up. It never touches `moby`.
+
+- **Runtime capability model.** Every runtime reports `Capabilities()`, a map of capability keys (`container.start`, `image.scan`, `compose.apply`, `events`, ...) to `{supported, via, reason}`. `HostInfo.Capabilities` carries it to the server on every collect interval. Providers now declare what they can do instead of failing at call time.
+- **Uniform 501 for unsupported operations.** Any handler whose runtime call returns `ErrNotSupported` answers `501` with `{"error", "capability", "reason"}`. WebSocket handlers (`/api/exec`, `/api/logs`, `/api/stats`) send the same text in an error frame and close.
+- **Agent event ring and `GET /api/events?after_seq=N`.** The agent keeps the last 2000 runtime events with a monotonic `seq` and returns `{"events", "last_seq", "boot_id"}`. `boot_id` is random per agent process and is also stamped into each event's `attributes`, so a poller can reset its cursor after a restart.
+- **Bounded event push.** Events go through a 512-slot queue drained with three attempts and backoff, replacing one fire-and-forget goroutine per event.
+- **Routes:** `POST /api/containers/kill?id=`, `POST /api/containers/pause?id=`, `POST /api/containers/unpause?id=`, `POST /api/containers/create` (ContainerSpec body), `POST /api/volumes/create`, `POST /api/volumes/browse?name=`, `POST /api/networks/create`.
+- **Protocol additions** (both `agent/pkg/protocol` and `backend/pkg/protocol`): `Capability`, `SwarmInfo`, `Pod`; `HostInfo.Capabilities`, `Namespaces`, `Swarm`, `ClusterName`; `Container.Namespace`, `RestartCount`, `PodID`, `PodName`; `ContainerEvent.Seq`, `Namespace`; `AgentReport.Pods`; `Cap*` key constants.
+- **containerd runtime config.** `RUNTIME_TYPE=containerd` with no socket dials `/run/containerd/containerd.sock`. Auto-detection also probes the k3s containerd socket (`/run/k3s/containerd/containerd.sock`). `CLUSTER_NAME` is reported as `HostInfo.ClusterName`.
+- **containerd events** now fire for task and container lifecycle (start, die with exit code, oom, pause, resume, delete, create, destroy, update).
+
+### Added (server and dashboard)
+
+- **Scale a Compose service from the Stacks page.** A per-service Scale dialog calls the new `POST /api/v1/agents/{id}/stacks/{name}/scale`. The route is gated by the `stacks` feature and `stacks:write`, and it writes an audit row. When the host reports `compose.scale` unsupported, the control is disabled and shows the reason.
+
+- **Server proxy routes** `POST /api/v1/agents/{id}/containers/{cid}/kill|pause|unpause` and `POST /api/v1/agents/{id}/containers/create` (`containers:write`), passing agent `501` bodies through unchanged and writing audit rows.
+- **Event poller.** Scrape and hybrid agents never delivered runtime events, because only push mode sent them. The server now polls `GET /api/events?after_seq=` every 5s. It de-duplicates on `(agent, seq)` and resets its cursor when the agent's `boot_id` changes.
+- **Container ownership.** Container responses carry `ownership` (`kubelet`, `swarm`, `compose`, `replica_group`, `podman_pod` or `none`) plus `namespace`, `restart_count`, `pod_id` and `pod_name`. Ownership is derived on the server from labels and the pod sandbox; Kubernetes workload kind is inferred from sandbox labels.
+- **Dashboard action gating.** `lib/containerActions.ts` merges each host's capabilities, the container's owner and system protection. Unsupported or owner-forbidden actions are disabled with the reason as a tooltip:
+  - Kubelet-owned containers block start, remove and update, and warn that kubelet re-creates the container on stop or kill.
+  - `kube-system` containers are protected from stop and kill.
+  - Swarm tasks block remove.
+  - Older agents that report no capabilities keep today's behaviour.
+  - Kill, Pause and Unpause are added to the container menus.
+
+### Fixed (dashboard)
+
+- **The file browser's capability gate never fired.** It checked for `files.read`/`files.write`, keys the agent never reports. It now checks `container.files.read`/`container.files.write`.
+- **Plain-text agent errors now reach the user.** `getApiErrorMessage` used to read only a JSON `error` field. A plain-text error body, such as the reason a scale was rejected, was replaced with the generic "Request failed with status code 400". Plain-text bodies are now shown, trimmed and capped at 300 characters.
+
+### Changed
+
+- `Capabilities()` for containerd reports `system.df`, `network.list`, `volume.*`, `image.update_check`, `image.prune` and `container.prune` as supported. It no longer says "not implemented" for work that now exists.
+- `handleScanImage` picks the host trivy path for containerd and for Docker hosts without a docker CLI. The trivy container path is otherwise unchanged.
+- Docker's `CheckImageUpdate` now uses the shared helper. Its old mock result is gone.
+- `ResolveComposeFiles` includes the scale override. It is real compose input: exports keep it, and `IsInternalStackFile` does not treat it as bookkeeping.
+- `github.com/cyphar/filepath-securejoin`, `github.com/containerd/platforms` and `golang.org/x/sys` are direct dependencies. The go directive stays at 1.24.2.
+
+- **containerd client migrated** from `github.com/containerd/containerd` v1.7 to `github.com/containerd/containerd/v2/client` v2.1.4, with `cgroups/v3` v3.0.5, `typeurl/v2` v2.2.3 and `k8s.io/cri-api` v0.33.0 (read-only CRI). `go.mod` stays at Go 1.24.2. The docker v26 `replace` still applies. The agent binary grew by about 11% (see `docs/BENCHMARKS.md`).
+- `runtime.RuntimeConfig.Namespace` is replaced by `RuntimeConfig.Containerd` (`ContainerdOptions`).
+- Runtime errors: an ambiguous container ID maps to `409`.
+
+- **`ContainerRuntime` interface rewritten** around Docker API shapes, with compile-time assertions for the Docker, Podman and containerd providers. The raw Docker client is no longer exposed; `dockerClient()` is removed.
+- **Compose goes through a `ComposeRunner` abstraction.** The Docker, Podman and containerd (nerdctl) implementations shell out to their compose CLI through the same runner, pinned to the agent's socket.
+- **Trivy scanning** is gated by `image.scan` and **stack adoption** by `stack.adopt`; both return 501 when the capability is absent.
+
+### Known limits
+
+- Network connect and volume browsing are `ErrNotSupported` with a reason. Stack adopt and swarm are unchanged.
+- File access on a stopped container is refused, with no snapshot mount.
+- Pull progress streaming is not implemented on containerd (`image.pull` works without it).
+- The `credHelpers` and `credsStore` entries in `config.json` are not read. Only inline credentials are.
+- Compose version floors for nerdctl and podman-compose are not checked. A too-old tool fails at run time, with its own error.
+- nerdctl is installed on the host by the operator. It is not bundled, and the agent image does not include it.
+- The containerd integration tests for nerdctl paths (`RUN_INTEGRATION_TESTS=1`) are written but were not run in this change.
+
+- Exec audit lines go to the agent log only, not to the server's activity log.
+- Containers started by conman carry `io.conman.log-uri` only when another tool created them with that label.
+
+### Changed (server)
+
+- **Local mode registers only Docker hosts.** A containerd or Podman socket now logs a hint to run an agent instead of registering a host that every local code path would treat as Docker.
+- **Removed the legacy Docker-only agent copy** (`backend/internal/agent`, `backend/cmd/agent`). Nothing imported, built or shipped it.
+
 ## [1.7.0] - 2026-12-07
 ### Changed (releases publish themselves)
 <!-- release-title: The release publishes itself now -->

@@ -161,3 +161,17 @@ that you measure your fleet size and your endpoint, not ours.
 If you run these numbers on a fleet you care about and get something different,
 that is worth knowing - open an issue or a pull request with your environment and
 your results.
+
+## Agent binary size (containerd client migration, v1.8.0)
+
+Measured with `CGO_ENABLED=0 go build ./cmd/agent` (plain dev build, no
+`-ldflags -s -w`, so the numbers include symbols) on linux/amd64, Go 1.24.2.
+
+| Build | Bytes | Delta |
+|---|---|---|
+| Before the migration (`containerd/containerd` v1.7.27 client) | 33,636,980 | - |
+| v1.8.0 (`containerd/containerd/v2` v2.1.4 client, cgroups v3, typeurl v2, `k8s.io/cri-api` v0.33.0) | 37,370,579 | +3,733,599 (+11.1%) |
+
+The increase is the cost of the v2 client plus the CRI API and grpc `credentials`
+packages. The release binary is stripped by the packaging build, so its delta is
+smaller in absolute terms.

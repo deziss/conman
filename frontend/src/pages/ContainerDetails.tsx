@@ -29,7 +29,10 @@ import {
 } from '@heroicons/react/24/solid';
 import { useState, useEffect, useRef } from 'react';
 import { SENSITIVE_KEY_PATTERNS } from '../components/stacks/EnvVariableTable';
-import api from '../services/api';
+import api, { getApiErrorMessage } from '../services/api';
+import { BoltIcon, PauseIcon } from '@heroicons/react/24/solid';
+import { actionTitle, getContainerActions, getHostCapability, type ContainerActionKey } from '../lib/containerActions';
+
 import { toast } from 'react-hot-toast';
 import { clsx } from 'clsx';
 import { useHost } from '../contexts/HostContext';
@@ -353,6 +356,8 @@ export const ContainerDetails = () => {
         
         if (!id || !currentHost) return;
         
+        // Do not open the stats socket on hosts whose runtime cannot stream stats.
+        if (!getHostCapability(currentHost, 'container.stats').supported) return;
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         const token = localStorage.getItem('token');
         
@@ -456,6 +461,11 @@ export const ContainerDetails = () => {
     const [confirmAction, setConfirmAction] = useState<{ isOpen: boolean; action: string }>({ isOpen: false, action: '' });
     const [isActionLoading, setIsActionLoading] = useState(false);
 
+    const ACTION_PAST: Record<string, string> = {
+        start: 'started', stop: 'stopped', kill: 'killed', restart: 'restarted',
+        pause: 'paused', unpause: 'unpaused',
+    };
+
     const executeAction = async (action: string) => {
         if (!container || !currentHost) return;
         setIsActionLoading(true);
@@ -467,10 +477,10 @@ export const ContainerDetails = () => {
                 return;
             }
             await api.post(`/agents/${currentHost.id}/containers/${container.Id}/${action}`);
-            toast.success(`Container ${action}ed`);
+            toast.success(`Container ${ACTION_PAST[action] ?? action}`);
             setTimeout(fetchDetails, 1000);
         } catch (error) {
-             toast.error(`Failed to ${action} container`);
+             toast.error(getApiErrorMessage(error, `Failed to ${action} container`));
         } finally {
              setIsActionLoading(false);
              setConfirmAction({ isOpen: false, action: '' });
@@ -478,13 +488,24 @@ export const ContainerDetails = () => {
     };
 
     const isSystem = container ? isConmanSystemContainer(container.Name, container.Image) : false;
+    // Ownership comes from the host's container list; the inspect payload does not carry it.
+    const listEntry = currentHost?.containers?.find((c: any) => c.id === id || c.id === container?.Id);
+    const acts = getContainerActions(
+        { Name: container?.Name, Image: container?.Image, ownership: listEntry?.ownership ?? null },
+        currentHost,
+    );
+    const adoptCap = getHostCapability(currentHost, 'stack.adopt');
+    const statsCap = getHostCapability(currentHost, 'container.stats');
+    const tuneCap = getHostCapability(currentHost, 'container.update');
+    const confirmWarning = acts[confirmAction.action as ContainerActionKey]?.warning;
 
     const handleAction = (action: string) => {
-        if (isSystem && (action === 'stop' || action === 'remove')) {
-            toast.error(`Cannot ${action} Conman core system container from within the panel.`);
+        const state = acts[action as ContainerActionKey];
+        if (state && !state.enabled) {
+            toast.error(state.reason || `Cannot ${action} this container`);
             return;
         }
-        if (action === 'stop' || action === 'remove' || action === 'restart') {
+        if (action === 'stop' || action === 'remove' || action === 'restart' || action === 'kill' || state?.warning) {
             setConfirmAction({ isOpen: true, action });
         } else {
             executeAction(action);
@@ -579,36 +600,74 @@ export const ContainerDetails = () => {
                         <>
                             <button 
                                 onClick={() => handleAction('stop')} 
-                                disabled={isSystem}
+                                disabled={!acts.stop.enabled}
                                 className={clsx(
                                     "p-2 rounded-lg transition-colors",
-                                    isSystem
+                                    !acts.stop.enabled
                                         ? "opacity-25 cursor-not-allowed text-ink-muted"
                                         : "hover:bg-elevated dark:hover:bg-surface/10 text-critical"
                                 )} 
-                                title={isSystem ? "Protected: Conman core system container cannot be stopped from itself" : "Stop"}
+                                title={actionTitle(acts.stop, 'Stop')}
                             >
                                 <StopIcon className="w-5 h-5" />
                             </button>
-                            <button onClick={() => handleAction('restart')} className="p-2 hover:bg-elevated dark:hover:bg-surface/10 rounded-lg text-warning" title="Restart">
+                            <button
+                                onClick={() => handleAction('kill')}
+                                disabled={!acts.kill.enabled}
+                                className={clsx(
+                                    "p-2 rounded-lg transition-colors",
+                                    acts.kill.enabled ? "hover:bg-elevated dark:hover:bg-surface/10 text-critical" : "opacity-25 cursor-not-allowed text-ink-muted"
+                                )}
+                                title={actionTitle(acts.kill, 'Kill (SIGKILL)')}
+                            >
+                                <BoltIcon className="w-5 h-5" />
+                            </button>
+                            <button
+                                onClick={() => handleAction(container.State.Paused ? 'unpause' : 'pause')}
+                                disabled={!acts[container.State.Paused ? 'unpause' : 'pause'].enabled}
+                                className={clsx(
+                                    "p-2 rounded-lg transition-colors",
+                                    acts[container.State.Paused ? 'unpause' : 'pause'].enabled ? "hover:bg-elevated dark:hover:bg-surface/10 text-ink" : "opacity-25 cursor-not-allowed text-ink-muted"
+                                )}
+                                title={actionTitle(acts[container.State.Paused ? 'unpause' : 'pause'], container.State.Paused ? 'Unpause' : 'Pause')}
+                            >
+                                {container.State.Paused ? <PlayIcon className="w-5 h-5" /> : <PauseIcon className="w-5 h-5" />}
+                            </button>
+                            <button
+                                onClick={() => handleAction('restart')}
+                                disabled={!acts.restart.enabled}
+                                className={clsx(
+                                    "p-2 rounded-lg transition-colors",
+                                    acts.restart.enabled ? "hover:bg-elevated dark:hover:bg-surface/10 text-warning" : "opacity-25 cursor-not-allowed text-ink-muted"
+                                )}
+                                title={actionTitle(acts.restart, 'Restart')}
+                            >
                                 <ArrowPathIcon className="w-5 h-5" />
                             </button>
                         </>
                     ) : (
-                        <button onClick={() => handleAction('start')} className="p-2 hover:bg-elevated dark:hover:bg-surface/10 rounded-lg text-healthy" title="Start">
+                        <button
+                            onClick={() => handleAction('start')}
+                            disabled={!acts.start.enabled}
+                            className={clsx(
+                                "p-2 rounded-lg transition-colors",
+                                acts.start.enabled ? "hover:bg-elevated dark:hover:bg-surface/10 text-healthy" : "opacity-25 cursor-not-allowed text-ink-muted"
+                            )}
+                            title={actionTitle(acts.start, 'Start')}
+                        >
                             <PlayIcon className="w-5 h-5" />
                         </button>
                     )}
                     <button 
                         onClick={handleAdoptStack} 
-                        disabled={adopting || isSystem}
+                        disabled={adopting || isSystem || !adoptCap.supported}
                         className={clsx(
                             "flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all",
                             adopting 
                                 ? "bg-info/40 text-info border-info/50 cursor-wait" 
                                 : "bg-info/10 hover:bg-info/20 text-info hover:text-info/85 border-info/30"
                         )}
-                        title="Reverse-engineer into Compose manifest & live reconfigure environment variables"
+                        title={adoptCap.supported ? "Reverse-engineer into Compose manifest & live reconfigure environment variables" : adoptCap.reason}
                     >
                         {adopting ? (
                             <ArrowPathIcon className="w-4 h-4 animate-spin text-info" />
@@ -619,14 +678,14 @@ export const ContainerDetails = () => {
                     </button>
                     <button 
                         onClick={() => handleAction('remove')} 
-                        disabled={isConmanSystemContainer(container.Name, container.Image)}
+                        disabled={!acts.remove.enabled}
                         className={clsx(
                             "p-2 rounded-lg transition-colors",
-                            isConmanSystemContainer(container.Name, container.Image)
+                            !acts.remove.enabled
                                 ? "opacity-25 cursor-not-allowed text-ink-muted"
                                 : "hover:bg-elevated dark:hover:bg-surface/10 text-ink-muted hover:text-critical/85"
                         )} 
-                        title={isConmanSystemContainer(container.Name, container.Image) ? "Protected: Conman core system container cannot be removed from itself" : "Remove"}
+                        title={actionTitle(acts.remove, 'Remove')}
                     >
                         <TrashIcon className="w-5 h-5" />
                     </button>
@@ -652,6 +711,11 @@ export const ContainerDetails = () => {
             </div>
 
             <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin scrollbar-thumb-ink scrollbar-track-transparent">
+                {activeTab === 'overview' && !statsCap.supported && (
+                    <div className="rounded-lg border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-warning">
+                        Live stats unavailable: {statsCap.reason}
+                    </div>
+                )}
                 {activeTab === 'overview' && (
                     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 pb-8">
                          {/* Stats Column */}
@@ -963,8 +1027,8 @@ export const ContainerDetails = () => {
                               disabled affordance instead of the live-tuning action. */}
                           <button
                               onClick={() => setIsTuningModalOpen(true)}
-                              disabled={!liveTuningEntitled}
-                              title={liveTuningEntitled ? undefined : 'Requires the live_tuning entitlement'}
+                              disabled={!liveTuningEntitled || !tuneCap.supported}
+                              title={!liveTuningEntitled ? 'Requires the live_tuning entitlement' : (tuneCap.reason ?? undefined)}
                               className={clsx(
                                   'inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-xl transition-all',
                                   liveTuningEntitled
@@ -1111,16 +1175,18 @@ export const ContainerDetails = () => {
         isOpen={confirmAction.isOpen}
         onClose={() => { if (!isActionLoading) setConfirmAction({ isOpen: false, action: '' }); }}
         onConfirm={() => executeAction(confirmAction.action)}
-        title={confirmAction.action === 'remove' ? 'Remove Container' : confirmAction.action === 'restart' ? 'Restart Container' : 'Stop Container'}
+        title={`${confirmAction.action.charAt(0).toUpperCase()}${confirmAction.action.slice(1)} Container`}
         message={
-          confirmAction.action === 'remove'
+          (confirmAction.action === 'remove'
             ? `Are you sure you want to remove "${container.Name}"? This action cannot be undone.`
             : confirmAction.action === 'restart'
             ? `Are you sure you want to restart "${container.Name}"? The container will briefly go offline.`
-            : `Are you sure you want to stop "${container.Name}"?`
+            : confirmAction.action === 'kill'
+            ? `Are you sure you want to kill "${container.Name}"? It gets SIGKILL with no grace period.`
+            : `Are you sure you want to ${confirmAction.action} "${container.Name}"?`) + (confirmWarning ? ` Note: ${confirmWarning}.` : '')
         }
-        confirmText={confirmAction.action === 'remove' ? 'Remove' : confirmAction.action === 'restart' ? 'Restart' : 'Stop'}
-        isDestructive={confirmAction.action !== 'restart'}
+        confirmText={confirmAction.action.charAt(0).toUpperCase() + confirmAction.action.slice(1)}
+        isDestructive={['remove', 'stop', 'kill'].includes(confirmAction.action)}
         isLoading={isActionLoading}
         loadingText="Processing..."
       />
