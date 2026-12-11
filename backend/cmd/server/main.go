@@ -760,6 +760,16 @@ func historyRetention() (tsdb.Retention, error) {
 // minutes until ctx is cancelled. Several replicas may run it; the store's
 // lock makes only one do the work at a time.
 func runHistoryMaintenance(ctx context.Context, store tsdb.Store) {
+	run := func() {
+		runCtx, cancel := context.WithTimeout(ctx, 4*time.Minute)
+		defer cancel()
+		if err := store.RunMaintenance(runCtx); err != nil {
+			log.Printf("History maintenance: %v", err)
+		}
+	}
+	// Run once at boot so ranges served from rollups (24h and longer) are not
+	// empty for the first five minutes after a restart.
+	run()
 	ticker := time.NewTicker(5 * time.Minute)
 	defer ticker.Stop()
 	for {
@@ -767,11 +777,7 @@ func runHistoryMaintenance(ctx context.Context, store tsdb.Store) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			runCtx, cancel := context.WithTimeout(ctx, 4*time.Minute)
-			if err := store.RunMaintenance(runCtx); err != nil {
-				log.Printf("History maintenance: %v", err)
-			}
-			cancel()
+			run()
 		}
 	}
 }
