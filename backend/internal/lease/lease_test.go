@@ -203,3 +203,22 @@ func TestContentionExactlyOneWinner(t *testing.T) {
 		}
 	}
 }
+
+// A claim's token is read by a second statement. If another instance took the
+// lease over in between, the caller must not get ok=true with that token.
+func TestClaimedRejectsTokenOfAnotherHolder(t *testing.T) {
+	l, _ := newLease(t)
+	if _, ok, err := l.Acquire("ctl", "b", time.Minute); err != nil || !ok {
+		t.Fatalf("b acquire: ok=%v err=%v", ok, err)
+	}
+	token, ok, err := l.claimed("ctl", "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok {
+		t.Fatalf("claimed reported ok for a while b holds the lease (token %d)", token)
+	}
+	if _, ok, _ := l.claimed("ctl", "b"); !ok {
+		t.Fatal("claimed should report ok for the real holder")
+	}
+}
