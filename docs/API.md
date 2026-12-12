@@ -605,7 +605,7 @@ Feature `replica_groups` (Pro and Enterprise). Reads need `replicagroups:read` (
 
 Every replica carries the labels `io.conman.namespace`, `io.conman.replicagroup`, `io.conman.replica` (its index) and `io.conman.generation`, and is named `<namespace>-<group>-<index>`. Its Namespaces scope is `conman/<namespace>`, and its workload is the group, with kind `replica_group`.
 
-A background controller reconciles every group every 15 seconds, and only the holder of the `replica-controller` lease acts. Each action is written to `/scopes/events` with `source: "replica_controller"` and action `replica_create`, `replica_start`, `replica_remove` or `replica_failed`. The controller does nothing when the licence does not grant `replica_groups`.
+A background controller reconciles every group every 15 seconds, and only the holder of the `replica-controller` lease acts. It also reconciles within about two seconds after a replica container dies, is killed, runs out of memory or is removed, so a crashed replica does not wait for the next tick. Before it creates a replica it makes sure the host has the template image, pulling it if it is missing. Each action is written to `/scopes/events` with `source: "replica_controller"` and action `replica_create`, `replica_start`, `replica_remove`, `replica_pull` or `replica_failed`. The controller does nothing when the licence does not grant `replica_groups`.
 
 ### Group fields
 
@@ -709,8 +709,10 @@ Validation problems return `400` with a summary and one entry per field:
 
 ### Limitations
 
-- The controller reconciles on a 15-second tick. It does not react to container `die` events, so a crashed replica is restarted within one tick plus its backoff (10 s, doubling to a 5 min cap).
-- Creating a replica does not pull its image. A missing image fails the create, which is reported as `replica_failed`, and the controller tries again on the next tick.
+- A crashed replica is restarted as soon as the controller sees the container's `die` event, subject to the restart backoff (10 s, doubling to a 5 min cap). The backoff is not timed: a restart held back by it happens on the next event or the 15-second tick after it ends.
+- The 15-second tick is still the fallback. An event the controller never receives, such as one for a container that had no group labels when it was reported, is caught by the tick.
+- Before creating a replica the controller pulls the template image exactly as written (tag or digest) if the host does not already have it. An image the host already has is never pulled, so a registry outage does not block it and a mutable tag is not moved under running replicas. A host that does not report `image.pull` is not asked to pull, and the create is attempted with whatever image it has.
+- A failed pull is reported as `replica_failed` (`image pull failed for <image>: ...`), and no replica of that image is created on that host until a backoff of 10 s, doubling to 5 min, has passed. A missing replica goes to another host of the placement meanwhile. A rolling replacement pulls before it removes the old replica, so a pull that fails leaves the old replica running.
 - A fixed host port that another workload already holds on a host fails at the agent. It is reported as `replica_failed`, not caught at validation time.
 
 ## Containers (Local Docker)
