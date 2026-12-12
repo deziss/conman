@@ -47,6 +47,11 @@ func (e *replicaEnv) CreateContainer(context.Context, string, replicas.Container
 	return "", nil
 }
 func (e *replicaEnv) StartContainer(context.Context, string, string) error { return nil }
+func (e *replicaEnv) HasImage(context.Context, string, string) (bool, error) {
+	return true, nil
+}
+func (e *replicaEnv) Pull(context.Context, string, string) error { return nil }
+func (e *replicaEnv) Refresh(context.Context, string) error      { return nil }
 
 func newReplicaEnv(t *testing.T, fleet workloads.FleetSource) *replicaEnv {
 	t.Helper()

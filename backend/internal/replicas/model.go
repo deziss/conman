@@ -28,6 +28,29 @@ const (
 	EventSource  = "replica_controller"
 )
 
+// Event-driven reconciliation and image pulls. The tick stays as the fallback
+// for everything an event can miss, so none of these is load bearing for
+// correctness; they only make the controller quicker.
+const (
+	// EventDebounce is how long the controller waits after the first replica
+	// event of a burst before reconciling, so a crash loop or a mass removal
+	// costs one pass, not one per event. It also caps the rate of event passes.
+	EventDebounce = 1500 * time.Millisecond
+	// RefreshTimeout bounds one POST /api/refresh made before an event pass.
+	RefreshTimeout = 5 * time.Second
+	// FreshWait is how long an event pass waits for a refreshed host's report
+	// to appear in the fleet, which on PostgreSQL is written asynchronously.
+	FreshWait = 2 * time.Second
+	// FreshPoll is the interval between those fleet re-reads.
+	FreshPoll = 100 * time.Millisecond
+	// MutationSettle is how long after the controller changes a host its
+	// older snapshots are distrusted. Agents report every 10s by default, so a
+	// report newer than the change normally exists within this window.
+	MutationSettle = 12 * time.Second
+	// PullTimeout bounds one image pull, which also bounds the HTTP call.
+	PullTimeout = 10 * time.Minute
+)
+
 // Labels written on every replica. The read model and the controller both find
 // replicas through them, so they are part of the wire contract with the agent.
 const (
@@ -52,6 +75,9 @@ const (
 	EventStart  = "replica_start"
 	EventRemove = "replica_remove"
 	EventFailed = "replica_failed"
+	// EventPull is written when the controller starts pulling a template image
+	// onto a host. A failed pull is a replica_failed.
+	EventPull = "replica_pull"
 )
 
 // Container states the planner acts on. Anything else (paused, restarting,
@@ -88,6 +114,12 @@ type Host struct {
 	// HostNetworkOnly is set for a containerd host without nerdctl, which can
 	// only create containers on the host network and with no published ports.
 	HostNetworkOnly bool
+	// CanPull reports the image.pull capability. A host without it is never
+	// asked to pull; the create is attempted with whatever image it has.
+	CanPull bool
+	// PullBlocked is set per group while a pull of the group's image on this
+	// host is backing off after a failure, so no create is planned there.
+	PullBlocked bool
 }
 
 // HostsFromFleet indexes the fleet by agent id. A host is reachable when its
@@ -108,6 +140,9 @@ func HostsFromFleet(fleet workloads.Fleet, now time.Time) map[string]Host {
 				hs.HostNetworkOnly = c.Supported && h.RuntimeType == "containerd" && c.Via != "nerdctl"
 			} else {
 				hs.Reason = "this host does not report the container.create capability"
+			}
+			if c, ok := h.HostInfo.Capabilities[protocol.CapImagePull]; ok {
+				hs.CanPull = c.Supported
 			}
 		}
 		out[h.ID] = hs

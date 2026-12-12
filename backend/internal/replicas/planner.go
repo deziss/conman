@@ -319,13 +319,14 @@ func (p *planner) startIfDue(r Replica, idx int) {
 // placement order. Spread takes the host with the fewest replicas of the group,
 // ties going to the earlier host. Pack takes the first. A fixed host port only
 // allows one replica per host, and a containerd host without nerdctl only takes
-// host networking with no published ports.
+// host networking with no published ports. A host whose pull of the group's
+// image is backing off after a failure (PullBlocked) is skipped.
 func (p *planner) pickHost() (string, bool) {
 	g := p.in.Group
 	var cands []string
 	for _, id := range g.HostIDs {
 		h, ok := p.in.Hosts[id]
-		if !ok || !h.Reachable || !h.CanCreate {
+		if !ok || !h.Reachable || !h.CanCreate || h.PullBlocked {
 			continue
 		}
 		if h.HostNetworkOnly && (g.Ports > 0 || (g.Network != "" && g.Network != "host")) {

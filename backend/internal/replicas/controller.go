@@ -26,6 +26,17 @@ type AgentClient interface {
 	CreateContainer(ctx context.Context, agentID string, spec ContainerSpec) (string, error)
 	StartContainer(ctx context.Context, agentID, containerID string) error
 	RemoveContainer(ctx context.Context, agentID, containerID string) error
+	// HasImage reports whether the host already has the image, without
+	// contacting a registry. An error means "unknown", and the controller then
+	// pulls.
+	HasImage(ctx context.Context, agentID, image string) (bool, error)
+	// Pull makes the exact image reference (tag or digest) available on the
+	// host and returns once the pull has finished.
+	Pull(ctx context.Context, agentID, image string) error
+	// Refresh asks the agent for a fresh report and applies it, so the next
+	// fleet read reflects what the host is running now. It is the same call the
+	// backend makes after every mutation.
+	Refresh(ctx context.Context, agentID string) error
 }
 
 // EventSink receives runtime events. *events.Store satisfies it.
@@ -52,13 +63,31 @@ type Controller struct {
 	// it returns false the controller does nothing, so a downgraded install
 	// does not keep running a feature it no longer has. Nil means entitled.
 	Entitled func() bool
+	// Stream delivers runtime events. When set, Run also reconciles shortly
+	// after a replica container dies, is killed, runs out of memory or is
+	// destroyed. Nil leaves the controller on the tick alone.
+	Stream EventStream
+	// Debounce, KeepAlive, FreshWait and FreshPoll default to EventDebounce,
+	// LeaseTTL/3, FreshWait and FreshPoll when zero. Tests shorten them.
+	Debounce  time.Duration
+	KeepAlive time.Duration
+	FreshWait time.Duration
+	FreshPoll time.Duration
 
+	// passMu serialises passes: the tick, event passes and direct Tick calls
+	// never overlap, so a pass always plans against what the last one did.
+	passMu        sync.Mutex
 	mu            sync.Mutex
 	token         int64
 	leading       bool
 	restarts      map[string]RestartState
 	rollPause     map[string]time.Time
 	lastReconcile time.Time
+	// mutated is when the controller last changed each host. A snapshot older
+	// than that does not show the change, so it is not planned from.
+	mutated map[string]time.Time
+	// pullFail is the pull backoff per (host, image).
+	pullFail map[pullKey]RestartState
 }
 
 // Status is what this process knows about the controller. Leading and the
@@ -89,18 +118,59 @@ func NewController(groups GroupLister, fleet workloads.FleetSource, agents Agent
 		Now:       time.Now,
 		restarts:  make(map[string]RestartState),
 		rollPause: make(map[string]time.Time),
+		mutated:   make(map[string]time.Time),
+		pullFail:  make(map[pullKey]RestartState),
 	}
 }
 
-// Run ticks until ctx is cancelled, then releases the lease if it holds it, so
-// another instance can take over without waiting for the TTL.
+// Run reconciles on the tick and, when Stream is set, shortly after a replica
+// container dies or is removed, until ctx is cancelled. It then releases the
+// lease if it holds it, so another instance can take over without waiting for
+// the TTL.
+//
+// The tick is the fallback that never goes away: events can be dropped (a slow
+// subscriber, a restart), arrive for a container whose labels were not known,
+// or be older than a crash-backoff that has since elapsed, and the tick repairs
+// all of that. Events only make the common case quick.
 func (c *Controller) Run(ctx context.Context) {
 	interval := c.Interval
 	if interval <= 0 {
 		interval = TickInterval
 	}
+	debounce := c.Debounce
+	if debounce <= 0 {
+		debounce = EventDebounce
+	}
 	t := time.NewTicker(interval)
 	defer t.Stop()
+
+	pending := &hints{}
+	kick := make(chan struct{}, 1)
+	var (
+		timer  *time.Timer
+		timerC <-chan time.Time
+	)
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
+	if c.Stream != nil {
+		ch, closeSub := c.Stream.Subscribe(isReplicaEvent)
+		var wg sync.WaitGroup
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c.collect(ctx, ch, pending, kick)
+		}()
+		// Run returns only after ctx is done, which is what ends collect, so
+		// the wait cannot hang and no goroutine outlives the controller.
+		defer func() {
+			wg.Wait()
+			closeSub()
+		}()
+	}
+
 	c.tickLogged(ctx)
 	for {
 		select {
@@ -109,7 +179,33 @@ func (c *Controller) Run(ctx context.Context) {
 			return
 		case <-t.C:
 			c.tickLogged(ctx)
+		case <-kick:
+			// The first event of a burst opens the window; the rest of the
+			// burst only adds to the hints. One pass answers all of them, and
+			// the next can start no sooner than one window later.
+			if timerC == nil {
+				timer = time.NewTimer(debounce)
+				timerC = timer.C
+			}
+		case <-timerC:
+			timerC = nil
+			c.eventPass(ctx, pending.take())
 		}
+	}
+}
+
+// eventPass reconciles the groups the events named. A standby does nothing: it
+// has no lease to act under, and the tick takes over if the leader is gone.
+func (c *Controller) eventPass(ctx context.Context, sc passScope) {
+	if len(sc.groups) == 0 || !c.Status().Leading {
+		return
+	}
+	err := c.reconcile(ctx, &sc)
+	if errors.Is(err, errLeaseLost) {
+		return
+	}
+	if err != nil && ctx.Err() == nil {
+		log.Printf("replica controller: event pass: %v", err)
 	}
 }
 
@@ -143,17 +239,23 @@ func (c *Controller) Status() Status {
 	return s
 }
 
-// Tick runs one reconciliation pass. It returns an error only for failures that
-// stop the pass: the lease, the group list, or the fleet read.
+// Tick runs one full reconciliation pass. It returns an error only for failures
+// that stop the pass: the lease, the group list, or the fleet read.
 func (c *Controller) Tick(ctx context.Context) error {
-	err := c.tick(ctx)
+	err := c.reconcile(ctx, nil)
 	if errors.Is(err, errLeaseLost) {
 		return nil
 	}
 	return err
 }
 
-func (c *Controller) tick(ctx context.Context) error {
+// reconcile is one pass. A nil scope is the full tick: every group, on whatever
+// the fleet currently says. A scope is an event pass: only the groups the
+// events named, after the hosts they came from were asked for a fresh report.
+func (c *Controller) reconcile(ctx context.Context, sc *passScope) error {
+	c.passMu.Lock()
+	defer c.passMu.Unlock()
+
 	now := c.Now()
 	if c.Entitled != nil && !c.Entitled() {
 		c.setLeading(false, 0)
@@ -173,17 +275,26 @@ func (c *Controller) tick(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("list replica groups: %w", err)
 	}
-	fleet, err := c.Fleet.Fleet(ctx)
+	if sc != nil {
+		groups = scopeGroups(groups, sc)
+		if len(groups) == 0 {
+			return nil
+		}
+	}
+	fleet, unverified, err := c.readFleet(ctx, sc)
 	if err != nil {
 		return fmt.Errorf("read fleet: %w", err)
 	}
 	hosts := HostsFromFleet(fleet, now)
+	c.holdStale(hosts, fleet, unverified, now)
 
 	// Restart history is pruned against the containers the fleet reports, and
 	// only once it is old. Pruning against this pass's observations would also
 	// drop the entry of a replica this pass creates, since it is not observed yet.
 	c.pruneRestarts(fleetContainerIDs(fleet), now)
+	c.pruneBackoffs(now)
 
+	pulls := newPullSet()
 	for _, g := range groups {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -195,7 +306,7 @@ func (c *Controller) tick(ctx context.Context) error {
 		acts := Plan(Input{
 			Group:           GroupStateFrom(g),
 			Replicas:        observed,
-			Hosts:           hosts,
+			Hosts:           c.hostsFor(g.Template.Image, hosts, now),
 			Restarts:        c.restartSnapshot(),
 			Now:             now,
 			RollPausedUntil: c.rollPauseUntil(key),
@@ -216,15 +327,171 @@ func (c *Controller) tick(ctx context.Context) error {
 		if !live {
 			continue
 		}
-		if err := c.execute(ctx, current, acts, hosts, now, token); err != nil {
+		if err := c.execute(ctx, current, acts, hosts, now, token, pulls); err != nil {
 			return err
 		}
 	}
 
-	c.mu.Lock()
-	c.lastReconcile = now
-	c.mu.Unlock()
+	if sc == nil {
+		c.mu.Lock()
+		c.lastReconcile = now
+		c.mu.Unlock()
+	}
 	return nil
+}
+
+// scopeGroups keeps the groups an event pass was asked about.
+func scopeGroups(groups []models.ReplicaGroup, sc *passScope) []models.ReplicaGroup {
+	var out []models.ReplicaGroup
+	for _, g := range groups {
+		if sc.groups[groupKey{Namespace: g.Namespace, Name: g.Name}] {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+// readFleet reads the fleet the pass plans from. For an event pass the hosts
+// the events came from are first asked for a fresh report: the stored snapshot
+// is up to a collect interval old (10s by default), so it can still show a
+// replica that just died as running, or one that was just removed as present,
+// and a pass that trusts it would do nothing and wait for the tick.
+//
+// A refreshed report is applied in memory at once, but on PostgreSQL the fleet
+// is read back from the snapshot table, which a worker writes asynchronously.
+// So the fleet is re-read, for at most FreshWait, until every refreshed host
+// shows a report from after the refresh began. A host that never does, or whose
+// refresh failed, is returned in unverified and held by the caller: the pass
+// neither creates nor removes anything on a host whose state it cannot see.
+func (c *Controller) readFleet(ctx context.Context, sc *passScope) (workloads.Fleet, map[string]bool, error) {
+	if sc == nil || len(sc.hosts) == 0 {
+		fleet, err := c.Fleet.Fleet(ctx)
+		return fleet, nil, err
+	}
+	began := c.Now()
+	unverified := c.refreshHosts(ctx, sc.hosts)
+
+	wait, poll := c.FreshWait, c.FreshPoll
+	if wait <= 0 {
+		wait = FreshWait
+	}
+	if poll <= 0 {
+		poll = FreshPoll
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		fleet, err := c.Fleet.Fleet(ctx)
+		if err != nil {
+			return fleet, nil, err
+		}
+		behind := behindHosts(fleet, sc.hosts, unverified, began)
+		if len(behind) == 0 || !time.Now().Before(deadline) {
+			for _, id := range behind {
+				unverified[id] = true
+			}
+			return fleet, unverified, nil
+		}
+		select {
+		case <-ctx.Done():
+			return fleet, nil, ctx.Err()
+		case <-time.After(poll):
+		}
+	}
+}
+
+// refreshHosts asks each host for a fresh report, in parallel, and returns the
+// hosts that could not be refreshed.
+func (c *Controller) refreshHosts(ctx context.Context, hostIDs []string) map[string]bool {
+	var (
+		mu     sync.Mutex
+		wg     sync.WaitGroup
+		failed = make(map[string]bool)
+	)
+	for _, id := range hostIDs {
+		wg.Add(1)
+		go func(id string) {
+			defer wg.Done()
+			rctx, cancel := context.WithTimeout(ctx, RefreshTimeout)
+			defer cancel()
+			if err := c.Agents.Refresh(rctx, id); err != nil {
+				if ctx.Err() == nil {
+					log.Printf("replica controller: refresh %s: %v", id, err)
+				}
+				mu.Lock()
+				failed[id] = true
+				mu.Unlock()
+			}
+		}(id)
+	}
+	wg.Wait()
+	return failed
+}
+
+// behindHosts lists the refreshed hosts whose latest report is older than the
+// start of the refresh, or that the fleet does not know at all.
+func behindHosts(fleet workloads.Fleet, hostIDs []string, skip map[string]bool, began time.Time) []string {
+	last := make(map[string]time.Time, len(fleet.Hosts))
+	for _, h := range fleet.Hosts {
+		last[h.ID] = h.LastReport
+	}
+	var behind []string
+	for _, id := range hostIDs {
+		if skip[id] {
+			continue
+		}
+		if t, ok := last[id]; !ok || t.Before(began) {
+			behind = append(behind, id)
+		}
+	}
+	return behind
+}
+
+// holdStale marks as unreachable, for this pass only, every host whose state
+// the pass cannot trust: a refresh that failed or never showed up, and a host
+// the controller changed within MutationSettle whose newest report is older
+// than that change. The planner holds replicas on an unreachable host and never
+// places a new one there, so a stale view cannot cause a duplicate create.
+func (c *Controller) holdStale(hosts map[string]Host, fleet workloads.Fleet, unverified map[string]bool, now time.Time) {
+	last := make(map[string]time.Time, len(fleet.Hosts))
+	for _, h := range fleet.Hosts {
+		last[h.ID] = h.LastReport
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for id, h := range hosts {
+		hold := unverified[id]
+		if mut, ok := c.mutated[id]; ok && now.Sub(mut) < MutationSettle && last[id].Before(mut) {
+			hold = true
+		}
+		if hold && h.Reachable {
+			h.Reachable = false
+			hosts[id] = h
+		}
+	}
+}
+
+// noteMutation records that the controller changed a host.
+func (c *Controller) noteMutation(agentID string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.mutated[agentID] = c.Now()
+}
+
+// pruneBackoffs forgets mutation times past their window and pull backoffs
+// that ended long ago, so neither map grows with churn.
+func (c *Controller) pruneBackoffs(now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for id, t := range c.mutated {
+		if now.Sub(t) >= MutationSettle {
+			delete(c.mutated, id)
+		}
+	}
+	for k, st := range c.pullFail {
+		if now.Sub(st.NotBefore) >= BackoffMax {
+			delete(c.pullFail, k)
+		}
+	}
 }
 
 func (c *Controller) setLeading(leading bool, token int64) {
@@ -309,7 +576,16 @@ func (c *Controller) setRollPause(key string, until time.Time) {
 
 // execute carries out one group's actions in order. A failed action is logged
 // as replica_failed and the pass goes on, so one bad host cannot stall the rest.
-func (c *Controller) execute(ctx context.Context, g models.ReplicaGroup, acts []Action, hosts map[string]Host, now time.Time, token int64) error {
+//
+// Images are made available first, for the whole batch, before anything is
+// removed: a rolling replacement is a remove followed by a create, and pulling
+// between the two would leave the index dark for as long as the pull takes. A
+// create whose pull failed is dropped, and so is the remove it was paired with.
+func (c *Controller) execute(ctx context.Context, g models.ReplicaGroup, acts []Action, hosts map[string]Host, now time.Time, token int64, pulls *pullSet) error {
+	acts, err := c.preparePulls(ctx, g, acts, hosts, token, pulls)
+	if err != nil {
+		return err
+	}
 	rolling := false
 	for i, a := range acts {
 		// Re-fence before every action after the first: a slow agent call can
@@ -331,6 +607,7 @@ func (c *Controller) execute(ctx context.Context, g models.ReplicaGroup, acts []
 				c.emit(g, a.AgentID, hostName, "", name, EventFailed, "create failed: "+err.Error(), now)
 				continue
 			}
+			c.noteMutation(a.AgentID)
 			c.emit(g, a.AgentID, hostName, id, name, EventCreate, a.Reason, now)
 			if err := c.Agents.StartContainer(ctx, a.AgentID, id); err != nil {
 				c.bumpRestart(id, c.Now())
@@ -338,6 +615,7 @@ func (c *Controller) execute(ctx context.Context, g models.ReplicaGroup, acts []
 				continue
 			}
 			c.bumpRestart(id, c.Now())
+			c.noteMutation(a.AgentID)
 			c.emit(g, a.AgentID, hostName, id, name, EventStart, "started after create", now)
 		case ActionStart:
 			if err := c.Agents.StartContainer(ctx, a.AgentID, a.ContainerID); err != nil {
@@ -346,12 +624,14 @@ func (c *Controller) execute(ctx context.Context, g models.ReplicaGroup, acts []
 				continue
 			}
 			c.bumpRestart(a.ContainerID, c.Now())
+			c.noteMutation(a.AgentID)
 			c.emit(g, a.AgentID, hostName, a.ContainerID, name, EventStart, a.Reason, now)
 		case ActionRemove:
 			if err := c.Agents.RemoveContainer(ctx, a.AgentID, a.ContainerID); err != nil {
 				c.emit(g, a.AgentID, hostName, a.ContainerID, name, EventFailed, "remove failed: "+err.Error(), now)
 				continue
 			}
+			c.noteMutation(a.AgentID)
 			c.emit(g, a.AgentID, hostName, a.ContainerID, name, EventRemove, a.Reason, now)
 		}
 	}

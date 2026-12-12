@@ -29,10 +29,56 @@ type fakeRuntime struct {
 	calls      []string
 	failCreate bool
 	failStart  bool
+
+	// Image and refresh behaviour. None of it is reachable from a fleet that
+	// does not advertise image.pull, which the original tests use.
+	images     map[string]bool // images present on the host
+	pullErr    error
+	pullHook   func(ctx context.Context, image string) error // runs before the pull is recorded
+	pulls      []string
+	hasChecks  int
+	hasErr     error
+	refreshes  int
+	refreshErr error
+	onRefresh  func()
 }
 
 func newFakeRuntime(name string) *fakeRuntime {
-	return &fakeRuntime{name: name, containers: map[string]protocol.Container{}}
+	return &fakeRuntime{name: name, containers: map[string]protocol.Container{}, images: map[string]bool{}}
+}
+
+func (f *fakeRuntime) HasImage(_ context.Context, _, image string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.hasChecks++
+	return f.images[image], f.hasErr
+}
+
+func (f *fakeRuntime) Pull(ctx context.Context, _, image string) error {
+	if f.pullHook != nil {
+		if err := f.pullHook(ctx, image); err != nil {
+			return err
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pulls = append(f.pulls, image)
+	if f.pullErr != nil {
+		return f.pullErr
+	}
+	f.images[image] = true
+	return nil
+}
+
+func (f *fakeRuntime) Refresh(context.Context, string) error {
+	f.mu.Lock()
+	hook, err := f.onRefresh, f.refreshErr
+	f.refreshes++
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	return err
 }
 
 func (f *fakeRuntime) CreateContainer(_ context.Context, agentID string, spec ContainerSpec) (string, error) {
@@ -284,6 +330,15 @@ func (a agentRouter) StartContainer(ctx context.Context, agentID, id string) err
 }
 func (a agentRouter) RemoveContainer(ctx context.Context, agentID, id string) error {
 	return a[agentID].RemoveContainer(ctx, agentID, id)
+}
+func (a agentRouter) HasImage(ctx context.Context, agentID, image string) (bool, error) {
+	return a[agentID].HasImage(ctx, agentID, image)
+}
+func (a agentRouter) Pull(ctx context.Context, agentID, image string) error {
+	return a[agentID].Pull(ctx, agentID, image)
+}
+func (a agentRouter) Refresh(ctx context.Context, agentID string) error {
+	return a[agentID].Refresh(ctx, agentID)
 }
 
 func TestControllerRecordsFailedCreateAndKeepsGoing(t *testing.T) {

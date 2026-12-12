@@ -1852,11 +1852,24 @@ func (a *Agent) handlePullImage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	out, err := a.runtime.PullImageStream(r.Context(), req.Image)
-	if err != nil {
-		if errors.Is(err, conmanruntime.ErrNotSupported) {
-			a.writeRuntimeError(w, r, protocol.CapImagePull, err, http.StatusNotImplemented)
+	if err != nil && errors.Is(err, conmanruntime.ErrNotSupported) {
+		// A provider that cannot stream progress (containerd) can still pull:
+		// it reports image.pull as supported. Pull to completion and answer once,
+		// so a caller that waits for the pull (the replica controller) gets the
+		// outcome instead of a 501 for a capability the host advertises.
+		if perr := a.runtime.PullImage(r.Context(), req.Image); perr != nil {
+			if errors.Is(perr, conmanruntime.ErrNotSupported) {
+				a.writeRuntimeError(w, r, protocol.CapImagePull, perr, http.StatusNotImplemented)
+				return
+			}
+			http.Error(w, fmt.Sprintf("Failed to pull image: %v", perr), http.StatusInternalServerError)
 			return
 		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": "Pulled " + req.Image})
+		return
+	}
+	if err != nil {
 		http.Error(w, fmt.Sprintf("Failed to pull image: %v", err), http.StatusInternalServerError)
 		return
 	}
