@@ -799,3 +799,30 @@ func TestValidateShellArg(t *testing.T) {
 		}
 	}
 }
+
+// A replica the backend controller created is exempt from the conman- name
+// rule, so a namespace starting with "conman" can still be scaled and replaced.
+// Core Conman containers, unlabelled containers and core images stay protected.
+func TestReplicaGroupContainerExemptFromNameRule(t *testing.T) {
+	replica := func(name, image string, labels map[string]string) *protocol.Container {
+		return &protocol.Container{Name: name, Image: image, Labels: labels}
+	}
+	labels := map[string]string{replicaGroupLabel: "web", replicaNamespaceLabel: "conman-it"}
+	tests := []struct {
+		name string
+		info *protocol.Container
+		want bool
+	}{
+		{"replica of a conman namespace", replica("conman-it-web-0", "busybox:1.36", labels), true},
+		{"core container with no replica labels", replica("conman-server", "busybox:1.36", nil), false},
+		{"group label without namespace label", replica("conman-it-web-0", "busybox:1.36", map[string]string{replicaGroupLabel: "web"}), false},
+		{"replica running a conman core image", replica("conman-it-web-0", "conman-server:2.0", labels), false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isReplicaGroupContainer(tc.info); got != tc.want {
+				t.Fatalf("isReplicaGroupContainer(%+v) = %v, want %v", tc.info, got, tc.want)
+			}
+		})
+	}
+}
