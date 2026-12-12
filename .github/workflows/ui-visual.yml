@@ -4,6 +4,7 @@ name: UI visual check
 # production build whose API and WebSocket traffic is answered from e2e/fixtures.
 # Nothing here talks to a backend. The job fails only when a page throws or a
 # light assertion (heading, tab content, disabled-with-reason) does not hold.
+# A second step renders the README screenshots (readme-screens project) the same way.
 
 on:
   workflow_dispatch:
@@ -50,6 +51,23 @@ jobs:
         with:
           name: ui-screens
           path: ${{ runner.temp }}/ui-screens
+          if-no-files-found: warn
+          retention-days: 14
+      # The README screenshots (docs/images) come from the same harness, so the spec has to keep
+      # passing as the UI changes. These runner renders use the runner's fonts; the committed PNGs
+      # are regenerated locally with `npm run screens:readme`.
+      - name: Render README screenshots
+        working-directory: frontend
+        env:
+          CI: 'true'
+          README_SCREENS_DIR: ${{ runner.temp }}/readme-screens
+        run: npm run screens:readme
+      - name: Upload README screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: readme-screens
+          path: ${{ runner.temp }}/readme-screens
           if-no-files-found: warn
           retention-days: 14
       - name: Upload Playwright report on failure

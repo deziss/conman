@@ -11,7 +11,8 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:visual": "playwright test",
+    "test:visual": "playwright test --project=chromium",
+    "screens:readme": "playwright test --project=readme-screens",
     "lint": "eslint ."
   },
   "dependencies": {

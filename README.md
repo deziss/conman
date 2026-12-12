@@ -14,9 +14,9 @@ No Kubernetes. No account required to run it. Nothing leaves your network unless
 
 [Quick start](#quick-start) · [Features](#what-you-get) · [Installation](docs/INSTALLATION.md) · [Configuration](docs/CONFIGURATION.md) · [Security](docs/SECURITY.md) · [Benchmarks](docs/BENCHMARKS.md) · [Agent security](agent/README.md) · [API](docs/API.md)
 
-![Conman dashboard showing four hosts with live CPU, memory, and disk usage](docs/images/dashboard.png)
+![Conman dashboard showing four hosts with live CPU, memory, and disk usage, above 24-hour history charts for the selected host](docs/images/dashboard.png)
 
-*Screenshots below are from v1.2.2 and show a test fleet, not your data.*
+*Screenshots below are from v2.4.0 and show a test fleet, not your data.*
 
 </div>
 
@@ -179,9 +179,13 @@ kill. Scheduling pods is permanently out of scope — that is what Kubernetes is
 <details>
 <summary><strong>More screenshots</strong></summary>
 
-**Containers** — sortable, full-width inventory with live CPU, memory, and I/O per container:
+**Namespaces** — Kubernetes, Swarm, replica-group, Podman, Compose, containerd, and standalone scopes in one list, with restarts, OOM kills, and CrashLoop flags:
 
-![Containers page listing six containers with live resource usage](docs/images/containers.png)
+![Namespaces page grouping eight scopes by kind, with a CrashLoop flag on the Kubernetes payments namespace](docs/images/namespaces.png)
+
+**Containers** — list or grid inventory with live CPU, memory, and I/O per container (grid view shown):
+
+![Containers page in grid view showing six containers with live CPU and memory sparklines, IP addresses, and ports](docs/images/containers.png)
 
 **Hosts** — every registered agent with its runtime, health, and container counts:
 

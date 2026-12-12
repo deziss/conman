@@ -297,5 +297,14 @@ curl -s http://localhost:5173/api/v1/health
 
 CI (`.github/workflows/ci.yml`) runs all of the above — backend/agent (`go vet` + `go test`) and frontend (`tsc -b` + `vitest run`) — on every push/PR to `main`. The `containerd-integration` job also installs host nerdctl + CNI plugins on the runner and runs the containerd and nerdctl integration tests as root against the runner's own containerd, in the `conman-test` namespace only. The `k8s-integration` job installs a pinned single-node k3s, deploys `agent/internal/runtime/testdata/k8s-it.yaml` into `conman-it`, and runs `TestK8sContainerdIntegration` against its containerd socket (`k8s.io` namespace only). The `swarm-integration` job runs `docker swarm init` on the runner's own daemon (never on a developer's) and runs `TestSwarmServicesIntegration` (`RUN_SWARM_INTEGRATION_TESTS=1`) against that single-node manager, creating only `conman-it-*` services. The `replica-e2e` job runs a real agent in scrape mode on the runner's private address and drives `TestReplicaControllerE2E` (`RUN_REPLICA_E2E=1`) through the backend's real replica controller and HTTP agent client, creating only `conman-it-*` containers. The `backend-postgres-multi` job runs the `TestPG*` multi-instance tests (lease fencing, replica controller leadership, the shared read model, LISTEN/NOTIFY across instances) against a real PostgreSQL 16 server; locally they skip unless `CONMAN_TEST_PG_DSN` is set.
 
+**README screenshots are generated, not hand-captured.** `docs/images/{dashboard,containers,hosts,namespaces}.png` come from `frontend/e2e/readme-screens.spec.ts`, which drives a production build against the fake fleet in `frontend/e2e/fixtures/readme.ts` (prod-web-01 and friends, ghcr.io/acme images, 10.0.x.x addresses, admin@example.com; nothing from a real host). To refresh them after a UI change or a version bump:
+
+```bash
+cd frontend && npx playwright install chromium   # once; no --with-deps needed locally
+npm run screens:readme                            # writes ../docs/images/*.png (3200x2000: 1600x1000 at 2x, dark)
+```
+
+It is its own Playwright project (`readme-screens`), so `npm run test:visual` (the `chromium` project) never runs it locally; the `ui-visual` workflow runs both and uploads the README shots as the `readme-screens` artifact. Set `README_SCREENS_DIR` to write somewhere else. Look at every PNG before committing: the dashboard shot is viewport-only, so what sits above the fold is what the README shows, and long image names truncate with an ellipsis by design. Bump the "Screenshots below are from vX.Y.Z" caption in `README.md` when you regenerate.
+
 **Use `tsc -b`, never `tsc --noEmit`.** The root `tsconfig.json` is solution-style (`"files": []` plus `references`), and `--noEmit` does not follow project references, so it type-checks nothing and always exits 0. CI's "Type check" step and the `build` script both use `tsc -b`, which is clean today; keep it that way.
 
