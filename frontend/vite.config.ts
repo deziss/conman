@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 
 export default defineConfig({
@@ -7,6 +7,8 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: './src/test/setup.ts',
+    // Playwright specs live in e2e/ and run under `npm run test:visual`, not vitest.
+    exclude: [...configDefaults.exclude, 'e2e/**'],
   },
   server: {
     host: '0.0.0.0',

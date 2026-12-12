@@ -330,7 +330,7 @@ const Overview = ({
         {tiles.map((t) => (
           <div key={t.label} className="px-4 py-3">
             <dt className="text-xs text-ink-muted">{t.label}</dt>
-            <dd className={clsx('mt-1 font-mono text-xl tabular-nums text-ink', t.tone)}>{t.value}</dd>
+            <dd className={clsx('mt-1 font-mono text-xl tabular-nums', t.tone ?? 'text-ink')}>{t.value}</dd>
           </div>
         ))}
       </dl>

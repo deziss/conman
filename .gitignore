@@ -87,3 +87,8 @@ go.work
 backend/app.db
 backend/cookies.txt
 docs/plans/*
+
+# Visual (Playwright) pass output
+frontend/e2e-screens/
+frontend/test-results/
+frontend/playwright-report/

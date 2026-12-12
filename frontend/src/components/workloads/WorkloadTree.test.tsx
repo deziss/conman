@@ -131,3 +131,26 @@ describe('WorkloadTree', () => {
     expect(remove).toHaveAttribute('title', expect.stringContaining('kubelet'));
   });
 });
+
+describe('WorkloadTree kind labels', () => {
+  beforeEach(() => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  });
+
+  it('shows replica_group as a readable label, never the raw wire name', () => {
+    render(
+      <MemoryRouter>
+        <WorkloadTree
+          scopeKey="conman/demo"
+          workloads={[
+            { name: 'demo-api', kind: 'replica_group', inferred: false, owner_kind: 'replica_group', desired: 3, running: 2, pods: [], containers: [] },
+          ]}
+          hosts={[HOST_A]}
+          onChanged={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByText('replica_group')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Replica group').length).toBeGreaterThan(0);
+  });
+});

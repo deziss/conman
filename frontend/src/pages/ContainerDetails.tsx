@@ -506,6 +506,8 @@ export const ContainerDetails = () => {
     const adoptCap = getHostCapability(currentHost, 'stack.adopt');
     const statsCap = getHostCapability(currentHost, 'container.stats');
     const tuneCap = getHostCapability(currentHost, 'container.update');
+    /** Blocked by the licence or by the runtime; both must look disabled, not just the entitlement case. */
+    const tuneBlocked = !liveTuningEntitled || !tuneCap.supported;
     const confirmWarning = acts[confirmAction.action as ContainerActionKey]?.warning;
 
     const handleAction = (action: string) => {
@@ -1042,13 +1044,13 @@ export const ContainerDetails = () => {
                               disabled affordance instead of the live-tuning action. */}
                           <button
                               onClick={() => setIsTuningModalOpen(true)}
-                              disabled={!liveTuningEntitled || !tuneCap.supported}
+                              disabled={tuneBlocked}
                               title={!liveTuningEntitled ? 'Requires the live_tuning entitlement' : (tuneCap.reason ?? undefined)}
                               className={clsx(
                                   'inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-xl transition-all',
-                                  liveTuningEntitled
-                                      ? 'text-on-accent bg-copper hover:bg-copper-strong shadow-md shadow-copper/20'
-                                      : 'text-ink-muted bg-elevated border border-border dark:border-white/5 cursor-not-allowed'
+                                  tuneBlocked
+                                      ? 'text-ink-muted bg-elevated border border-border dark:border-white/5 cursor-not-allowed'
+                                      : 'text-on-accent bg-copper hover:bg-copper-strong shadow-md shadow-copper/20'
                               )}
                           >
                               <WrenchScrewdriverIcon className="w-4 h-4" />
