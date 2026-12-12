@@ -4,7 +4,16 @@ All notable changes to the Conman project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Replica groups reconcile on container events.** The controller now also runs about 1.5 s after a replica container dies, is killed, runs out of memory or is destroyed, instead of waiting for the 15 s tick. Bursts of events are coalesced into one pass over the groups they named. The tick stays as the fallback, only the lease holder acts (every pass takes and renews the lease, with the same fencing as before), and the crash backoff applies to event passes unchanged.
+  - An event pass first asks the hosts the events came from for a fresh report (`POST /api/refresh`) and waits for it to reach the fleet, because the stored snapshot can be up to a collect interval old and still show a dead replica as running. A host that cannot be refreshed, or whose report never catches up, is held for that pass: nothing is created, started or removed there. The same hold covers a host the controller changed within the last 12 s whose newest report predates the change, so back-to-back passes cannot create a duplicate replica from a stale view.
+- **Replica groups pull their image before creating a replica.** The controller checks whether the host has the template image (`GET /api/images/inspect`, no registry call) and, if not, pulls exactly the template's tag or digest through `POST /api/images/pull`, once per host and image per pass. The pull is recorded as a `replica_pull` runtime event, and the lease is renewed while it runs. A host without the `image.pull` capability is not asked to pull and the create is attempted anyway.
+  - A failed pull is a `replica_failed` event. No replica of that image is created on that host for a backoff of 10 s doubling to 5 min, and a missing replica goes to another host of the placement meanwhile. A rolling replacement pulls before it removes the old replica, so a failed pull leaves the old one running.
+
 ### Fixed
+
+- The agent's `POST /api/images/pull` answered `501` on containerd even though the host reports `image.pull`, because containerd cannot stream pull progress. It now falls back to a blocking pull and answers once.
 
 - A replica group no longer appears twice in a conman namespace's workload tree. Its counts and Scale, Restart, Pause, Edit and Delete actions now sit in the workload's own header instead of a second header block below it.
 - The container page shows an ownership warning when kubelet, Swarm or a replica group controls the container, instead of only a button tooltip.

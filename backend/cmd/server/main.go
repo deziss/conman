@@ -293,6 +293,11 @@ func main() {
 		replicas.ListGroups(db), fleetSource, api.NewReplicaAgentClient(agentHandler),
 		runtimeEvents, lease.New(db), replicas.NewHolderID(),
 	)
+	// Container exit and removal events reach the controller through the same
+	// stream the Namespaces page uses, which on PostgreSQL carries every
+	// instance's events, so the lease holder hears about all of them. The tick
+	// stays as the fallback.
+	replicaController.Stream = replicas.StreamSource{Stream: eventStream}
 	replicaController.Entitled = func() bool {
 		st := licenseService.GetState()
 		return st != nil && st.HasFeature("replica_groups")

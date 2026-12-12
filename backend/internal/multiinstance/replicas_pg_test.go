@@ -94,6 +94,10 @@ func (c hostClient) StartContainer(_ context.Context, _ string, id string) error
 	return nil
 }
 
+func (c hostClient) HasImage(context.Context, string, string) (bool, error) { return true, nil }
+func (c hostClient) Pull(context.Context, string, string) error             { return nil }
+func (c hostClient) Refresh(context.Context, string) error                  { return nil }
+
 func (c hostClient) RemoveContainer(_ context.Context, _ string, id string) error {
 	c.host.mu.Lock()
 	defer c.host.mu.Unlock()
