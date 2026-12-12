@@ -114,6 +114,59 @@ jobs:
             PATH="/usr/local/bin:$PATH" \
             /tmp/runtime.test -test.v -test.count=1 -test.run 'Containerd.*Integration|Nerdctl.*Integration'
 
+  # The containerd job above proves the provider against a bare daemon. Kubelet
+  # owned containers, CRI sandboxes, CRI log paths and the kubelet restart
+  # behaviour only exist under Kubernetes, so this job installs a real single-node
+  # k3s (its containerd is the socket under test) and deploys a two-replica
+  # fixture into the `conman-it` namespace. kube-system is never touched by the
+  # test. Like the job above, the test binary is compiled as the runner user and
+  # only the test itself runs under sudo.
+  k8s-integration:
+    name: Agent (k3s + Kubernetes containerd integration)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      K3S_VERSION: v1.34.13+k3s1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agent/go.mod
+      - name: Install k3s (single node, traefik and metrics-server disabled)
+        run: |
+          curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="${K3S_VERSION}" \
+            sh -s - server --disable traefik --disable metrics-server --write-kubeconfig-mode 644
+          sudo k3s --version
+      - name: Wait for the node to be Ready
+        run: |
+          # kubectl wait fails with "no matching resources" until the node registers.
+          for i in $(seq 1 60); do
+            if sudo k3s kubectl get nodes -o name 2>/dev/null | grep -q node/; then break; fi
+            sleep 3
+          done
+          sudo k3s kubectl wait --for=condition=Ready node --all --timeout=180s
+      - name: Deploy the conman-it fixture and wait for it
+        working-directory: agent
+        run: |
+          sudo k3s kubectl apply -f internal/runtime/testdata/k8s-it.yaml
+          sudo k3s kubectl -n conman-it rollout status deployment/tick --timeout=240s
+          sudo k3s kubectl -n conman-it get pods -o wide
+      - name: Build the Kubernetes integration test binary
+        working-directory: agent
+        run: go test -c -o /tmp/k8s-runtime.test ./internal/runtime
+      - name: Run Kubernetes containerd integration tests
+        run: |
+          sudo env RUN_K8S_INTEGRATION_TESTS=1 \
+            K8S_TEST_SOCKET=/run/k3s/containerd/containerd.sock \
+            /tmp/k8s-runtime.test -test.v -test.count=1 -test.run 'K8s.*Integration'
+      - name: Dump cluster state on failure
+        if: failure()
+        run: |
+          sudo k3s kubectl get pods -A -o wide || true
+          sudo k3s kubectl -n conman-it describe deployment tick || true
+          sudo k3s kubectl -n conman-it describe pods || true
+          sudo k3s kubectl get events -A --sort-by=.lastTimestamp | tail -60 || true
+
   # The release workflow publishes GitHub Releases with two bash scripts, and a
   # broken one fails at release time — after the tag is pushed and the images are
   # built — which is the worst time to find out. Worse, the historical failure mode

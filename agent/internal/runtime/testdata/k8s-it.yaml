@@ -1,0 +1,29 @@
+# Fixture for the k8s-integration CI job (TestK8sContainerdIntegration).
+# Two replicas of a busybox pod that prints one line per second. The test
+# expects exactly two running containers named "tick" in this namespace.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: conman-it
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tick
+  namespace: conman-it
+  labels:
+    app: tick
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: tick
+  template:
+    metadata:
+      labels:
+        app: tick
+    spec:
+      containers:
+        - name: tick
+          image: busybox:1.36
+          command: ["sh", "-c", "i=0; while true; do echo \"conman-it tick $i\"; i=$((i+1)); sleep 1; done"]

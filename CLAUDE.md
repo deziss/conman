@@ -291,7 +291,7 @@ cd frontend && npx tsc -b && npm test   # npm test runs `vitest run`
 curl -s http://localhost:5173/api/v1/health
 ```
 
-CI (`.github/workflows/ci.yml`) runs all of the above — backend/agent (`go vet` + `go test`) and frontend (`tsc -b` + `vitest run`) — on every push/PR to `main`. The `containerd-integration` job also installs host nerdctl + CNI plugins on the runner and runs the containerd and nerdctl integration tests as root against the runner's own containerd, in the `conman-test` namespace only.
+CI (`.github/workflows/ci.yml`) runs all of the above — backend/agent (`go vet` + `go test`) and frontend (`tsc -b` + `vitest run`) — on every push/PR to `main`. The `containerd-integration` job also installs host nerdctl + CNI plugins on the runner and runs the containerd and nerdctl integration tests as root against the runner's own containerd, in the `conman-test` namespace only. The `k8s-integration` job installs a pinned single-node k3s, deploys `agent/internal/runtime/testdata/k8s-it.yaml` into `conman-it`, and runs `TestK8sContainerdIntegration` against its containerd socket (`k8s.io` namespace only).
 
 **Use `tsc -b`, never `tsc --noEmit`.** The root `tsconfig.json` is solution-style (`"files": []` plus `references`), and `--noEmit` does not follow project references, so it type-checks nothing and always exits 0. CI's "Type check" step and the `build` script both use `tsc -b`, which is clean today; keep it that way.
 
