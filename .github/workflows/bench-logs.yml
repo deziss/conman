@@ -1,0 +1,190 @@
+name: Benchmark (consolidated logs)
+
+# Load benchmark for consolidated logs: 100 containers x 200 lines/s for 60 s,
+# through the real agent WS /api/logs/multi, the logfanout hub and one
+# browser-equivalent WebSocket client. Runs on a GitHub runner, never on a
+# developer machine, and is deliberately not part of ci.yml: it takes about
+# five minutes and loads the runner.
+#
+# Results are printed to the job summary and uploaded as an artifact.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/bench-logs.yml"
+      - "backend/internal/logfanout/loadtest/**"
+      - "agent/internal/agent/api_logs_multi.go"
+      - "backend/internal/logfanout/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-logs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bench:
+    name: Consolidated logs load (100 x 200 lines/s)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CONTAINERS: 100
+      RATE: 200
+      DURATION_S: 60
+      DRAIN_S: 10
+      SCRAPE_PORT: 5073
+      HUB_PORT: 8099
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+
+      - name: Record runner shape
+        run: |
+          set -euo pipefail
+          {
+            echo "| Runner | |"
+            echo "|---|---|"
+            echo "| Image | ${ImageOS:-ubuntu} ${ImageVersion:-unknown} |"
+            echo "| Kernel | $(uname -r) |"
+            echo "| CPU model | $(lscpu | awk -F: '/Model name/ {gsub(/^ +/, "", $2); print $2; exit}') |"
+            echo "| nproc | $(nproc) |"
+            echo "| Memory | $(free -m | awk '/^Mem:/ {print $2}') MiB total, $(free -m | awk '/^Mem:/ {print $7}') MiB available |"
+            echo "| Docker | $(docker version --format '{{.Server.Version}}') (server), $(docker info --format '{{.Driver}} storage, {{.LoggingDriver}} logs') |"
+            echo "| Go | $(go version | awk '{print $3}') |"
+          } > "$RUNNER_TEMP/runner.md"
+          cat "$RUNNER_TEMP/runner.md"
+
+      - name: Build binaries and the load generator image
+        run: |
+          set -euo pipefail
+          (cd agent && CGO_ENABLED=0 go build -o "$RUNNER_TEMP/conman-agent" ./cmd/agent)
+          (cd backend && go build -tags loadtest -o "$RUNNER_TEMP/loadtest" ./internal/logfanout/loadtest)
+          mkdir -p "$RUNNER_TEMP/genctx"
+          (cd backend && CGO_ENABLED=0 go build -o "$RUNNER_TEMP/genctx/gen" ./internal/logfanout/loadtest/gen)
+          printf 'FROM scratch\nCOPY gen /gen\nENTRYPOINT ["/gen"]\n' > "$RUNNER_TEMP/genctx/Dockerfile"
+          docker build -q -t conman-bench-gen:ci "$RUNNER_TEMP/genctx"
+
+      - name: Run the benchmark
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/bench-out"
+          mkdir -p "$OUT"
+          PIDS=()
+          cleanup() {
+            for p in "${PIDS[@]:-}"; do kill "$p" 2>/dev/null || true; done
+            docker ps -aq --filter label=conman.bench=1 | xargs -r docker rm -f >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          IP=$(ip -4 route get 1.1.1.1 | awk '{for (i = 1; i < NF; i++) if ($i == "src") { print $(i + 1); exit }}')
+          test -n "$IP"
+          TOKEN=$(openssl rand -hex 32)
+
+          # 1. The real agent, scrape mode, as in the replica-e2e job.
+          mkdir -p "$RUNNER_TEMP/agent-logs"
+          nohup env \
+            AGENT_ID=bench-agent AGENT_NAME=bench \
+            AGENT_MODE=scrape SCRAPE_ENABLED=true SCRAPE_PORT="$SCRAPE_PORT" \
+            SCRAPE_BIND_ADDRESS="$IP" SCRAPE_ALLOW_INSECURE_PLAINTEXT=true \
+            PUSH_ENABLED=false CONMAN_SERVER_TOKEN="$TOKEN" \
+            RUNTIME_TYPE=docker RUNTIME_SOCKET_PATH=unix:///var/run/docker.sock \
+            COLLECT_GPU=false CONMAN_AGENT_LOG_DIR="$RUNNER_TEMP/agent-logs" \
+            "$RUNNER_TEMP/conman-agent" > "$OUT/agent.log" 2>&1 < /dev/null &
+          AGENT_PID=$!
+          PIDS+=("$AGENT_PID")
+          for i in $(seq 1 60); do
+            curl -fsS "http://$IP:$SCRAPE_PORT/health" >/dev/null 2>&1 && break
+            sleep 1
+          done
+          curl -fsS "http://$IP:$SCRAPE_PORT/health" >/dev/null
+
+          # 2. The load generators. They wait for START before emitting, so
+          #    every container starts together and the window is aligned.
+          START_NS=$(( ($(date +%s) + 240) * 1000000000 ))
+          seq 0 $((CONTAINERS - 1)) | xargs -P 8 -I{} sh -c '
+            n=$(printf "bench-%03d" {})
+            docker run -d --name "$n" --label conman.bench=1 \
+              conman-bench-gen:ci -id "$n" -rate "$RATE" -dur "${DURATION_S}s" -start "'"$START_NS"'" >/dev/null'
+          if [ "$(date +%s)" -ge $(( START_NS / 1000000000 - 30 )) ]; then
+            echo "container creation took too long for the start epoch"; exit 1
+          fi
+          NAMES=$(docker ps -a --filter label=conman.bench=1 --format '{{.Names}}' | sort | paste -sd, -)
+          test "$(echo "$NAMES" | tr , '\n' | grep -c .)" -eq "$CONTAINERS"
+
+          # 3. Docker CPU of the generator containers, sampled every 5 s.
+          #    The generators share the runner's CPUs with the agent and hub.
+          (
+            echo "unix_s,generators_cpu_pct_total,containers"
+            while true; do
+              docker stats --no-stream --format '{{.CPUPerc}}' $(echo "$NAMES" | tr , ' ') 2>/dev/null \
+                | awk -v t="$(date +%s)" '{gsub(/%/, ""); s += $1; n++} END {printf "%d,%.2f,%d\n", t, s, n}'
+              sleep 5
+            done
+          ) > "$OUT/docker-stats.csv" &
+          PIDS+=("$!")
+
+          # 4. The hub server: real logfanout, dialing the agent.
+          AGENT_URL="http://$IP:$SCRAPE_PORT" AGENT_TOKEN="$TOKEN" \
+          BENCH_CONTAINERS="$NAMES" SERVER_PORT="$HUB_PORT" \
+            "$RUNNER_TEMP/loadtest" server > "$OUT/hub.log" 2>&1 &
+          SERVER_PID=$!
+          PIDS+=("$SERVER_PID")
+          for i in $(seq 1 30); do
+            curl -fsS "http://127.0.0.1:$HUB_PORT/healthz" >/dev/null 2>&1 && break
+            sleep 1
+          done
+
+          # 5. The client: waits for START, streams for DURATION_S + DRAIN_S,
+          #    then runs the ring probe and writes the summary.
+          set +e
+          CLIENT_WS_URL="ws://127.0.0.1:$HUB_PORT/ws" START_NS="$START_NS" \
+          DURATION_S="$DURATION_S" DRAIN_S="$DRAIN_S" RATE="$RATE" \
+          EXPECT_CONTAINERS="$CONTAINERS" SERVER_PID="$SERVER_PID" AGENT_PID="$AGENT_PID" \
+          OUT_DIR="$OUT" \
+            "$RUNNER_TEMP/loadtest" client > "$OUT/client.log" 2>&1
+          RC=$?
+          set -e
+          cat "$OUT/client.log"
+          # Each generator's done line is part of the stream, so the containers
+          # have exited by now. Record their final state for the summary.
+          docker ps -a --filter label=conman.bench=1 --format '{{.Names}} {{.Status}}' | sort > "$OUT/containers.txt"
+          exit $RC
+
+      - name: Publish summary
+        if: always()
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/bench-out"
+          {
+            echo "## Consolidated logs benchmark"
+            echo
+            echo "Run $GITHUB_RUN_ID on \`ubuntu-latest\`, commit \`$GITHUB_SHA\`. Path: real agent (Docker, scrape mode) -> logfanout hub (separate process) -> WebSocket client (separate process)."
+            echo
+            cat "$RUNNER_TEMP/runner.md" 2>/dev/null || true
+            echo
+            if [ -f "$OUT/summary.md" ]; then cat "$OUT/summary.md"; else echo "**No summary was written; see the client log below.**"; fi
+            echo
+            if [ -s "$OUT/docker-stats.csv" ]; then
+              awk -F, 'NR > 1 && $2 != "" {n++; s += $2; if ($2 > m) m = $2} END {if (n) printf "Generator containers, CPU summed across all of them (docker stats, 100%% = one core), %d samples: mean %.1f%%, peak %.1f%%.\n\n", n, s/n, m}' "$OUT/docker-stats.csv"
+            fi
+            echo "<details><summary>Client log</summary>"
+            echo
+            echo '```'
+            tail -n 80 "$OUT/client.log" 2>/dev/null || true
+            echo '```'
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-logs-${{ github.run_id }}
+          path: ${{ runner.temp }}/bench-out
+          if-no-files-found: warn
+          retention-days: 14
