@@ -22,6 +22,11 @@ import { ReplicaGroupForm } from './ReplicaGroupForm';
 import { ScaleDialog } from './ScaleDialog';
 
 interface ReplicaGroupRowProps {
+  /**
+   * Render only the counts and actions, inline in an existing workload header. The workload tree
+   * already shows the group name and lists its containers, so repeating them reads as a second group.
+   */
+  embedded?: boolean;
   group: ReplicaGroupView;
   hosts: Host[];
   /** Licence check: the `replica_groups` feature. */
@@ -64,7 +69,7 @@ const ReplicaActionButton = ({
  * One replica group: desired against running, ready and updated counts, the operator actions and the
  * replica list. Rendered under its workload in a conman namespace, or on its own when no workload matches.
  */
-export const ReplicaGroupRow = ({ group, hosts, entitled, canWrite, onChanged }: ReplicaGroupRowProps) => {
+export const ReplicaGroupRow = ({ group, hosts, entitled, canWrite, onChanged, embedded = false }: ReplicaGroupRowProps) => {
   const writable = canWrite ?? canWriteReplicaGroups();
   const access = replicaAccessBlockReason({ entitled, canWrite: writable });
   // Scale and restart create or remove containers, so they also need a capable placement host.
@@ -97,8 +102,14 @@ export const ReplicaGroupRow = ({ group, hosts, entitled, canWrite, onChanged }:
   };
 
   return (
-    <section aria-label={`Replica group ${group.name}`} className="rounded-ui border border-border bg-surface" data-testid="replica-group-row">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2">
+    <section
+      aria-label={`Replica group ${group.name}`}
+      className={embedded ? 'min-w-0 flex-1' : 'rounded-ui border border-border bg-surface'}
+      data-testid="replica-group-row"
+    >
+      <div className={clsx('flex flex-wrap items-center gap-x-3 gap-y-2', !embedded && 'px-3 py-2')}>
+        {!embedded && (
+        <>
         <button
           type="button"
           onClick={() => setShowReplicas((o) => !o)}
@@ -110,6 +121,8 @@ export const ReplicaGroupRow = ({ group, hosts, entitled, canWrite, onChanged }:
         </button>
         <span className="min-w-0 truncate font-medium text-ink" title={group.name}>{group.name}</span>
         <span className="text-xs text-ink-muted">Replica group</span>
+        </>
+        )}
         {group.paused && (
           <span className="rounded-ui border border-warning/30 bg-warning/10 px-1.5 py-0.5 text-[11px] font-medium text-warning" data-testid="replica-paused">
             Paused
@@ -166,7 +179,7 @@ export const ReplicaGroupRow = ({ group, hosts, entitled, canWrite, onChanged }:
         </div>
       </div>
 
-      {showReplicas && (
+      {!embedded && showReplicas && (
         <ul className="divide-y divide-border border-t border-border px-3 py-1" aria-label={`Replicas of ${group.name}`}>
           {status.replicas.length === 0 && <li className="py-2 text-xs text-ink-muted">No replicas observed yet.</li>}
           {[...status.replicas]

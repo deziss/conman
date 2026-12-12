@@ -172,6 +172,10 @@ test('namespace details, conman: replica group row (dark)', async ({ page }) => 
   await page.goto(detailUrl(CONMAN_KEY));
   await page.getByRole('tab', { name: 'Workloads' }).click();
   await expect(page.getByRole('region', { name: 'Replica group demo-api' })).toBeVisible();
+  // The group's controls sit in the workload header: one header, not a second block under it, and no kubectl outside k8s.
+  await expect(page.getByRole('region', { name: 'Replica group demo-api' }).getByRole('button', { name: 'Scale demo-api' })).toBeVisible();
+  await expect(page.getByText('demo-api', { exact: true })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: /kubectl/ })).toHaveCount(0);
   await shot(page, 'ns-conman-replica-row-dark.png');
   finish(session);
 });
@@ -213,6 +217,9 @@ test('container details, kubelet-owned: kubelet re-creates warning (dark)', asyn
   // Stop is allowed but warns; remove is refused with the pod as the reason.
   await expect(page.locator('button[title*="Kubelet will re-create it"]').first()).toBeVisible();
   await expect(page.locator('button[title*="Managed by kubelet"]').first()).toBeVisible();
+  // The ownership warning is on the page itself, and adopting a controller-owned container is refused.
+  await expect(page.getByTestId('owner-notice')).toContainText('Managed by kubelet');
+  await expect(page.getByRole('button', { name: /Adopt as Stack/ })).toBeDisabled();
   await shot(page, 'container-kubelet-dark.png');
   finish(session);
 });

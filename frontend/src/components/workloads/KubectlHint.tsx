@@ -46,6 +46,10 @@ export const KubectlHint = ({ scopeKey, pod, workload, label = 'kubectl' }: Kube
     }
   };
 
+  // Only Kubernetes namespaces have kubectl objects behind them. A conman, compose or swarm scope
+  // offering "kubectl" would hand out commands that refer to nothing.
+  if (!scopeKey.startsWith('k8s/')) return null;
+
   return (
     <Popover className="relative inline-block">
       <PopoverButton onClick={load} className={clsx(inlineAction(), 'text-xs', focusRing)}>
