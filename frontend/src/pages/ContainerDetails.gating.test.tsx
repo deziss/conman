@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import '@testing-library/jest-dom';
 
@@ -124,5 +124,19 @@ describe('ContainerDetails gating', () => {
     await screen.findAllByText('api-7f9c');
 
     expect(screen.getByTitle('adopt needs compose').closest('button')).toBeDisabled();
+  });
+
+  it('disables live resource tuning with the runtime reason when container.update is unsupported, even when licensed', async () => {
+    setHost({
+      'container.update': { supported: false, reason: 'containerd re-creates instead of updating' },
+    });
+    render(<ContainerDetails />);
+    await screen.findAllByText('api-7f9c');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Resources' }));
+    const tune = screen.getByRole('button', { name: /Live Resource Tuning/ });
+    expect(tune).toBeDisabled();
+    expect(tune).toHaveAttribute('title', 'containerd re-creates instead of updating');
+    expect(tune).toHaveClass('cursor-not-allowed');
   });
 });
