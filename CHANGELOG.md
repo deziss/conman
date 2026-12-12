@@ -2,7 +2,7 @@
 
 All notable changes to the Conman project are documented in this file.
 
-## [Unreleased]
+## [2.4.0] - 2026-12-12
 
 ### Added
 
@@ -13,6 +13,9 @@ All notable changes to the Conman project are documented in this file.
 
 ### Fixed
 
+- **Replica containers can be created on the agent again.** The agent's `conman-*` name guard refused the replica controller's own containers; containers labelled `io.conman.replicagroup` and `io.conman.namespace` are now exempt (the core-image rule still applies).
+- **Crash backoff held for new replicas.** Restart-history pruning dropped the entry of a replica that had just been re-created, so a crash-looping replica restarted without backoff. History is now pruned against the current fleet and kept until `RestartResetAfter`.
+- **Lease acquire checks the holder.** `lease.Acquire` returned the stored fencing token even when another holder had won the race; it now re-reads the row and reports success only when this caller holds it.
 - The agent's `POST /api/images/pull` answered `501` on containerd even though the host reports `image.pull`, because containerd cannot stream pull progress. It now falls back to a blocking pull and answers once.
 
 - A replica group no longer appears twice in a conman namespace's workload tree. Its counts and Scale, Restart, Pause, Edit and Delete actions now sit in the workload's own header instead of a second header block below it.
@@ -25,6 +28,16 @@ All notable changes to the Conman project are documented in this file.
   - Events stored before the upgrade keep the scope they were tagged with. On a multi-instance deployment, events are tagged from the agents that instance holds.
   - Protocol: `SwarmNode` and `AgentReport.SwarmNodes` (`swarm_nodes`, `omitempty`) in both `agent/pkg/protocol` and `backend/pkg/protocol`. Old agents and new backends interoperate in both directions.
   - The swarm integration test now also checks that a manager reports its own node.
+
+### Changed
+
+- **Reproducible server image.** `Dockerfile.unified` installs the frontend with `npm ci` from the committed `package-lock.json` instead of deleting the lockfile and running `npm install`, so two builds of one tag ship the same dependency tree. A CI job builds that stage on every pull request.
+
+### Testing
+
+- CI now runs against real runtimes: containerd + nerdctl, a single-node k3s, a single-node Swarm manager (on the runner only), the replica controller against a real agent and Docker, and the multi-instance paths (lease fencing, controller leadership, shared read model, `LISTEN/NOTIFY`) against PostgreSQL 16.
+- Playwright visual pass over the workload and namespace pages with fake data (`ui-visual` workflow).
+- Consolidated-logs load benchmark: 100 containers x 200 lines/s for 60 s, 0 dropped; results in `docs/BENCHMARKS.md`.
 
 ## [2.3.0] - 2026-12-11
 
