@@ -30,6 +30,17 @@ export const NODE_A: Host = {
     mem_total: 17179869184,
     swarm: { node_id: 'node-a-manager', cluster_id: 'swarm-demo-cluster', role: 'manager', is_manager: true },
   },
+  // ContainerDetails reads ownership from this list (host.containers), so the kubelet row must be here too.
+  // The id matches KUBELET_CONTAINER_ID in scopes.ts; it is inlined to avoid a circular import.
+  containers: [
+    {
+      id: 'k8sapi-x2k4q-0001',
+      name: 'api',
+      state: 'running',
+      image: 'example.registry/payments-api:1.4.2',
+      ownership: { kind: 'kubelet', scope: 'payments', workload: 'api', workload_kind: 'Deployment', pod: 'api-7d9f8c6b5-x2k4q' },
+    },
+  ],
 };
 
 export const NODE_B: Host = {
