@@ -358,3 +358,15 @@ jobs:
       - name: Unit tests
         working-directory: frontend
         run: npx vitest run
+
+  # Builds the frontend stage of the server image exactly as the release does,
+  # so a lockfile the alpine/musl `npm ci` cannot install fails here instead of
+  # on a release tag. The full multi-arch image is only built by release.yml.
+  server-image-frontend:
+    name: Server image (frontend stage, npm ci)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build frontend-builder stage
+        run: docker buildx build --target frontend-builder -f Dockerfile.unified --platform linux/amd64 .

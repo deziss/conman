@@ -103,6 +103,8 @@ describe('ContainerDetails gating', () => {
 
     expect(screen.getByTitle(/Managed by kubelet/)).toBeDisabled();
     expect(screen.getByTitle(/Stop \(Kubelet will re-create it\)/)).toBeEnabled();
+    expect(screen.getByTestId('owner-notice')).toHaveTextContent(/Managed by kubelet \(api-7f9c\)/);
+    expect(screen.getByRole('button', { name: /Adopt as Stack/ })).toBeDisabled();
   });
 
   it('disables the stats socket and shows the reason when container.stats is unsupported', async () => {

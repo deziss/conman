@@ -19,8 +19,11 @@ RUN apk add --no-cache python3 make g++
 # Copy package files
 COPY frontend/package*.json ./
 
-# Clean install (fixes native binding issues)
-RUN rm -rf node_modules package-lock.json && npm install --legacy-peer-deps
+# Install exactly what package-lock.json pins. The lockfile carries the musl
+# and arm64 native packages (rollup, lightningcss, tailwind oxide), so the
+# old "delete the lockfile and npm install" step is not needed and only made
+# every image build resolve a fresh, unreviewed dependency tree.
+RUN npm ci --legacy-peer-deps
 
 # Copy source and build
 COPY frontend/ ./
