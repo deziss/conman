@@ -18,6 +18,7 @@ export const PRO_LICENSE: LicenseInfo = {
     'swarm',
     'replica_groups',
     'reports',
+    'live_tuning',
     'alerts',
     'trivy',
     'com0_alerts',

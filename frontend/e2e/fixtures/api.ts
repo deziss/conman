@@ -98,6 +98,9 @@ export async function installApiMock(page: Page, plan: Plan, log: MockLog): Prom
     ws.send(JSON.stringify(liveEventFrame()));
   });
 
+  // Container stats sockets are opened by the details page; hold them open with no data so nothing reaches the preview proxy.
+  await page.routeWebSocket(/\/api\/v1\/agents\/[^/]+\/containers\/[^/]+\/stats/, () => {});
+
   // Swarm service logs are plain text, one chunk per message.
   await page.routeWebSocket(/\/api\/v1\/swarm\/clusters\/[^/]+\/services\/[^/]+\/logs/, (ws: WebSocketRoute) => {
     ws.send(SWARM_LOG_LINES.join('\n'));

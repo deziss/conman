@@ -209,7 +209,7 @@ test('containers list on containerd host (dark)', async ({ page }) => {
 test('container details, kubelet-owned: kubelet re-creates warning (dark)', async ({ page }) => {
   const session = await start(page, { theme: 'dark', plan: 'pro', hostId: NODE_A.id });
   await page.goto(`/hosts/${NODE_A.id}/containers/${KUBELET_CONTAINER_ID}`);
-  await expect(page.getByRole('heading', { name: 'api', exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 }).filter({ hasText: /^api\b/ })).toBeVisible();
   // Stop is allowed but warns; remove is refused with the pod as the reason.
   await expect(page.locator('button[title*="Kubelet will re-create it"]').first()).toBeVisible();
   await expect(page.locator('button[title*="Managed by kubelet"]').first()).toBeVisible();
@@ -220,8 +220,9 @@ test('container details, kubelet-owned: kubelet re-creates warning (dark)', asyn
 test('container details, containerd: capability-gated actions (light)', async ({ page }) => {
   const session = await start(page, { theme: 'light', plan: 'pro', hostId: NODE_B.id });
   await page.goto(`/hosts/${NODE_B.id}/containers/${CONTAINERD_CONTAINER_ID}`);
-  await expect(page.getByRole('heading', { name: 'billing-worker', exact: true }).first()).toBeVisible();
-  await expect(page.locator('[title*="re-create the container"]').first()).toBeDisabled();
+  await expect(page.getByRole('heading', { level: 1 }).filter({ hasText: /^billing-worker\b/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Resources', exact: true }).click();
+  await expect(page.locator('button[title*="re-create the container"]').first()).toBeDisabled();
   await shot(page, 'container-containerd-light.png');
   finish(session);
 });

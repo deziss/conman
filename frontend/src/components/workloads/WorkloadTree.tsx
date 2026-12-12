@@ -52,6 +52,9 @@ interface WorkloadTreeProps {
 }
 
 /** Replica groups of one conman namespace, and whether the licence allows managing them. */
+/** Display text for workload kinds whose wire name is not user-facing. */
+const WORKLOAD_KIND_LABEL: Record<string, string> = { replica_group: 'Replica group' };
+
 export interface ReplicaTreeContext {
   namespace: string;
   groups: ReplicaGroupView[];
@@ -165,7 +168,9 @@ const WorkloadNode = ({ scopeKey, workload, hosts, onOpenPod, onOpenWorkloadLogs
         <span className="min-w-0 truncate font-medium text-ink" title={workload.name}>
           {workload.name}
         </span>
-        <span className="text-xs text-ink-muted">{workload.kind || "Workload"}</span>
+        {(workload.kind || "Workload") !== workload.owner_kind && (
+          <span className="text-xs text-ink-muted">{WORKLOAD_KIND_LABEL[workload.kind] ?? (workload.kind || "Workload")}</span>
+        )}
         <OwnershipBadge kind={workload.owner_kind} inferred={workload.inferred} />
         {swarmService && swarm ? (
           <>
