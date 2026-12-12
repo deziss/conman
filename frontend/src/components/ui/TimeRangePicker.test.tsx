@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 
@@ -13,6 +13,16 @@ globalThis.ResizeObserver = ResizeObserverStub as unknown as typeof ResizeObserv
 import { TimeRangePicker } from './TimeRangePicker';
 
 describe('TimeRangePicker', () => {
+  // The custom windows below are dated 2026-12-01 and the picker rejects an
+  // end time in the future, so pin "now" (Date only; timers stay real).
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-10T12:00:00Z'));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('marks the active preset and reports a preset change', () => {
     const onPreset = vi.fn();
     render(

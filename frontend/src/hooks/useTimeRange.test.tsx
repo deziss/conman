@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import {
@@ -12,6 +12,18 @@ import {
 import '@testing-library/jest-dom/vitest';
 
 const params = (s: string) => new URLSearchParams(s);
+
+// validateCustomRange refuses a window that ends after "now", and the custom
+// fixtures below are dated 2026-12-01/02. Pin the clock (Date only, so timers
+// stay real) so the suite means the same thing on every day, not just once the
+// calendar has moved past those dates.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-10T12:00:00Z'));
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('parseTimeRange', () => {
   it('defaults to 24h when no range is given', () => {
