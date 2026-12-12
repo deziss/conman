@@ -2,6 +2,7 @@ package events
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,7 +34,19 @@ func ev(container, action string, ts time.Time) models.RuntimeEvent {
 func count(t *testing.T, db *gorm.DB) int64 {
 	t.Helper()
 	var n int64
-	if err := db.Model(&models.RuntimeEvent{}).Count(&n).Error; err != nil {
+	var err error
+	// The tests share an in-memory database across connections. A read that
+	// lands while the flusher goroutine is mid-write fails with SQLITE_LOCKED,
+	// which busy_timeout does not cover, so a poll on a loaded machine could
+	// fail the test for a lock that clears within milliseconds. Retry only that.
+	for i := 0; i < 200; i++ {
+		err = db.Model(&models.RuntimeEvent{}).Count(&n).Error
+		if err == nil || !strings.Contains(err.Error(), "locked") {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 	return n
