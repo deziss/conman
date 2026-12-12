@@ -16,14 +16,22 @@ export const FAKE_TOKEN = [
 export type ThemeName = 'light' | 'dark';
 
 /** Seeds localStorage before any app script runs: token, user, theme and the selected host. */
-export async function seedSession(page: Page, opts: { theme: ThemeName; hostId?: string }): Promise<void> {
+export async function seedSession(
+  page: Page,
+  opts: { theme: ThemeName; hostId?: string; user?: { name: string; email: string } },
+): Promise<void> {
   await page.addInitScript(
-    ({ token, theme, hostId }) => {
+    ({ token, theme, hostId, user }) => {
       localStorage.setItem('token', token);
-      localStorage.setItem('user', JSON.stringify({ name: 'Visual Admin', email: 'visual-admin@example.com' }));
+      localStorage.setItem('user', JSON.stringify(user));
       localStorage.setItem('conman_theme', theme);
       if (hostId) localStorage.setItem('currentHostId', hostId);
     },
-    { token: FAKE_TOKEN, theme: opts.theme, hostId: opts.hostId ?? '' },
+    {
+      token: FAKE_TOKEN,
+      theme: opts.theme,
+      hostId: opts.hostId ?? '',
+      user: opts.user ?? { name: 'Visual Admin', email: 'visual-admin@example.com' },
+    },
   );
 }
