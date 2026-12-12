@@ -167,6 +167,45 @@ jobs:
           sudo k3s kubectl -n conman-it describe pods || true
           sudo k3s kubectl get events -A --sort-by=.lastTimestamp | tail -60 || true
 
+  # The services covered by the unit suite are fakes, so the Swarm provider is
+  # otherwise only ever checked against canned JSON. This job makes the runner's
+  # own Docker daemon a single-node Swarm manager (`docker swarm init` runs only
+  # here, never on a developer's daemon) and runs the provider against it: list,
+  # tasks, scale, restart, rollback and logs. The test creates services named
+  # `conman-it-*` in the `conman-it` stack and removes them in t.Cleanup. The
+  # runner user is in the docker group, so no sudo is needed; the test binary is
+  # built and run as that user.
+  swarm-integration:
+    name: Agent (Docker Swarm integration)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agent/go.mod
+      - name: Initialise a single-node Swarm manager on the runner's Docker daemon
+        run: |
+          docker version
+          docker swarm init --advertise-addr 127.0.0.1
+          docker info --format 'swarm={{.Swarm.LocalNodeState}} control={{.Swarm.ControlAvailable}}'
+      - name: Build the Swarm integration test binary
+        working-directory: agent
+        run: go test -c -o /tmp/swarm-runtime.test ./internal/runtime
+      - name: Run Swarm integration tests
+        run: |
+          RUN_SWARM_INTEGRATION_TESTS=1 \
+            /tmp/swarm-runtime.test -test.v -test.count=1 -test.timeout 15m \
+            -test.run 'SwarmServices.*Integration'
+      - name: Dump Swarm state on failure
+        if: failure()
+        run: |
+          docker info || true
+          docker service ls || true
+          for s in $(docker service ls --filter label=com.docker.stack.namespace=conman-it -q); do
+            docker service ps --no-trunc "$s" || true
+          done
+
   # The release workflow publishes GitHub Releases with two bash scripts, and a
   # broken one fails at release time — after the tag is pushed and the images are
   # built — which is the worst time to find out. Worse, the historical failure mode
