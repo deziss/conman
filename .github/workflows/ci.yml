@@ -73,6 +73,47 @@ jobs:
         working-directory: agent
         run: go test ./...
 
+  # The unit suite fakes the containerd client, so nothing above proves the
+  # provider against a real daemon. GitHub's Ubuntu runners already run
+  # containerd (Docker sits on it); this job adds the host nerdctl plus its CNI
+  # plugins, the way an operator installs them, and runs the containerd and
+  # nerdctl integration tests as root. The tests work only in their own
+  # `conman-test` namespace and clean up after themselves; `moby` is never
+  # touched. The test binary is compiled as the runner user, so only the tests
+  # themselves run under sudo.
+  containerd-integration:
+    name: Agent (containerd + nerdctl integration)
+    runs-on: ubuntu-latest
+    env:
+      NERDCTL_VERSION: 2.1.3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agent/go.mod
+      - name: Install nerdctl and CNI plugins (host install, as documented)
+        run: |
+          curl -fsSL -o /tmp/nerdctl-full.tgz \
+            "https://github.com/containerd/nerdctl/releases/download/v${NERDCTL_VERSION}/nerdctl-full-${NERDCTL_VERSION}-linux-amd64.tar.gz"
+          mkdir -p /tmp/nerdctl-full
+          tar -xzf /tmp/nerdctl-full.tgz -C /tmp/nerdctl-full
+          # Only nerdctl and the CNI plugins: the runner's own containerd stays
+          # the daemon under test.
+          sudo install -m 0755 /tmp/nerdctl-full/bin/nerdctl /usr/local/bin/nerdctl
+          sudo mkdir -p /opt/cni/bin
+          sudo cp -a /tmp/nerdctl-full/libexec/cni/. /opt/cni/bin/
+          sudo ctr version
+          sudo nerdctl version
+      - name: Build the runtime integration test binary
+        working-directory: agent
+        run: go test -c -o /tmp/runtime.test ./internal/runtime
+      - name: Run containerd and nerdctl integration tests
+        run: |
+          sudo env RUN_INTEGRATION_TESTS=1 \
+            CONTAINERD_TEST_SOCKET=/run/containerd/containerd.sock \
+            PATH="/usr/local/bin:$PATH" \
+            /tmp/runtime.test -test.v -test.count=1 -test.run 'Containerd.*Integration|Nerdctl.*Integration'
+
   # The release workflow publishes GitHub Releases with two bash scripts, and a
   # broken one fails at release time — after the tag is pushed and the images are
   # built — which is the worst time to find out. Worse, the historical failure mode
