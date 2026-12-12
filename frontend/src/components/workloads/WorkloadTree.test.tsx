@@ -1,3 +1,4 @@
+import type { ReplicaGroupView } from '../../types/replicaGroups';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -152,5 +153,31 @@ describe('WorkloadTree kind labels', () => {
     );
     expect(screen.queryByText('replica_group')).not.toBeInTheDocument();
     expect(screen.getAllByText('Replica group').length).toBeGreaterThan(0);
+  });
+
+  it('puts replica-group controls in the workload header instead of a second header, and offers no kubectl outside k8s', () => {
+    const group = {
+      id: 7, name: 'demo-api', namespace: 'demo',
+      template: { image: 'nginx:1.27', cmd: [], env: [], ports: [], volumes: [], labels: {}, resources: { cpus: 0, memory_mb: 0 }, restart_policy: 'unless-stopped' },
+      placement: { host_ids: [HOST_A.id], strategy: 'spread' },
+      desired: 3, update: { max_unavailable: 1, pause_seconds: 0 }, paused: false, generation: 1, created_at: '', updated_at: '',
+      status: { running: 2, ready: 2, updated: 2, scope_key: 'conman/demo', replicas: [] },
+    } as unknown as ReplicaGroupView;
+    render(
+      <MemoryRouter>
+        <WorkloadTree
+          scopeKey="conman/demo"
+          workloads={[
+            { name: 'demo-api', kind: 'replica_group', inferred: false, owner_kind: 'replica_group', desired: 3, running: 2, pods: [], containers: [] },
+          ]}
+          hosts={[HOST_A]}
+          replica={{ namespace: 'demo', groups: [group], entitled: true }}
+          onChanged={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getAllByText('demo-api')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Scale demo-api' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^kubectl$/ })).not.toBeInTheDocument();
   });
 });

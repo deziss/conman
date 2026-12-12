@@ -503,7 +503,21 @@ export const ContainerDetails = () => {
         { Name: container?.Name, Image: container?.Image, ownership: listEntry?.ownership ?? null },
         currentHost,
     );
-    const adoptCap = getHostCapability(currentHost, 'stack.adopt');
+    const ownerKind: string | undefined = listEntry?.ownership?.kind;
+    const ownerName: string = listEntry?.ownership?.workload || listEntry?.ownership?.pod || '';
+    /** A container something else re-creates: say so on the page, not only in a button tooltip. */
+    const ownerNotice =
+        ownerKind === 'kubelet'
+            ? `Managed by kubelet${ownerName ? ` (${ownerName})` : ''}. Stopping or killing it only makes kubelet re-create it; change the pod with kubectl.`
+            : ownerKind === 'swarm'
+              ? `Task of Swarm service${ownerName ? ` ${ownerName}` : ''}. Swarm reschedules it if it stops; scale or update the service instead.`
+              : ownerKind === 'replica_group'
+                ? `Replica of group${ownerName ? ` ${ownerName}` : ''}. The replica controller restarts or re-creates it; scale the group to remove it for good.`
+                : null;
+    const adoptCapRaw = getHostCapability(currentHost, 'stack.adopt');
+    const adoptCap = ownerNotice
+        ? { supported: false, reason: 'Owned by another controller; adopting it as a stack would fight that controller' }
+        : adoptCapRaw;
     const statsCap = getHostCapability(currentHost, 'container.stats');
     const tuneCap = getHostCapability(currentHost, 'container.update');
     /** Blocked by the licence or by the runtime; both must look disabled, not just the entitlement case. */
@@ -677,7 +691,8 @@ export const ContainerDetails = () => {
                             "flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all",
                             adopting 
                                 ? "bg-info/40 text-info border-info/50 cursor-wait" 
-                                : "bg-info/10 hover:bg-info/20 text-info hover:text-info/85 border-info/30"
+                                : "bg-info/10 hover:bg-info/20 text-info hover:text-info/85 border-info/30",
+                            !adopting && (isSystem || !adoptCap.supported) && "opacity-40 cursor-not-allowed hover:bg-info/10"
                         )}
                         title={adoptCap.supported ? "Reverse-engineer into Compose manifest & live reconfigure environment variables" : adoptCap.reason}
                     >
@@ -703,6 +718,12 @@ export const ContainerDetails = () => {
                     </button>
                 </div>
             </div>
+
+            {ownerNotice && (
+                <div role="note" data-testid="owner-notice" className="rounded-lg border border-warning/30 bg-warning/10 px-4 py-2.5 text-sm text-warning">
+                    {ownerNotice}
+                </div>
+            )}
 
             {/* Tabs */}
             <div className="flex space-x-1 bg-elevated/60 dark:bg-surface/5 p-1 rounded-lg w-fit border border-border dark:border-white/5">

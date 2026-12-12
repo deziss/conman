@@ -4,6 +4,13 @@ All notable changes to the Conman project are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- A replica group no longer appears twice in a conman namespace's workload tree. Its counts and Scale, Restart, Pause, Edit and Delete actions now sit in the workload's own header instead of a second header block below it.
+- The container page shows an ownership warning when kubelet, Swarm or a replica group controls the container, instead of only a button tooltip.
+- kubectl hints appear only on Kubernetes scopes. Conman, compose, Swarm and containerd namespaces no longer offer commands that refer to nothing.
+- "Adopt as Stack / Live Config" is disabled for containers that another controller owns, since adopting one would fight that controller.
+
 ## [2.3.0] - 2026-12-11
 
 ### Added
