@@ -85,17 +85,19 @@ type wlAcc struct {
 func Build(fleet Fleet, facts []Fact, lastEvent map[string]time.Time, now time.Time) []ScopeDetail {
 	stats := tallyFacts(facts, now)
 	accs := make(map[string]*scopeAcc)
+	swarmClusters := SwarmNodeClusters(fleet.Hosts)
 
 	for _, h := range fleet.Hosts {
 		fresh := !h.LastReport.IsZero() && now.Sub(h.LastReport) <= FreshWindow
 		for _, c := range h.Containers {
 			pl := Classify(Input{
-				HostID:      h.ID,
-				HostName:    h.Name,
-				RuntimeType: h.RuntimeType,
-				HostInfo:    h.HostInfo,
-				Container:   c,
-				Sandbox:     SandboxLabels(h.Pods, c),
+				HostID:        h.ID,
+				HostName:      h.Name,
+				RuntimeType:   h.RuntimeType,
+				HostInfo:      h.HostInfo,
+				Container:     c,
+				Sandbox:       SandboxLabels(h.Pods, c),
+				SwarmClusters: swarmClusters,
 			})
 			if pl.Hidden {
 				continue

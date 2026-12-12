@@ -194,3 +194,29 @@ func (a *Agent) collectSwarmServices(ctx context.Context) error {
 	a.mu.Unlock()
 	return nil
 }
+
+// collectSwarmNodes lists the swarm's members on a manager node. The backend
+// uses the list to place worker hosts in their cluster, because a worker cannot
+// read the cluster ID itself. Workers and hosts outside a swarm report none, and
+// the list is cleared when the host stops being a manager. A failed listing
+// (for example a manager that lost quorum) keeps the previous list rather than
+// reporting a swarm with no members.
+func (a *Agent) collectSwarmNodes(ctx context.Context) error {
+	a.mu.RLock()
+	isManager := a.hostInfo != nil && a.hostInfo.Swarm != nil && a.hostInfo.Swarm.IsManager
+	a.mu.RUnlock()
+
+	var nodes []protocol.SwarmNode
+	if sr, ok := a.runtime.(runtime.SwarmRuntime); ok && isManager {
+		list, err := sr.SwarmNodes(ctx)
+		if err != nil {
+			return err
+		}
+		nodes = list
+	}
+
+	a.mu.Lock()
+	a.swarmNodes = nodes
+	a.mu.Unlock()
+	return nil
+}

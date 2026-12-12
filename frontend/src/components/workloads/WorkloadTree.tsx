@@ -185,10 +185,14 @@ const WorkloadNode = ({ scopeKey, workload, hosts, onOpenPod, onOpenWorkloadLogs
           </>
         ) : (
           <>
-          <span className="font-mono text-xs text-ink-muted" title="running / desired replicas">
-            {workload.running}/{desired}
-          </span>
-          <span className="ml-auto flex items-center gap-3">
+          {group ? (
+            <ReplicaGroupRow group={group} hosts={hosts} entitled={replica?.entitled ?? false} onChanged={onChanged} embedded />
+          ) : (
+            <span className="font-mono text-xs text-ink-muted" title="running / desired replicas">
+              {workload.running}/{desired}
+            </span>
+          )}
+          <span className={clsx('flex items-center gap-3', !group && 'ml-auto')}>
             {onOpenWorkloadLogs && (
               <button
                 type="button"
@@ -204,11 +208,6 @@ const WorkloadNode = ({ scopeKey, workload, hosts, onOpenPod, onOpenWorkloadLogs
           </>
         )}
       </div>
-      {group && (
-        <div className="px-3 pb-2">
-          <ReplicaGroupRow group={group} hosts={hosts} entitled={replica?.entitled ?? false} onChanged={onChanged} />
-        </div>
-      )}
       {open && (
         <div className="space-y-px pb-2 pl-9 pr-3 pt-1">
           {workload.pods.map((pod) => (

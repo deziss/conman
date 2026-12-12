@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -30,6 +31,8 @@ func (swarmWorkerRuntime) Capabilities(context.Context) map[string]protocol.Capa
 type swarmManagerRuntime struct {
 	unsupportedRuntime
 	services []protocol.SwarmService
+	nodes    []protocol.SwarmNode
+	nodesErr error
 	scaled   []int
 }
 
@@ -39,6 +42,9 @@ func (*swarmManagerRuntime) Capabilities(context.Context) map[string]protocol.Ca
 
 func (m *swarmManagerRuntime) SwarmServices(context.Context) ([]protocol.SwarmService, error) {
 	return m.services, nil
+}
+func (m *swarmManagerRuntime) SwarmNodes(context.Context) ([]protocol.SwarmNode, error) {
+	return m.nodes, m.nodesErr
 }
 func (m *swarmManagerRuntime) SwarmServiceTasks(context.Context, string) ([]protocol.SwarmTask, error) {
 	return nil, nil
@@ -133,5 +139,46 @@ func TestCollectSwarmServicesManagerOnly(t *testing.T) {
 	}
 	if len(a.services) != 0 {
 		t.Fatalf("worker reported services: %+v", a.services)
+	}
+}
+
+func TestCollectSwarmNodesManagerOnly(t *testing.T) {
+	list := []protocol.SwarmNode{
+		{ID: "node-m1", Hostname: "manager-a", Role: "manager", State: "ready"},
+		{ID: "node-w1", Hostname: "worker-a", Role: "worker", State: "ready"},
+	}
+
+	manager := &swarmManagerRuntime{nodes: list}
+	a := newRouteTestAgent(t)
+	a.runtime = manager
+	a.hostInfo = &protocol.HostInfo{Swarm: &protocol.SwarmInfo{IsManager: true}}
+	if err := a.collectSwarmNodes(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.swarmNodes) != 2 || a.swarmNodes[1].ID != "node-w1" {
+		t.Fatalf("manager nodes = %+v", a.swarmNodes)
+	}
+	report := a.buildReport()
+	if len(report.SwarmNodes) != 2 {
+		t.Fatalf("report carries %d swarm nodes, want 2", len(report.SwarmNodes))
+	}
+
+	// A failed listing (lost quorum) keeps the last list instead of reporting an empty swarm.
+	manager.nodesErr = errors.New("rpc error: no quorum")
+	if err := a.collectSwarmNodes(context.Background()); err == nil {
+		t.Fatal("a failed node listing must be reported")
+	}
+	if len(a.swarmNodes) != 2 {
+		t.Fatalf("failed listing dropped the previous nodes: %+v", a.swarmNodes)
+	}
+	manager.nodesErr = nil
+
+	// The same runtime on a worker must not report nodes, even if it could list them.
+	a.hostInfo = &protocol.HostInfo{Swarm: &protocol.SwarmInfo{NodeID: "node-w1", IsManager: false}}
+	if err := a.collectSwarmNodes(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.swarmNodes) != 0 || len(a.buildReport().SwarmNodes) != 0 {
+		t.Fatalf("worker reported nodes: %+v", a.swarmNodes)
 	}
 }

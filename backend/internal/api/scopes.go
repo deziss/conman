@@ -358,6 +358,7 @@ func (h *AgentHandler) Fleet(_ context.Context) (workloads.Fleet, error) {
 			Containers:  a.Containers,
 			Pods:        a.Pods,
 			Services:    a.Services,
+			SwarmNodes:  a.SwarmNodes,
 		})
 	}
 	return fleet, nil

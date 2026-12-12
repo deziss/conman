@@ -29,6 +29,7 @@ type fakeSwarmDaemon struct {
 	conflicts int // remaining updates to reject as out of sequence
 	updates   []fakeUpdate
 	tasks     []swarm.Task
+	nodes     []swarm.Node
 }
 
 type fakeUpdate struct {
@@ -72,6 +73,8 @@ func (f *fakeSwarmDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(swarm.ServiceUpdateResponse{})
 	case r.Method == http.MethodGet && p == "/tasks":
 		_ = json.NewEncoder(w).Encode(f.tasks)
+	case r.Method == http.MethodGet && p == "/nodes":
+		_ = json.NewEncoder(w).Encode(f.nodes)
 	default:
 		http.NotFound(w, r)
 	}
@@ -315,4 +318,64 @@ func mustTime(t *testing.T, s string) time.Time {
 		t.Fatal(err)
 	}
 	return parsed
+}
+
+func swarmNode(id, hostname string, role swarm.NodeRole, state swarm.NodeState) swarm.Node {
+	return swarm.Node{
+		ID:          id,
+		Spec:        swarm.NodeSpec{Role: role},
+		Description: swarm.NodeDescription{Hostname: hostname},
+		Status:      swarm.NodeStatus{State: state},
+	}
+}
+
+func TestSwarmNodesMapAndSort(t *testing.T) {
+	f := &fakeSwarmDaemon{info: managerInfo()}
+	f.nodes = []swarm.Node{
+		swarmNode("node-w2", "worker-b", swarm.NodeRoleWorker, swarm.NodeStateDown),
+		swarmNode("node-m1", "manager-a", swarm.NodeRoleManager, swarm.NodeStateReady),
+		swarmNode("node-w1", "worker-a", swarm.NodeRoleWorker, swarm.NodeStateReady),
+	}
+	p := newFakeSwarm(t, f)
+	got, err := p.SwarmNodes(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []protocol.SwarmNode{
+		{ID: "node-m1", Hostname: "manager-a", Role: "manager", State: "ready"},
+		{ID: "node-w1", Hostname: "worker-a", Role: "worker", State: "ready"},
+		{ID: "node-w2", Hostname: "worker-b", Role: "worker", State: "down"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("nodes = %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("node %d = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}
+
+// A worker cannot read the cluster ID from its daemon but does know its own
+// node ID; the backend relies on exactly that pairing to place it in a cluster.
+func TestSwarmInfoWorkerHasNodeIDButNoClusterID(t *testing.T) {
+	worker := swarmInfo(swarm.Info{LocalNodeState: swarm.LocalNodeStateActive, NodeID: "node-w1"})
+	if worker == nil {
+		t.Fatal("worker in a swarm reported no swarm info")
+	}
+	if worker.NodeID != "node-w1" || worker.ClusterID != "" || worker.IsManager || worker.Role != "worker" {
+		t.Fatalf("worker info = %+v", worker)
+	}
+
+	manager := swarmInfo(swarm.Info{
+		LocalNodeState: swarm.LocalNodeStateActive, ControlAvailable: true, NodeID: "node-m1",
+		Cluster: &swarm.ClusterInfo{ID: "cluster-abc"},
+	})
+	if manager == nil || manager.NodeID != "node-m1" || manager.ClusterID != "cluster-abc" || !manager.IsManager {
+		t.Fatalf("manager info = %+v", manager)
+	}
+
+	if got := swarmInfo(swarm.Info{LocalNodeState: swarm.LocalNodeStateInactive, NodeID: "stale"}); got != nil {
+		t.Fatalf("inactive node reported swarm info: %+v", got)
+	}
 }

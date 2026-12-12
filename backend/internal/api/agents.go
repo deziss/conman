@@ -84,6 +84,12 @@ type AgentHandler struct {
 	// event for the Namespaces views. Nil until SetRuntimeEvents is called
 	// (tests and deployments that do not use workloads skip it).
 	runtimeEvents *events.Store
+	// swarmIdx caches workloads.SwarmNodeClusters for event tagging; see
+	// swarmNodeClustersLocked. It has its own mutex so it can be read under
+	// either mode of h.mu.
+	swarmIdxMu sync.Mutex
+	swarmIdx   map[string]string
+	swarmIdxAt time.Time
 }
 
 // SetRuntimeEvents attaches the buffered runtime-event writer. Ingest keeps
@@ -121,6 +127,9 @@ type AgentState struct {
 	// Services are the Swarm services from the latest report of a manager node
 	// (empty on workers and on hosts outside a swarm).
 	Services []protocol.SwarmService `json:"services,omitempty"`
+	// SwarmNodes is the swarm's member list from the latest report of a manager
+	// node (empty elsewhere). It joins worker hosts to their cluster.
+	SwarmNodes []protocol.SwarmNode `json:"swarm_nodes,omitempty"`
 	// LastSeq is the highest agent event sequence number ingested so far. It
 	// dedupes events that arrive both by push and by the event poller, and it
 	// is reset when the agent re-registers (a restarted agent restarts its seq).
@@ -1123,9 +1132,10 @@ func (h *AgentHandler) applyReport(agentID string, report *protocol.AgentReport,
 
 	var restartEvents, swarmEvents []models.RuntimeEvent
 	if exists {
+		prevHost, prevNodes := agent.HostInfo, agent.SwarmNodes
 		agent.LastReport = time.Now()
 		if h.runtimeEvents != nil {
-			restartEvents = restartDeltaEvents(agent, report.Containers, time.Now())
+			restartEvents = restartDeltaEvents(agent, report.Containers, time.Now(), h.swarmNodeClustersLocked(time.Now()))
 		}
 		agent.Containers = report.Containers
 		agent.Images = report.Images
@@ -1136,12 +1146,16 @@ func (h *AgentHandler) applyReport(agentID string, report *protocol.AgentReport,
 			swarmEvents = h.swarmDeltaEvents(agent, report.Services, agentID, time.Now())
 		}
 		agent.Services = report.Services
+		agent.SwarmNodes = report.SwarmNodes
 		agent.GPUs = report.GPUs
 		if report.DiskUsage != nil {
 			agent.DiskUsage = report.DiskUsage
 		}
 		if report.HostInfo != nil {
 			agent.HostInfo = report.HostInfo
+		}
+		if swarmMembershipChanged(prevHost, agent.HostInfo, prevNodes, agent.SwarmNodes) {
+			h.invalidateSwarmNodeClusters()
 		}
 		if report.Stats != nil {
 			agent.Stats = report.Stats
@@ -1251,7 +1265,8 @@ func (h *AgentHandler) ingestEvent(agentID string, event protocol.ContainerEvent
 	// so the stored row never needs a live join. Activity ingest is unchanged.
 	var stored *models.RuntimeEvent
 	if h.runtimeEvents != nil {
-		if row, ok := buildRuntimeEvent(agent, agentID, event, time.Now()); ok {
+		now := time.Now()
+		if row, ok := buildRuntimeEvent(agent, agentID, event, now, h.swarmNodeClustersLocked(now)); ok {
 			stored = &row
 		}
 	}
@@ -1279,8 +1294,10 @@ func (h *AgentHandler) ingestEvent(agentID string, event protocol.ContainerEvent
 // buildRuntimeEvent turns one runtime event into its stored form, tagged with
 // the scope and workload of its container. It returns false for sandbox and
 // infra containers and for events that name no container. The caller holds
-// h.mu.
-func buildRuntimeEvent(agent *AgentState, agentID string, event protocol.ContainerEvent, now time.Time) (models.RuntimeEvent, bool) {
+// h.mu. swarmClusters is the node-to-cluster index the read model also uses
+// (workloads.SwarmNodeClusters), so an event lands in the same swarm scope as
+// its container.
+func buildRuntimeEvent(agent *AgentState, agentID string, event protocol.ContainerEvent, now time.Time, swarmClusters map[string]string) (models.RuntimeEvent, bool) {
 	if event.ContainerID == "" {
 		return models.RuntimeEvent{}, false
 	}
@@ -1289,13 +1306,14 @@ func buildRuntimeEvent(agent *AgentState, agentID string, event protocol.Contain
 		c = protocol.Container{ID: event.ContainerID, Name: event.ContainerName, Namespace: event.Namespace}
 	}
 	pl := workloads.Classify(workloads.Input{
-		HostID:      agentID,
-		HostName:    agent.Name,
-		RuntimeType: agent.RuntimeType,
-		HostInfo:    agent.HostInfo,
-		Container:   c,
-		Sandbox:     workloads.SandboxLabels(agent.Pods, c),
-		Attrs:       event.Attributes,
+		HostID:        agentID,
+		HostName:      agent.Name,
+		RuntimeType:   agent.RuntimeType,
+		HostInfo:      agent.HostInfo,
+		Container:     c,
+		Sandbox:       workloads.SandboxLabels(agent.Pods, c),
+		Attrs:         event.Attributes,
+		SwarmClusters: swarmClusters,
 	})
 	if pl.Hidden {
 		return models.RuntimeEvent{}, false
@@ -1359,7 +1377,7 @@ func eventAttrsJSON(attrs map[string]string) string {
 // restart), and RestartCount is the durable record, so the increase is stored
 // as a report-sourced restart. The caller holds h.mu and passes the containers
 // the agent is about to replace.
-func restartDeltaEvents(agent *AgentState, next []protocol.Container, now time.Time) []models.RuntimeEvent {
+func restartDeltaEvents(agent *AgentState, next []protocol.Container, now time.Time, swarmClusters map[string]string) []models.RuntimeEvent {
 	prev := make(map[string]int, len(agent.Containers))
 	for _, c := range agent.Containers {
 		prev[c.ID] = c.RestartCount
@@ -1377,7 +1395,7 @@ func restartDeltaEvents(agent *AgentState, next []protocol.Container, now time.T
 			Action:        "restart",
 			Timestamp:     now,
 			Attributes:    map[string]string{"reason": fmt.Sprintf("restart_count +%d", c.RestartCount-before)},
-		}, now)
+		}, now, swarmClusters)
 		if !ok {
 			continue
 		}

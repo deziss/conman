@@ -18,14 +18,18 @@ const (
 // Input is everything Classify needs about one container. Attrs carries the
 // labels from a runtime event when the container itself is already gone; they
 // are merged under the container's own labels, which win.
+//
+// SwarmClusters maps Swarm node ids to cluster ids (see SwarmNodeClusters). It
+// is optional: without it a worker's swarm containers are placed under the host.
 type Input struct {
-	HostID      string
-	HostName    string
-	RuntimeType string
-	HostInfo    *protocol.HostInfo
-	Container   protocol.Container
-	Sandbox     map[string]string
-	Attrs       map[string]string
+	HostID        string
+	HostName      string
+	RuntimeType   string
+	HostInfo      *protocol.HostInfo
+	Container     protocol.Container
+	Sandbox       map[string]string
+	Attrs         map[string]string
+	SwarmClusters map[string]string
 }
 
 // Label keys that Classify reads beyond those DeriveOwnership already uses.
@@ -74,11 +78,7 @@ func Classify(in Input) Placement {
 		if stack == "" {
 			stack = swarmServicesScope
 		}
-		cluster := in.HostID
-		if in.HostInfo != nil && in.HostInfo.Swarm != nil && in.HostInfo.Swarm.ClusterID != "" {
-			cluster = in.HostInfo.Swarm.ClusterID
-		}
-		return placement(KindSwarm, cluster, stack, owner)
+		return placement(KindSwarm, swarmCluster(in, labels), stack, owner)
 
 	case labels[labelReplicaGroup] != "":
 		ns := labels[labelConmanNamespace]
@@ -97,6 +97,36 @@ func Classify(in Input) Placement {
 		return placement(KindContainerd, in.HostID, c.Namespace, owner)
 	}
 	return placement(KindStandalone, in.HostID, in.HostName, owner)
+}
+
+// swarmCluster is the cluster segment of a swarm scope, the first of these that
+// is known:
+//
+//  1. the cluster id the host's own agent reported (managers only);
+//  2. the cluster a manager's node list places the host's node in (workers);
+//  3. the host id, so containers of a worker no manager has reported stay
+//     together under that host rather than being dropped.
+//
+// The node id is the host's own (HostInfo.Swarm.NodeID). When the host reports
+// none, the com.docker.swarm.node.id label Swarm puts on every task container
+// names the node that ran it, which is the same fact for a live container and
+// for an event whose container is gone.
+func swarmCluster(in Input, labels map[string]string) string {
+	nodeID := labels[labelSwarmNodeID]
+	if in.HostInfo != nil && in.HostInfo.Swarm != nil {
+		if in.HostInfo.Swarm.ClusterID != "" {
+			return in.HostInfo.Swarm.ClusterID
+		}
+		if in.HostInfo.Swarm.NodeID != "" {
+			nodeID = in.HostInfo.Swarm.NodeID
+		}
+	}
+	if nodeID != "" {
+		if cluster := in.SwarmClusters[nodeID]; cluster != "" {
+			return cluster
+		}
+	}
+	return in.HostID
 }
 
 // SwarmScopeKey is the scope key of a Swarm service: swarm/<clusterID>/<stack>,
