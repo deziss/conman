@@ -17,6 +17,10 @@ type AgentReport struct {
 	Pods       []Pod              `json:"pods,omitempty"`
 	// Services are reported by Swarm manager nodes only (raw facts).
 	Services []SwarmService `json:"services,omitempty"`
+	// SwarmNodes is the member list of the swarm, from a manager node only
+	// (raw facts). The backend uses it to learn which cluster a worker belongs
+	// to, because a worker cannot read the cluster ID from its own daemon.
+	SwarmNodes []SwarmNode `json:"swarm_nodes,omitempty"`
 	// GPUs is per-device NVIDIA telemetry; empty when the host has no GPU or
 	// the agent has no nvidia-smi.
 	GPUs []GPUStats `json:"gpus,omitempty"`
@@ -371,11 +375,24 @@ type Capability struct {
 }
 
 // SwarmInfo is the Docker Swarm membership of a host, as observed by the agent.
+// ClusterID is empty on a worker: only a manager can read the cluster ID. NodeID
+// is set on every node, so the backend joins a worker to its cluster through the
+// managers' SwarmNode lists.
 type SwarmInfo struct {
 	NodeID    string `json:"node_id"`
 	ClusterID string `json:"cluster_id"`
 	Role      string `json:"role"`
 	IsManager bool   `json:"is_manager"`
+}
+
+// SwarmNode is one member of a swarm as a manager's node list shows it. Raw
+// facts only. Role is "manager" or "worker"; State is the node state the
+// manager sees (ready, down, unknown, disconnected).
+type SwarmNode struct {
+	ID       string `json:"id"`
+	Hostname string `json:"hostname"`
+	Role     string `json:"role"`
+	State    string `json:"state"`
 }
 
 // SwarmService is a Docker Swarm service as a manager node observes it. Raw

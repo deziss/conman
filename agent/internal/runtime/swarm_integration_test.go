@@ -241,6 +241,45 @@ func TestSwarmServicesIntegration(t *testing.T) {
 		t.Logf("cluster=%s node=%s role=%s", info.Swarm.ClusterID, info.Swarm.NodeID, info.Swarm.Role)
 	})
 
+	t.Run("Nodes", func(t *testing.T) {
+		// The manager reports the swarm's member list. The backend joins workers
+		// to their cluster through it, so the manager's own node must be there,
+		// under the node ID the agent also reports in HostInfo.Swarm.
+		ctx := swarmITCtx(t)
+		info, err := p.Info(ctx)
+		if err != nil {
+			t.Fatalf("Info: %v", err)
+		}
+		if info.Swarm == nil || info.Swarm.NodeID == "" {
+			t.Fatalf("Info.Swarm = %+v, want a node id", info.Swarm)
+		}
+		nodes, err := p.SwarmNodes(ctx)
+		if err != nil {
+			t.Fatalf("SwarmNodes: %v", err)
+		}
+		if len(nodes) == 0 {
+			t.Fatal("SwarmNodes returned no nodes on a manager")
+		}
+		var self *protocol.SwarmNode
+		for i := range nodes {
+			if nodes[i].ID == info.Swarm.NodeID {
+				self = &nodes[i]
+			}
+		}
+		if self == nil {
+			t.Fatalf("manager node %s is not in its own node list %+v", info.Swarm.NodeID, nodes)
+		}
+		if self.Role != "manager" {
+			t.Errorf("own node role = %q, want manager", self.Role)
+		}
+		if self.State != string(swarm.NodeStateReady) {
+			t.Errorf("own node state = %q, want ready", self.State)
+		}
+		if self.Hostname == "" {
+			t.Error("own node has no hostname")
+		}
+	})
+
 	t.Run("List", func(t *testing.T) {
 		replSvc, ok := swarmITFindService(t, p, repl)
 		if !ok {

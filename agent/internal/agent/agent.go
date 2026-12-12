@@ -36,6 +36,7 @@ type Agent struct {
 	containers []protocol.Container
 	pods       []protocol.Pod
 	services   []protocol.SwarmService // Swarm services, reported by manager nodes only
+	swarmNodes []protocol.SwarmNode    // Swarm members, reported by manager nodes only
 	images     []protocol.Image
 	networks   []protocol.Network
 	volumes    []protocol.Volume
@@ -288,6 +289,9 @@ func (a *Agent) collect(ctx context.Context) {
 
 	if err := a.collectSwarmServices(ctx); err != nil {
 		log.Printf("Error collecting swarm services: %v", err)
+	}
+	if err := a.collectSwarmNodes(ctx); err != nil {
+		log.Printf("Error collecting swarm nodes: %v", err)
 	}
 }
 
@@ -637,6 +641,7 @@ func (a *Agent) buildReport() *protocol.AgentReport {
 		Containers: a.containers,
 		Pods:       a.pods,
 		Services:   a.services,
+		SwarmNodes: a.swarmNodes,
 		Metrics:    a.metrics, // Added field
 		Images:     a.images,
 		Networks:   a.networks,

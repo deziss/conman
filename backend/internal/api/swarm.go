@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
@@ -514,6 +515,56 @@ func (h *AgentHandler) swarmDeltaEvents(agent *AgentState, next []protocol.Swarm
 		})
 	}
 	return out
+}
+
+// swarmIdxTTL bounds how stale the node-to-cluster index used for event tagging
+// may be. Cluster membership changes slowly, and an event is tagged once at
+// ingest, so a few seconds of lag is harmless and spares a rebuild per event.
+const swarmIdxTTL = 5 * time.Second
+
+// swarmNodeClustersLocked returns the Swarm node-to-cluster index for tagging
+// events, built from the in-memory registry by the same function the read model
+// uses, so both agree on which scope a worker's container belongs to. The caller
+// holds h.mu (either mode). On a multi-instance deployment this is the view of
+// the agents this instance holds, the same view its container lookup uses.
+func (h *AgentHandler) swarmNodeClustersLocked(now time.Time) map[string]string {
+	h.swarmIdxMu.Lock()
+	defer h.swarmIdxMu.Unlock()
+	if h.swarmIdx != nil && !now.Before(h.swarmIdxAt) && now.Sub(h.swarmIdxAt) < swarmIdxTTL {
+		return h.swarmIdx
+	}
+	hosts := make([]workloads.Host, 0, len(h.agents))
+	for _, a := range h.agents {
+		if a.HostInfo == nil || a.HostInfo.Swarm == nil {
+			continue
+		}
+		hosts = append(hosts, workloads.Host{ID: a.ID, LastReport: a.LastReport, HostInfo: a.HostInfo, SwarmNodes: a.SwarmNodes})
+	}
+	h.swarmIdx = workloads.SwarmNodeClusters(hosts)
+	h.swarmIdxAt = now
+	return h.swarmIdx
+}
+
+// invalidateSwarmNodeClusters drops the cached index so the next event is tagged
+// from current membership. applyReport calls it when a report changes who is in
+// a swarm; the TTL covers everything else (agent registration, removal, restore).
+func (h *AgentHandler) invalidateSwarmNodeClusters() {
+	h.swarmIdxMu.Lock()
+	h.swarmIdx = nil
+	h.swarmIdxMu.Unlock()
+}
+
+// swarmMembershipChanged reports whether a report changed what the node-to-
+// cluster index is built from: the host's own swarm identity or its node list.
+func swarmMembershipChanged(prev, next *protocol.HostInfo, prevNodes, nextNodes []protocol.SwarmNode) bool {
+	var a, b protocol.SwarmInfo
+	if prev != nil && prev.Swarm != nil {
+		a = *prev.Swarm
+	}
+	if next != nil && next.Swarm != nil {
+		b = *next.Swarm
+	}
+	return a != b || !slices.Equal(prevNodes, nextNodes)
 }
 
 // isSwarmEventReporterLocked elects one manager per cluster to write service
