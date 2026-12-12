@@ -58,8 +58,7 @@ func (l *Lease) Acquire(name, holder string, ttl time.Duration) (token int64, ok
 		return 0, false, res.Error
 	}
 	if res.RowsAffected == 1 {
-		cur, err := l.current(name)
-		return cur.FencingToken, err == nil, err
+		return l.claimed(name, holder)
 	}
 
 	// 2. Already ours and still live: renew without changing the token.
@@ -70,8 +69,7 @@ func (l *Lease) Acquire(name, holder string, ttl time.Duration) (token int64, ok
 		return 0, false, res.Error
 	}
 	if res.RowsAffected == 1 {
-		cur, err := l.current(name)
-		return cur.FencingToken, err == nil, err
+		return l.claimed(name, holder)
 	}
 
 	// 3. No row yet: create it. A concurrent creator loses on the primary key.
@@ -87,6 +85,18 @@ func (l *Lease) Acquire(name, holder string, ttl time.Duration) (token int64, ok
 		return 0, false, err
 	}
 	return cur.FencingToken, false, nil
+}
+
+// claimed reads the token after a successful claim or renewal. The token is
+// read by a second statement, so another instance may have taken the lease
+// over in between (it expired, it was taken). The holder is checked, so a
+// caller never walks away with ok=true and someone else's token.
+func (l *Lease) claimed(name, holder string) (int64, bool, error) {
+	cur, err := l.current(name)
+	if err != nil {
+		return 0, false, err
+	}
+	return cur.FencingToken, cur.Holder == holder, nil
 }
 
 // Renew extends a lease the caller holds at token. It fails with ErrNotHeld

@@ -58,6 +58,41 @@ jobs:
           CONMAN_TEST_CLICKHOUSE_DSN: clickhouse://conman:conman@localhost:9000/conman
         run: go test ./...
 
+  # The multi-instance path (leases with fencing, replica controller leadership,
+  # the shared snapshot read model, and runtime events via LISTEN/NOTIFY) is
+  # unit-tested only on SQLite. This job runs the TestPG* tests against a plain
+  # PostgreSQL 16 server. Each test uses its own schema and two connection pools
+  # stand in for two backend instances. Plain postgres rather than the Timescale
+  # image, because the scaled compose stack runs stock PostgreSQL.
+  backend-postgres-multi:
+    name: Backend (multi-instance on PostgreSQL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: conman
+          POSTGRES_PASSWORD: conman
+          POSTGRES_DB: conman
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U conman"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+      - name: go test (TestPG* against PostgreSQL)
+        working-directory: backend
+        env:
+          CONMAN_TEST_PG_DSN: postgres://conman:conman@localhost:5432/conman?sslmode=disable
+        run: go test -count=1 -v -timeout 10m -run '^TestPG' ./internal/multiinstance/ ./internal/events/
+
   agent:
     name: Agent (go vet + go test)
     runs-on: ubuntu-latest

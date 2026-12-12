@@ -75,6 +75,14 @@ Covered by unit tests on SQLite: the store flush rules, the stream cursor and
 filters, poll fallback, the lease contention race (two holders, 20 rounds, file
 database), takeover and stale-token rejection.
 
-**Not verified:** the PostgreSQL LISTEN/NOTIFY path and two backend instances
-sharing one database. That needs the scaled compose stack and is still open
-under spike S1 (plan section S1, third checkbox).
+**Verified on PostgreSQL in CI** (job `backend-postgres-multi`, package
+`internal/multiinstance` plus `events/stream_pg_integration_test.go`): two
+connection pools standing in for two instances contend for the lease, with a
+5-second stress run that never sees two live holders; takeover and stale-token
+fencing; replica controller leadership and a stale leader fenced mid-pass; one
+instance's snapshot read by the other's read model; and runtime events
+delivered across instances by LISTEN/NOTIFY alone, plus the poll fallback.
+
+**Still not verified:** the full scaled compose stack (Kong in front of several
+real server processes), clock skew between machines, and the snapshot
+first-then-create race between instances in `persistSnapshot`.
