@@ -114,6 +114,129 @@ Portainer's first run includes interactive administrator setup, so a comparable
 broadband connection; first-pull time is dominated by download, not by either
 product.
 
+## Consolidated logs: 100 containers × 200 lines/s
+
+The load benchmark that the 2.0.0 release notes listed as not yet run. It runs
+on a GitHub-hosted runner, not on a developer machine, from
+[`.github/workflows/bench-logs.yml`](../.github/workflows/bench-logs.yml). Run
+[48945363084](https://github.com/deziss/conman/actions/runs/48945363084), on
+commit `8bffd00` of PR #6. One run so far; repeat runs will be added as they happen.
+
+### Environment
+
+| | |
+|---|---|
+| Runner | GitHub-hosted `ubuntu26` image (20261129.15.1), kernel 7.0.0-1020-azure |
+| CPU | AMD EPYC 9V45, **4 vCPUs** (shared virtual machine, no pinning, neighbours unknown) |
+| Memory | 15,983 MiB total, 14,815 MiB available at start |
+| Docker | 29.4.2 server, overlayfs, json-file logging driver |
+| Go | 1.24.0 (builds the agent, the hub harness and the generator) |
+| Agent | `conman-agent` built from this commit, scrape mode, Docker runtime, `COLLECT_GPU=false`, push off |
+
+The generators, the Docker daemon, the agent, the hub and the client all share
+those four vCPUs. The numbers are what this shape of runner gives, not what a
+dedicated host would.
+
+### Method
+
+- **Load:** 100 containers, each a static Go binary in a `FROM scratch` image.
+  Each prints one line per emit, `<RFC3339Nano timestamp> seq=<n> gen=<id> <padding>`,
+  paced to 200 lines/s by catching up to a schedule (a 5 ms tick, not a sleep per
+  line). They all wait for one shared start instant, then emit for 60 s and print
+  a final `done` line with the count they emitted and their achieved rate.
+- **Path under test:** the real agent's `WS /api/logs/multi` (Docker runtime, scrape
+  mode, dialed on the runner's private address as in the `replica-e2e` job) →
+  the `logfanout` hub → one WebSocket client. The hub and the client are separate
+  processes, so their CPU and memory are attributed separately. Latency is
+  measured from the line's embedded timestamp to the moment the client reads the
+  frame that carries it. Generator, agent, hub and client share one host clock, so
+  there is no clock-skew term.
+- **Sampling:** the client reads `/proc/<pid>/status` (`VmRSS`, `VmHWM`) and
+  `/proc/<pid>/stat` (`utime + stime`) for the agent, the hub and itself once a
+  second. Steady RSS is the median of samples from second 10 to second 60. CPU
+  average is the tick delta over the 60 s window, so 100% is one core. The
+  generators' Docker CPU is sampled separately every 5 s with `docker stats`.
+- **Ring probe:** after the run, a second client subscribes with `tail=5000`
+  and counts the replay it receives.
+
+### What was included and what was bypassed
+
+| Layer | Status |
+|---|---|
+| Agent binary, Docker runtime, `WS /api/logs/multi`, per-container rate limiter, agent queue | **Included** (real code, real process) |
+| `logfanout` hub: merger, 300 ms watermark, ring buffer, subscriber fan-out, JSON encoding | **Included** (real code, real process) |
+| Agent dialer code path (token header, query encoding) | Re-implemented in the harness: same header and query, but without the backend's SSRF allowlist or its token-strength check |
+| Browser route `WS /api/v1/scopes/logs`, its frame writer | Replaced by a small loopback WebSocket handler with the same write loop (one text message per frame, close on drop) |
+| HTTP authentication, the Pro licence gate, Casbin | **Bypassed** |
+| Workloads read model, membership and scope classification | **Bypassed**: membership is a static list of the 100 benchmark containers |
+| Browser rendering, the React viewer | **Not included**: the client only reads and parses frames |
+
+### Results
+
+Single run. Produced and delivered counts are per line, from the generators'
+`done` lines and the client's parse of the stream.
+
+| Metric | Result |
+|---|---|
+| Achieved production rate per container (min / mean / max) | 199.8 / 200.0 / 200.0 lines/s |
+| Lines produced | 1,199,888 |
+| Lines delivered to the client | 1,199,888 (100.000%) |
+| Missing lines | 0 |
+| Membership frame | 100 sources |
+| Dropped markers (agent or hub) | 0 frames, 0 lines |
+| Lines marked late | 0 |
+| Largest `lines` frame | 3,176 lines |
+| Latency p50 / p95 / p99 | 385.8 / 437.4 / 459.1 ms |
+| Latency mean / max | 386.0 / 528.9 ms |
+| Latency samples above 10 s | 0 |
+| Ring replay (`tail=5000`) | 4,900 lines, covering 0.25 s of log time |
+
+| Process | RSS steady | RSS sampled max | VmHWM peak | CPU avg (of one core) | CPU 1 s peak |
+|---|---|---|---|---|---|
+| Agent | 39.1 MiB | 39.9 MiB | 39.9 MiB | 29.5% | 34.0% |
+| Hub (`server` role) | 23.4 MiB | 25.2 MiB | 26.2 MiB | 17.5% | 21.0% |
+| Client (browser stand-in) | 14.0 MiB | 16.2 MiB | 16.2 MiB | 12.7% | 16.0% |
+| 100 generators, summed (`docker stats`) | - | - | - | 16.9% mean | 120.2% peak |
+
+Read these honestly:
+
+- **Delivery.** Every produced line reached the client, with no drops at 20,000
+  lines/s aggregate. The drop path was not exercised, so this says nothing about
+  how the system behaves when it is over capacity. The agent's own cap (2000
+  lines/s per container) and queue (4096 items) were not reached at 200/s.
+- **Latency is the watermark.** p50 of about 386 ms is close to the 300 ms merge
+  watermark plus the 100 ms flush cadence, which is the design: the merger holds
+  lines until every container has passed the watermark so the output is in
+  timestamp order. The latency that matters for a user is therefore set by that
+  choice, not by the transport. The benchmark does not separate the two.
+- **Ring buffer is small in time.** The hub's ring holds 5,000 merged lines
+  (`LOG_FANOUT_BUFFER_LINES` default). At this aggregate rate that is a quarter of
+  a second of history. A viewer that reconnects gets a quarter second of replay,
+  not a minute. A deployment that wants more history must raise the buffer, and
+  must pay for it in memory.
+- **Memory is small and flat over 60 s.** The agent held about 39 MiB and the hub
+  about 23 MiB; the peak and steady values are within 2 MiB of each other. A
+  minute is too short to see a slow leak, so this does not rule one out.
+- **Generator CPU shares the runner.** The 100 generators used a mean of 0.17
+  cores and a peak of 1.2 cores. They ran on the same four vCPUs as the agent
+  and hub, so the agent's and hub's CPU figures are inflated by contention, not
+  just by their own work.
+- **Client CPU is part of the path.** The client parses every line as JSON; a
+  browser does the same and does it on a slower device. The client's 12.7% is
+  a lower bound for a real viewer rendering the rows.
+- **Status noise.** The stream carries one `closed` status per generator at the
+  end of its 60 s, which is normal termination, not an error.
+
+### Not measured
+
+- Repeated runs, so there is no variance estimate. One run on one shared VM.
+- Over-capacity behaviour: the drop markers, the eviction path and a slow
+  subscriber being disconnected were not exercised. Their numbers are unknown.
+- Longer runs (more than 60 s) and memory growth over time.
+- More than one host. All 100 containers run on one runner and one agent.
+- Real browser rendering, and the backend's own gate, auth and read model.
+- Podman, containerd and Kubernetes sources.
+
 ## Reproducing this
 
 Nothing here needs a script from this repository.
