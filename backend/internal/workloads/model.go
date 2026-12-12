@@ -32,6 +32,9 @@ type Host struct {
 	// Services are the Swarm services this host reports. Only manager nodes
 	// report them; the same service can arrive from several managers.
 	Services []protocol.SwarmService
+	// SwarmNodes is the swarm's member list as this host sees it. Only manager
+	// nodes report it; it is how a worker's node id is joined to a cluster id.
+	SwarmNodes []protocol.SwarmNode
 }
 
 // Fleet is the set of hosts at one instant.

@@ -43,6 +43,7 @@ var ErrSwarmVersionConflict = errors.New("service was changed concurrently; retr
 // the swarm handlers answer 501. Only manager nodes can serve these calls.
 type SwarmRuntime interface {
 	SwarmServices(ctx context.Context) ([]protocol.SwarmService, error)
+	SwarmNodes(ctx context.Context) ([]protocol.SwarmNode, error)
 	SwarmServiceTasks(ctx context.Context, id string) ([]protocol.SwarmTask, error)
 	ScaleSwarmService(ctx context.Context, id string, replicas int) error
 	RestartSwarmService(ctx context.Context, id string) error
@@ -88,6 +89,38 @@ func (d *DockerProvider) SwarmServices(ctx context.Context) ([]protocol.SwarmSer
 		return out[i].Name < out[j].Name
 	})
 	return out, nil
+}
+
+// SwarmNodes lists the members of the swarm. Only a manager can answer. The
+// backend joins a worker to its cluster through this list, because a worker
+// cannot read the cluster ID from its own daemon but does know its own node ID.
+func (d *DockerProvider) SwarmNodes(ctx context.Context) ([]protocol.SwarmNode, error) {
+	nodes, err := d.cli.NodeList(ctx, types.NodeListOptions{})
+	if err != nil {
+		return nil, err
+	}
+	return mapSwarmNodes(nodes), nil
+}
+
+// mapSwarmNodes translates the daemon's node list into raw protocol facts,
+// ordered by hostname then id so the report is stable between ticks.
+func mapSwarmNodes(nodes []swarm.Node) []protocol.SwarmNode {
+	out := make([]protocol.SwarmNode, 0, len(nodes))
+	for _, n := range nodes {
+		out = append(out, protocol.SwarmNode{
+			ID:       n.ID,
+			Hostname: n.Description.Hostname,
+			Role:     string(n.Spec.Role),
+			State:    string(n.Status.State),
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Hostname != out[j].Hostname {
+			return out[i].Hostname < out[j].Hostname
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
 }
 
 // mapSwarmService translates a Swarm service into the raw protocol fact.

@@ -153,7 +153,7 @@ func TestRestartDeltaBecomesReportSourcedEvent(t *testing.T) {
 		// A container not seen before is a baseline, not a restart.
 		{ID: "new1", Name: "new", State: "running", RestartCount: 5, Labels: map[string]string{}},
 	}
-	out := restartDeltaEvents(agent, next, time.Now())
+	out := restartDeltaEvents(agent, next, time.Now(), nil)
 	if len(out) != 1 {
 		t.Fatalf("delta events = %d, want 1: %+v", len(out), out)
 	}
@@ -166,7 +166,7 @@ func TestRestartDeltaBecomesReportSourcedEvent(t *testing.T) {
 	}
 
 	// No change, no event.
-	if out := restartDeltaEvents(agent, []protocol.Container{{ID: "app1", RestartCount: 1}}, time.Now()); len(out) != 0 {
+	if out := restartDeltaEvents(agent, []protocol.Container{{ID: "app1", RestartCount: 1}}, time.Now(), nil); len(out) != 0 {
 		t.Errorf("unchanged count produced %d events", len(out))
 	}
 }

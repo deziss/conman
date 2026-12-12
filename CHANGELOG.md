@@ -10,6 +10,12 @@ All notable changes to the Conman project are documented in this file.
 - The container page shows an ownership warning when kubelet, Swarm or a replica group controls the container, instead of only a button tooltip.
 - kubectl hints appear only on Kubernetes scopes. Conman, compose, Swarm and containerd namespaces no longer offer commands that refer to nothing.
 - "Adopt as Stack / Live Config" is disabled for containers that another controller owns, since adopting one would fight that controller.
+- **Swarm worker containers now join their cluster's namespace.** A worker cannot read the cluster ID from its own Docker daemon, so its containers used to appear under `swarm/<host>/<stack>`, splitting one stack across a namespace per worker. Manager agents now report the swarm's node list (node ID, hostname, role, state) as raw facts in `AgentReport.SwarmNodes`, and the server matches each worker's own node ID against it. Workers' containers, and the runtime events recorded for them, land in `swarm/<clusterID>/<stack>` beside the managers' services. This works on both the SQLite (in-memory) and PostgreSQL (snapshot) read models.
+  - A worker that no manager lists keeps the previous behaviour and stays under its host. That covers a node that just joined, a node removed from the cluster, and a manager still running an older agent, which sends no node list. Upgrade the manager agents to place their workers.
+  - Per cluster only the freshest manager's list is used, so a removed node drops out as soon as a fresher manager reports without it. A manager that stops reporting keeps its last list, so workers do not move to host namespaces during a manager outage.
+  - Events stored before the upgrade keep the scope they were tagged with. On a multi-instance deployment, events are tagged from the agents that instance holds.
+  - Protocol: `SwarmNode` and `AgentReport.SwarmNodes` (`swarm_nodes`, `omitempty`) in both `agent/pkg/protocol` and `backend/pkg/protocol`. Old agents and new backends interoperate in both directions.
+  - The swarm integration test now also checks that a manager reports its own node.
 
 ## [2.3.0] - 2026-12-11
 

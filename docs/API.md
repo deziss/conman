@@ -295,7 +295,7 @@ Query: `kind` (optional, exact match), `host` (optional agent id).
 }]}
 ```
 
-`cluster` is the agent's `CLUSTER_NAME` for `k8s` scopes and the swarm cluster id for `swarm` scopes, empty otherwise. `last_event_at` is null when a scope has no stored events.
+`cluster` is the agent's `CLUSTER_NAME` for `k8s` scopes and the swarm cluster id for `swarm` scopes, empty otherwise. A Swarm worker cannot read the cluster id, so the server resolves it from the member list a manager reports; a worker no manager lists appears under `swarm/<hostId>/<stack>`, with the host id as `cluster`. `last_event_at` is null when a scope has no stored events.
 
 ### GET /scopes/detail?key=
 
@@ -394,7 +394,7 @@ Errors are `{"error": "..."}` JSON when the backend refuses a request, and other
 }]}
 ```
 
-`labels` is omitted when the service has none. Clusters are grouped by the exact `cluster_id` the managers report, so two managers of one swarm produce one cluster. `mode` is `replicated`, `global`, `replicated-job` or `global-job`. `scope_key` is the namespace the service's containers appear under.
+`labels` is omitted when the service has none. Clusters are grouped by the exact `cluster_id` the managers report, so two managers of one swarm produce one cluster. `mode` is `replicated`, `global`, `replicated-job` or `global-job`. `scope_key` is the namespace the service's containers appear under, on managers and on workers the managers list. Managers report the swarm's node list (id, hostname, role, state) with each report; the server uses the freshest manager's list to place a worker's containers in the cluster's namespace, and events are tagged with the same scope.
 
 ### GET /swarm/clusters/{clusterId}/services/{serviceId}/tasks
 

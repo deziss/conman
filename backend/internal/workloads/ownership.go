@@ -38,6 +38,7 @@ const (
 	labelLegacyJobName   = "job-name"
 	labelSwarmService    = "com.docker.swarm.service.name"
 	labelSwarmStack      = "com.docker.stack.namespace"
+	labelSwarmNodeID     = "com.docker.swarm.node.id"
 	labelComposeProject  = "com.docker.compose.project"
 	labelComposeService  = "com.docker.compose.service"
 	labelReplicaGroup    = "io.conman.replicagroup"

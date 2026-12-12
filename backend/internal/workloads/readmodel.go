@@ -110,6 +110,7 @@ type snapshotDoc struct {
 	Containers  []protocol.Container    `json:"containers"`
 	Pods        []protocol.Pod          `json:"pods"`
 	Services    []protocol.SwarmService `json:"services"`
+	SwarmNodes  []protocol.SwarmNode    `json:"swarm_nodes"`
 }
 
 // DBFleet reads the latest AgentSnapshot per agent. It is correct on any number
@@ -155,6 +156,7 @@ func (s DBFleet) Fleet(ctx context.Context) (Fleet, error) {
 			Containers:  doc.Containers,
 			Pods:        doc.Pods,
 			Services:    doc.Services,
+			SwarmNodes:  doc.SwarmNodes,
 		})
 	}
 	return fleet, nil
