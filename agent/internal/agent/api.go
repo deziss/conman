@@ -146,6 +146,25 @@ func isConmanProtectedContainer(name string, imageStr string) bool {
 	return false
 }
 
+// Labels the backend's replica controller writes on every replica
+// (backend/internal/replicas/model.go). Templates may not set io.conman.* labels.
+const (
+	replicaGroupLabel     = "io.conman.replicagroup"
+	replicaNamespaceLabel = "io.conman.namespace"
+)
+
+// isReplicaGroupContainer reports whether a container is a replica the backend
+// controller created. Its name is namespace-group-index, so a namespace that
+// starts with "conman" (conman-it, for example) gives a name the name rule
+// above would protect. The controller must still scale such replicas down and
+// replace them, so the name rule does not apply. The image rule still does.
+func isReplicaGroupContainer(info *protocol.Container) bool {
+	if info.Labels[replicaGroupLabel] == "" || info.Labels[replicaNamespaceLabel] == "" {
+		return false
+	}
+	return !isConmanProtectedContainer("", info.Image)
+}
+
 func isConmanProtectedImage(id string, tags []string) bool {
 	for _, tag := range tags {
 		cleanTag := strings.ToLower(tag)
@@ -1364,7 +1383,7 @@ func (a *Agent) requireRuntimeID(w http.ResponseWriter, r *http.Request) (string
 // It reports whether the caller may continue.
 func (a *Agent) protectedContainerGuard(w http.ResponseWriter, r *http.Request, id, message string) bool {
 	if info, err := a.runtime.InspectContainer(r.Context(), id); err == nil && info != nil {
-		if isConmanProtectedContainer(info.Name, info.Image) {
+		if isConmanProtectedContainer(info.Name, info.Image) && !isReplicaGroupContainer(info) {
 			http.Error(w, message, http.StatusForbidden)
 			return false
 		}

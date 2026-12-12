@@ -206,6 +206,86 @@ jobs:
             docker service ps --no-trunc "$s" || true
           done
 
+  # The replica controller is otherwise tested only against fakes. This job runs
+  # it against a real agent: the agent is built from this commit, runs in scrape
+  # mode, and drives the runner's own Docker daemon. The backend's real HTTP
+  # AgentClient calls it, so spec building, the create/start/remove handlers and
+  # the agent's container guard are all exercised. The backend's SSRF guard
+  # refuses loopback, so the agent listens on the runner's private address.
+  # Plain HTTP is allowed only to private hosts, and only with the insecure
+  # opt-in set on both sides. Every container is named conman-it-* and is removed
+  # by the test before and after it runs. busybox is pulled here, not during the
+  # test, so Docker Hub's pull limit is not part of what is tested.
+  replica-e2e:
+    name: Replica controller (real agent + Docker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+      - name: Pre-pull the test image
+        run: docker pull busybox:1.36
+      - name: Build the agent
+        working-directory: agent
+        run: CGO_ENABLED=0 go build -o /tmp/conman-agent ./cmd/agent
+      - name: Start the agent in scrape mode on the runner's private address
+        run: |
+          set -euo pipefail
+          IP=$(ip -4 route get 1.1.1.1 | awk '{for (i = 1; i < NF; i++) if ($i == "src") { print $(i + 1); exit }}')
+          test -n "$IP"
+          TOKEN=$(openssl rand -hex 32)
+          mkdir -p "$RUNNER_TEMP/agent-logs"
+          {
+            echo "AGENT_URL=http://$IP:5073"
+            echo "AGENT_TOKEN=$TOKEN"
+            echo "AGENT_LOG=$RUNNER_TEMP/agent.log"
+            echo "AGENT_PID_FILE=$RUNNER_TEMP/agent.pid"
+          } >> "$GITHUB_ENV"
+          # Scrape mode, push off: the agent serves /api and never registers
+          # with a server. The token is generated per run and only lives here.
+          nohup env \
+            AGENT_ID=replica-e2e-agent AGENT_NAME=replica-e2e \
+            AGENT_MODE=scrape SCRAPE_ENABLED=true SCRAPE_PORT=5073 \
+            SCRAPE_BIND_ADDRESS="$IP" SCRAPE_ALLOW_INSECURE_PLAINTEXT=true \
+            PUSH_ENABLED=false CONMAN_SERVER_TOKEN="$TOKEN" \
+            RUNTIME_TYPE=docker RUNTIME_SOCKET_PATH=unix:///var/run/docker.sock \
+            COLLECT_GPU=false CONMAN_AGENT_LOG_DIR="$RUNNER_TEMP/agent-logs" \
+            /tmp/conman-agent > "$RUNNER_TEMP/agent.log" 2>&1 < /dev/null &
+          echo $! > "$RUNNER_TEMP/agent.pid"
+      - name: Wait for the agent health endpoint
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS "$AGENT_URL/health"; then
+              echo
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "agent did not become healthy"
+          cat "$AGENT_LOG"
+          exit 1
+      - name: Build the replica e2e test binary
+        working-directory: backend
+        run: go test -c -o /tmp/api-replica.test ./internal/api
+      - name: Run the replica controller e2e test
+        working-directory: backend
+        env:
+          RUN_REPLICA_E2E: "1"
+        run: /tmp/api-replica.test -test.v -test.count=1 -test.timeout 10m -test.run '^TestReplicaControllerE2E$'
+      - name: Dump Docker and agent state on failure
+        if: failure()
+        run: |
+          docker ps -a --filter label=io.conman.namespace=conman-it || true
+          docker ps -a --filter name=conman-it- || true
+          echo "--- agent log ---"
+          tail -n 300 "$AGENT_LOG" || true
+      - name: Stop the agent
+        if: always()
+        run: |
+          if [ -f "$AGENT_PID_FILE" ]; then kill "$(cat "$AGENT_PID_FILE")" 2>/dev/null || true; fi
+
   # The release workflow publishes GitHub Releases with two bash scripts, and a
   # broken one fails at release time — after the tag is pushed and the images are
   # built — which is the worst time to find out. Worse, the historical failure mode
