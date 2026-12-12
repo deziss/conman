@@ -154,10 +154,17 @@ func TestReplicaControllerE2E(t *testing.T) {
 		if err := cli.ContainerKill(context.Background(), victim.ID, "SIGKILL"); err != nil {
 			t.Fatalf("kill %s: %v", victim.Name, err)
 		}
+		// Docker reports the stop asynchronously. Wait for it, or the check below
+		// could pass on the still-running container before the kill lands.
+		c.waitState(t, victim.ID, "exited", 30*time.Second)
+		// The first controller restart waits out the 10s crash backoff.
 		c.until(t, "killed replica back to running", 120*time.Second, func() bool {
 			return c.runningNames() == "conman-it-web-0,conman-it-web-1"
 		})
-		t.Logf("PASS step 2: killed conman-it-web-1 was restarted by the controller after its crash backoff")
+		if got := c.byName(t, "conman-it-web-1"); got.ID != victim.ID {
+			t.Fatalf("controller created a new container %s instead of starting %s", got.ID, victim.ID)
+		}
+		t.Logf("PASS step 2: killed conman-it-web-1 was started again in place by the controller after its crash backoff")
 	})
 
 	step("3_scale_up_then_down", func(t *testing.T) {
@@ -201,6 +208,7 @@ func TestReplicaControllerE2E(t *testing.T) {
 		if err := cli.ContainerKill(context.Background(), victim.ID, "SIGKILL"); err != nil {
 			t.Fatalf("kill while paused: %v", err)
 		}
+		c.waitState(t, victim.ID, "exited", 30*time.Second)
 		events := sink.count()
 		for i := 0; i < 2; i++ {
 			c.tick(t)
@@ -329,6 +337,25 @@ func (c *e2eCtx) replicas(t *testing.T) []e2eReplica {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
+}
+
+// waitState polls Docker, without ticking the controller, until the container
+// with id reaches state. Docker reports stops asynchronously, so a check made
+// right after a kill can see the old state.
+func (c *e2eCtx) waitState(t *testing.T, id, state string, timeout time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for {
+		for _, r := range c.replicas(t) {
+			if r.ID == id && r.State == state {
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("container %.12s did not reach state %s within %s\n%s", id, state, timeout, c.describe())
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 }
 
 // runningNames returns the sorted running container names, comma separated.
