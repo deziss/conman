@@ -122,6 +122,9 @@ func TestDBFleetAndEventsReadSharedState(t *testing.T) {
 	}
 
 	m := NewReadModel(DBFleet{DB: db}, DBEvents{DB: db}, time.Nanosecond)
+	// The fixture is dated around the fixed `now`; pin the clock so the
+	// last-hour windows and freshness do not depend on the day the test runs.
+	m.now = func() time.Time { return now }
 	view, err := m.View(context.Background())
 	if err != nil {
 		t.Fatal(err)
