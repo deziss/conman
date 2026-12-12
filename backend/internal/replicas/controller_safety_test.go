@@ -166,3 +166,43 @@ func TestControllerStopsWhenLeaseIsTakenMidTick(t *testing.T) {
 		t.Fatal("controller still reports leading after losing the lease")
 	}
 }
+
+// The backoff set by a replica's own first start must hold for its first
+// crash. A replica created in a pass is not in the snapshot that pass read, so
+// it must not lose its restart history at the end of that pass.
+func TestControllerCrashBackoffHoldsForFreshReplica(t *testing.T) {
+	db := replicaDB(t)
+	clock := &testClock{t: t0}
+	rt := newFakeRuntime("h1")
+	sink := &recordSink{}
+	c := newTestController(db, clock, rt, fleetOf(t0, map[string]*fakeRuntime{"h1": rt}), sink, "ctl-a")
+	seedGroup(t, db, 1, "h1")
+
+	if err := c.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	created := rt.list()
+	if len(created) != 1 {
+		t.Fatalf("setup: %d containers after the first tick, want 1", len(created))
+	}
+	// The replica crashes one second after it started. Its next start is due
+	// BackoffBase (10s) after that start.
+	ct := created[0]
+	ct.State = "exited"
+	rt.seed(ct)
+	clock.set(t0.Add(time.Second))
+	before := rt.callCount()
+	if err := c.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if rt.callCount() != before {
+		t.Fatalf("crashed replica restarted %s after its start; the crash backoff is %s", time.Second, BackoffBase)
+	}
+	clock.set(t0.Add(BackoffBase + time.Second))
+	if err := c.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := rt.list()[0].State; got != "running" {
+		t.Fatalf("replica is %s after the backoff elapsed, want running", got)
+	}
+}

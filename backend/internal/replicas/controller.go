@@ -179,14 +179,17 @@ func (c *Controller) tick(ctx context.Context) error {
 	}
 	hosts := HostsFromFleet(fleet, now)
 
-	var all []Replica
+	// Restart history is pruned against the containers the fleet reports, and
+	// only once it is old. Pruning against this pass's observations would also
+	// drop the entry of a replica this pass creates, since it is not observed yet.
+	c.pruneRestarts(fleetContainerIDs(fleet), now)
+
 	for _, g := range groups {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		key := g.Namespace + "/" + g.Name
 		observed := Observe(fleet, g.Namespace, g.Name)
-		all = append(all, observed...)
 		c.noteHealthy(observed, now)
 
 		acts := Plan(Input{
@@ -218,7 +221,6 @@ func (c *Controller) tick(ctx context.Context) error {
 		}
 	}
 
-	c.pruneRestarts(all)
 	c.mu.Lock()
 	c.lastReconcile = now
 	c.mu.Unlock()
@@ -264,20 +266,28 @@ func (c *Controller) noteHealthy(observed []Replica, now time.Time) {
 	}
 }
 
-// pruneRestarts drops restart history for containers that are no longer
-// observed, so the map cannot grow without bound.
-func (c *Controller) pruneRestarts(observed []Replica) {
-	live := make(map[string]bool, len(observed))
-	for _, r := range observed {
-		live[r.ContainerID] = true
-	}
+// pruneRestarts drops restart history for containers that are gone from the
+// fleet and whose last start is at least RestartResetAfter old. That keeps the
+// map bounded, and a backoff still in force is never dropped early.
+func (c *Controller) pruneRestarts(live map[string]bool, now time.Time) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for id := range c.restarts {
-		if !live[id] {
+	for id, rs := range c.restarts {
+		if !live[id] && now.Sub(rs.LastStart) >= RestartResetAfter {
 			delete(c.restarts, id)
 		}
 	}
+}
+
+// fleetContainerIDs returns the id of every container the fleet reports.
+func fleetContainerIDs(fleet workloads.Fleet) map[string]bool {
+	live := make(map[string]bool)
+	for _, h := range fleet.Hosts {
+		for _, ct := range h.Containers {
+			live[ct.ID] = true
+		}
+	}
+	return live
 }
 
 // bumpRestart records a start at now and sets the next allowed start.
