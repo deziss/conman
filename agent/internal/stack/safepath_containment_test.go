@@ -126,23 +126,34 @@ func TestEnsureContainedRefusesSiblingWithSharedPrefix(t *testing.T) {
 // a link rather than follow it.
 func TestCanonicalContainerKeepsTheLeaf(t *testing.T) {
 	base := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(base, "stack"), 0o755); err != nil {
+	stack := filepath.Join(base, "stack")
+	if err := os.MkdirAll(stack, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	got, err := canonicalContainer(filepath.Join(base, "stack", "app.env"))
+	// The directory part *is* canonicalized, so the expectation has to be built
+	// from the resolved parent. On a Windows runner the input can arrive with an
+	// 8.3 component that legitimately comes back expanded, and asserting the
+	// caller's spelling here would be asserting the opposite of what this
+	// function is for.
+	stackReal, err := canonicalPath(stack)
+	if err != nil {
+		t.Fatalf("canonicalPath(%q): %v", stack, err)
+	}
+
+	got, err := canonicalContainer(filepath.Join(stack, "app.env"))
 	if err != nil {
 		t.Fatalf("canonicalContainer: %v", err)
 	}
-	if want := filepath.Join(base, "stack", "app.env"); got != want {
+	if want := filepath.Join(stackReal, "app.env"); got != want {
 		t.Errorf("canonicalContainer = %q, want %q", got, want)
 	}
 	// A missing leaf is as much a part of the directory's contents as one that
 	// exists yet, so the name still has to survive.
-	got, err = canonicalContainer(filepath.Join(base, "stack", "not", "there.yaml"))
+	got, err = canonicalContainer(filepath.Join(stack, "not", "there.yaml"))
 	if err != nil {
 		t.Fatalf("canonicalContainer on a missing path: %v", err)
 	}
-	if want := filepath.Join(base, "stack", "not", "there.yaml"); got != want {
+	if want := filepath.Join(stackReal, "not", "there.yaml"); got != want {
 		t.Errorf("canonicalContainer = %q, want %q", got, want)
 	}
 	// The volume root has no directory to resolve, and must not lose its name.
