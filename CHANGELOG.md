@@ -2,6 +2,18 @@
 
 All notable changes to the Conman project are documented in this file.
 
+## [2.5.1] - 2026-12-14
+
+<!-- release-title: Windows hosts can name one directory two ways -->
+
+### Fixed
+
+- **Stack operations on Windows hosts stopped working when the profile path is long.** Windows gives one directory at least two spellings: the 8.3 short name that the shell, `%TEMP%` and Go's own `t.TempDir()` hand out (`C:\Users\RUNNER~1`) and the long name the directory entry itself uses (`C:\Users\runneradmin`). Conman compared paths as strings, so on any host whose path is long enough to be shortened, a containment check concluded that a directory was not inside itself and refused it. The Windows CI runner hit this for real because its profile path is `C:\Users\runneradmin`; a developer laptop with a short profile never sees it, which is why it reproduced nowhere but CI.
+  - The visible symptom was recorded compose overrides being rejected with `path escapes` and stack up/restart/remove failing, but the real damage was subtler: `ResolveContained` returned the resolved spelling while callers built everything else from the spelling they were handed, so one `docker compose` command line could hold both spellings of the stack directory. Compose derives its project name and relative build contexts from whichever spelling it is looking at, so builds and volumes resolve differently depending on which argument happened to be shortened.
+  - Containment is still enforced, and now enforced twice: the lexical check runs first because it costs no syscalls and is what every caller wants, and only a *failure* is retried against canonical spellings. That retry is correct rather than permissive - a lexical miss has two innocent causes besides a genuine escape (Windows' double spelling, and a symlink along the root's own path) - and the canonical comparison is case-insensitive on Windows and case-sensitive on POSIX, as each platform's filesystem is.
+  - A path that does not exist yet resolves through its nearest existing ancestor, because stack directories on first use and push targets are legitimately absent and still have to compare equal to their own parent.
+  - `TestContainmentAcrossShortAndLongSpellings` asks the filesystem for the real 8.3 name via `GetShortPathName`, so the guard exercises the actual mechanism. The symlink-based tests that would otherwise cover this `Skip` on Windows without privileges, which is exactly how the bug reached a release.
+
 ## [2.5.0] - 2026-12-14
 
 <!-- release-title: Windows hosts, and hosts with no engine at all -->
