@@ -51,7 +51,7 @@ type Reader struct {
 // In follow mode it survives rotation by rename (the path is reopened and the
 // retired file is drained first) and truncation (the file is re-read from 0).
 func OpenFollow(ctx context.Context, path string, opts Options) (*Reader, error) {
-	f, err := os.Open(path)
+	f, err := openTailable(path)
 	if err != nil {
 		return nil, err
 	}
@@ -294,7 +294,7 @@ func (r *Reader) checkFile() (bool, error) {
 // may continue into the new file. It returns false when the path cannot be
 // opened yet; the caller polls again.
 func (r *Reader) rotate() bool {
-	nf, err := os.Open(r.path)
+	nf, err := openTailable(r.path)
 	if err != nil {
 		return false
 	}

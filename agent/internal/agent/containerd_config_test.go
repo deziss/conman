@@ -4,7 +4,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 
 	conmanruntime "conman-agent/internal/runtime"
@@ -35,8 +38,23 @@ func TestContainerdNamespacesFromEnv(t *testing.T) {
 	if opts.K8sOps != "observe" || !reflect.DeepEqual(opts.ProtectedNamespaces, []string{"kube-system", "monitoring"}) {
 		t.Fatalf("k8s policy = %q %v", opts.K8sOps, opts.ProtectedNamespaces)
 	}
-	if opts.FIFODir != "/run/containerd/fifo" || opts.LogDir != "/var/lib/conman-agent/logs" {
-		t.Fatalf("dirs = %q %q", opts.FIFODir, opts.LogDir)
+	// Unset env means the OS defaults. containerd's exec FIFOs do not exist on
+	// Windows (cio uses named pipes), so the directory is empty there instead of
+	// a path nothing would ever use. The literals are pinned rather than compared
+	// against internal/paths, so a wrong default fails here.
+	wantFIFO, wantLog := "/run/containerd/fifo", "/var/lib/conman-agent/logs"
+	if runtime.GOOS == "windows" {
+		// ProgramData is resolved when the defaults are initialised, so the
+		// expectation reads the ambient value rather than injecting one.
+		pd := os.Getenv("ProgramData")
+		if pd == "" {
+			pd = `C:\ProgramData`
+		}
+		wantFIFO = ""
+		wantLog = filepath.Join(pd, "conman-agent", "logs")
+	}
+	if opts.FIFODir != wantFIFO || opts.LogDir != wantLog {
+		t.Fatalf("dirs = %q %q, want %q %q", opts.FIFODir, opts.LogDir, wantFIFO, wantLog)
 	}
 }
 

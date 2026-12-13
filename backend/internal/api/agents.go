@@ -689,6 +689,24 @@ func (h *AgentHandler) RegisterRoutes(r chi.Router, requirePermission func(obj, 
 		r.Post("/agents/{id}/system/prune", h.ProxySystemPrune)
 	})
 
+	// containerd bootstrap. Reading the verdict is harmless, so it sits on
+	// containers:read; installing rewrites the host, so it uses exactly the same
+	// gate as the system-wide destructive prune (containers:write) rather than a
+	// new bucket. No licence gate: this is a host-management action, not a paid
+	// capability.
+	r.Group(func(r chi.Router) {
+		r.Use(requirePermission("containers", "read"))
+		r.Get("/agents/{id}/system/containerd/status", h.ProxyContainerdStatus)
+		r.Get("/hosts/{id}/system/containerd/status", h.ProxyContainerdStatus)
+	})
+	r.Group(func(r chi.Router) {
+		r.Use(requirePermission("containers", "write"))
+		r.Post("/agents/{id}/system/containerd/setup", h.ProxyContainerdSetup)
+		// /hosts/{id} alias: the UI addresses machines as hosts, and both URL
+		// shapes resolve to the same registered agent.
+		r.Post("/hosts/{id}/system/containerd/setup", h.ProxyContainerdSetup)
+	})
+
 	// History and reports (reports.go). Gating is per route there.
 	h.registerReportRoutes(r, requirePermission, featureGate)
 }

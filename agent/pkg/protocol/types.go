@@ -38,7 +38,7 @@ type HostInfo struct {
 	KernelVersion  string `json:"kernel_version"`
 	CPUs           int    `json:"cpus"`
 	MemoryTotal    int64  `json:"memory_total"`
-	RuntimeType    string `json:"runtime_type"`              // "docker", "podman", "containerd"
+	RuntimeType    string `json:"runtime_type"`              // "docker", "podman", "kiri", "containerd"
 	RuntimeVersion string `json:"runtime_version"`           // Version of the container runtime
 	RuntimeRootDir string `json:"runtime_root_dir"`          // Root directory of the runtime
 	Namespace      string `json:"namespace,omitempty"`       // containerd namespace (empty for docker/podman)
@@ -53,6 +53,36 @@ type HostInfo struct {
 	Namespaces   []string              `json:"namespaces,omitempty"`
 	Swarm        *SwarmInfo            `json:"swarm,omitempty"`
 	ClusterName  string                `json:"cluster_name,omitempty"`
+	// RuntimeInstall is the agent's own verdict on whether containerd could be
+	// installed here. Additive: an agent older than this field sends no
+	// runtime_install, which decodes to the zero value — BaseMetal/CanInstall
+	// both false, so nothing is offered. A value type rather than a pointer is
+	// deliberate: the fail-closed reading of "absent" and of "unknown" is the
+	// same answer, and note that omitempty has no effect on a struct, so the
+	// field is simply always present on the wire from new agents.
+	RuntimeInstall RuntimeStatus `json:"runtime_install,omitempty"`
+}
+
+// RuntimeStatus is the base-metal / containerd install surface reported with a
+// host. It carries the raw verdict, not a decision: the server and the operator
+// decide what to do with it.
+type RuntimeStatus struct {
+	// BaseMetal is only meaningful when Known would be true; an unknown verdict
+	// reports BaseMetal false so nothing is offered.
+	BaseMetal bool `json:"base_metal"`
+	// ContainerdFound reports a live containerd endpoint on the host.
+	ContainerdFound bool `json:"containerd_found"`
+	// CanInstall is the fail-closed answer: true only when the host is known to
+	// be bare metal, containerd is absent, the platform is supported and the
+	// operator enabled the bootstrap.
+	CanInstall bool `json:"can_install"`
+	// Reason explains any of the above, in particular a refusal.
+	Reason string `json:"reason,omitempty"`
+	// OciEngine names the OCI runtime engine the agent would exec containers
+	// with ("crun", "runc"), empty when none is recorded. Reported because the
+	// engine, not containerd, is what starts a container: a host can serve a
+	// containerd socket and still be unable to run anything.
+	OciEngine string `json:"oci_engine,omitempty"`
 }
 
 // Container represents a Docker container
@@ -296,7 +326,7 @@ type AgentRegistration struct {
 	HostInfo    *HostInfo `json:"host_info"`
 	Version     string    `json:"version"`
 	Mode        string    `json:"mode"`                   // push, scrape, hybrid
-	RuntimeType string    `json:"runtime_type,omitempty"` // "docker", "podman", "containerd"
+	RuntimeType string    `json:"runtime_type,omitempty"` // "docker", "podman", "kiri", "containerd"
 	ScrapeURL   string    `json:"scrape_url,omitempty"`   // URL for server to scrape (if scrape mode)
 	Timestamp   time.Time `json:"timestamp"`
 }

@@ -56,7 +56,7 @@ export const ImagesReport = ({ agentId, hostName, rangeName, query }: ReportProp
         <StatTile label="Unused" value={s.unused_count.toLocaleString()} hint={formatSizeOrUnknown(s.unused_size)} />
         <StatTile label="Dangling" value={s.dangling_count.toLocaleString()} hint={formatSizeOrUnknown(s.dangling_size)} />
       </StatTileGrid>
-      {!supported.build_cache && <p className="text-xs text-ink-muted">Build cache figures need a Docker or Podman socket runtime.</p>}
+      {!supported.build_cache && <p className="text-xs text-ink-muted">Build cache figures need a Docker, Podman or Kiri socket runtime.</p>}
 
       <section className="space-y-2">
         <h3 className="text-sm font-semibold text-ink">Unused images</h3>

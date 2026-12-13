@@ -108,6 +108,71 @@ jobs:
         working-directory: agent
         run: go test ./...
 
+  # The agent and server are shipped for Windows too, and a great many things in
+  # the agent are per-OS: build-tag splits for the containerd file browser,
+  # signals and /proc readers, named-pipe endpoints instead of unix sockets, and
+  # a log tailer that must open files with delete sharing or it blocks the
+  # runtime's own log rotation. None of that is reachable from a Linux runner, so
+  # the suites run natively here as well. CGO is off because the SQLite driver is
+  # pure Go — a cgo build would need an MSVC toolchain for no benefit.
+  windows:
+    name: Windows (agent + backend vet/test)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agent/go.mod
+      - name: agent go vet
+        working-directory: agent
+        run: go vet ./...
+      - name: agent go test
+        working-directory: agent
+        run: go test ./...
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+      - name: backend go vet
+        working-directory: backend
+        run: go vet ./...
+      - name: backend go test
+        working-directory: backend
+        run: go test ./...
+
+  # Cross-compile gate. Cheaper than a second runner and catches the mistake of
+  # adding a syscall-only import without a build tag or a _windows counterpart.
+  cross-compile:
+    name: Cross-compile (windows/linux, CGO off)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        goos: [windows, linux]
+        goarch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agent/go.mod
+      - name: agent build ${{ matrix.goos }}/${{ matrix.goarch }}
+        working-directory: agent
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "0"
+        run: go build ./...
+      - name: backend build ${{ matrix.goos }}/${{ matrix.goarch }}
+        working-directory: backend
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "0"
+        run: go build ./cmd/server
+
   # The unit suite fakes the containerd client, so nothing above proves the
   # provider against a real daemon. GitHub's Ubuntu runners already run
   # containerd (Docker sits on it); this job adds the host nerdctl plus its CNI

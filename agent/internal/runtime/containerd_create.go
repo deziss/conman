@@ -8,12 +8,16 @@ import (
 	"path/filepath"
 	"strings"
 
+	runcoptions "github.com/containerd/containerd/api/types/runc/options"
 	containerd "github.com/containerd/containerd/v2/client"
 	"github.com/containerd/containerd/v2/pkg/oci"
 	"github.com/containerd/errdefs"
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
 	specs "github.com/opencontainers/runtime-spec/specs-go"
+
+	"conman-agent/internal/engine"
+	"conman-agent/internal/paths"
 )
 
 // reasonNativeNet explains why a native create cannot attach a bridge network.
@@ -122,14 +126,40 @@ func (c *ContainerdProvider) createNative(ctx context.Context, ns string, spec C
 		labels[labelConmanLogURI] = c.logDriverURI()
 	}
 
-	if _, err := c.client.NewContainer(nctx, id,
+	newOpts := []containerd.NewContainerOpts{
 		containerd.WithNewSnapshot(id, img),
 		containerd.WithNewSpec(opts...),
 		containerd.WithContainerLabels(labels),
-	); err != nil {
+	}
+	// Naming the engine explicitly is what makes an installed crun actually get
+	// used. containerd-shim-runc-v2 execs the binary called "runc" unless the
+	// BinaryName option says otherwise, so without this a host we installed crun
+	// onto would keep failing every container with "exec: runc: executable file
+	// not found in $PATH". When nothing was installed this returns ok=false and
+	// the host's configured default stands.
+	if rt, ropts, ok := c.runtimeOpt(); ok {
+		newOpts = append(newOpts, containerd.WithRuntime(rt, ropts))
+	}
+
+	if _, err := c.client.NewContainer(nctx, id, newOpts...); err != nil {
 		return "", err
 	}
 	return id, nil
+}
+
+// runtimeOpt resolves the runtime name and shim options for a container created
+// by this agent. It returns ok=false whenever the agent has no business naming
+// a runtime: on Windows, where the runhcs shim has no engine binary to point at,
+// and on any host where the operator configured their own default runtime.
+func (c *ContainerdProvider) runtimeOpt() (string, any, bool) {
+	binary, systemdCgroup, ok := engine.BinaryForTasks(paths.EngineRecordPath())
+	if !ok {
+		return "", nil, false
+	}
+	return engine.ShimRuncV2, &runcoptions.Options{
+		BinaryName:    binary,
+		SystemdCgroup: systemdCgroup,
+	}, true
 }
 
 // bindMount parses a "src:dst[:ro]" bind into an OCI bind mount.

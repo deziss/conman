@@ -68,9 +68,11 @@ func TestLoadRegistryCredsMissingFileIsAnonymous(t *testing.T) {
 }
 
 func TestDockerConfigFileHonoursDockerConfigEnv(t *testing.T) {
+	// DOCKER_CONFIG comes from the environment, so the result uses the host
+	// separator; the contract is "<$DOCKER_CONFIG>/config.json".
 	t.Setenv("DOCKER_CONFIG", "/custom/docker")
-	if got := dockerConfigFile(); got != "/custom/docker/config.json" {
-		t.Fatalf("dockerConfigFile = %s", got)
+	if got, want := dockerConfigFile(), filepath.Join("/custom/docker", "config.json"); got != want {
+		t.Fatalf("dockerConfigFile = %s, want %s", got, want)
 	}
 	t.Setenv("DOCKER_CONFIG", "")
 	if got := dockerConfigFile(); got != defaultDockerConfigPath {

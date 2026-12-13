@@ -1,3 +1,5 @@
+//go:build !windows
+
 package runtime
 
 import (
@@ -13,6 +15,8 @@ import (
 	"syscall"
 	"time"
 
+	"conman-agent/pkg/protocol"
+
 	containerd "github.com/containerd/containerd/v2/client"
 	"github.com/containerd/errdefs"
 	"github.com/cyphar/filepath-securejoin"
@@ -23,6 +27,12 @@ import (
 // no running task. A snapshot mount would need CAP_SYS_ADMIN, which the agent
 // does not assume, so the operator gets the reason instead.
 const reasonStoppedFiles = "container is not running: file access reads /proc/<pid>/root and needs a running task"
+
+// fileAccessCapabilities is the files.read/files.write pair for this build. It
+// is reported by the provider so the UI gates on what this host can really do.
+func fileAccessCapabilities() (protocol.Capability, protocol.Capability) {
+	return yes("native"), yes("native")
+}
 
 // containerRoot opens the root filesystem of a running container through
 // /proc/<pid>/root. The returned handle is what securejoin resolves paths

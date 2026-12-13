@@ -48,6 +48,7 @@
   --color-runtime-containerd: var(--runtime-containerd);
   --color-runtime-podman: var(--runtime-podman);
   --color-runtime-docker: var(--runtime-docker);
+  --color-runtime-kiri: var(--runtime-kiri);
   --color-log-src-1: var(--log-src-1);
   --color-log-src-2: var(--log-src-2);
   --color-log-src-3: var(--log-src-3);
@@ -116,15 +117,19 @@
   /* Brighter step used only for gradient/button hover ends. */
   --status-info-strong: #a5b4fc;
 
-  /* Runtime badges: 60a5fa (docker) / a78bfa (containerd) / e879c9 (podman).
-     Podman moved off purple #c084fc, which sat only 15° from containerd — two
-     near-identical purples across a screenful of mixed hosts. At 317° it is
-     62° away. Hue, not luminance, is what separates these: all three sit at
-     ~7:1 on canvas and 1.03-1.04:1 against each other by design. Badges always
-     carry the runtime name, so they are held to 3:1, not text contrast. */
+  /* Runtime badges: 60a5fa (docker) / a78bfa (containerd) / e879c9 (podman) /
+     2dd4bf (kiri). Podman moved off purple #c084fc, which sat only 15° from
+     containerd — two near-identical purples across a screenful of mixed hosts.
+     At 317° it is 62° away. Kiri is teal at 173°, 40° from docker and 83° from
+     containerd; it must not reuse docker's blue even though Kiri speaks the
+     Docker API, or a mixed fleet cannot tell them apart. Hue, not luminance, is
+     what separates these: all four sit at >=7:1 on canvas and 1.03-1.04:1
+     against each other by design. Badges always carry the runtime name, so they
+     are held to 3:1, not text contrast. */
   --runtime-containerd: #a78bfa;
   --runtime-podman: #e879c9;
   --runtime-docker: #60a5fa;
+  --runtime-kiri: #2dd4bf;
   /* Log source gutter palette (consolidated logs). Twelve hues that are
      deliberately not status colours: a source's colour says where a line came
      from, never whether it is healthy. Index 1-12 maps to a container's
@@ -199,6 +204,7 @@
   --runtime-containerd: #7c3aed;
   --runtime-podman: #a21caf;
   --runtime-docker: #2563eb;
+  --runtime-kiri: #0f766e;
   /* Log source gutter palette: darker steps of the dark set, legible on white. */
   --log-src-1: #0f766e;
   --log-src-2: #a21caf;

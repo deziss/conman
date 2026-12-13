@@ -176,7 +176,7 @@ export const UpdatesModal: React.FC<UpdatesModalProps> = ({ isOpen, onClose }) =
                 {
                     icon: ServerStackIcon,
                     title: 'Podman & containerd Runtimes',
-                    desc: 'Agents auto-detect Docker, Podman, or containerd at startup, with rootless Podman and namespace-aware containerd support.'
+                    desc: 'Agents auto-detect Docker, Podman, Kiri, or containerd at startup, with rootless Podman and namespace-aware containerd support.'
                 },
                 {
                     icon: Squares2X2Icon,

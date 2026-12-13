@@ -10,11 +10,12 @@ interface AddHostModalProps {
     onHostAdded: () => void;
 }
 
-type RuntimeType = 'docker' | 'podman' | 'containerd';
+type RuntimeType = 'docker' | 'podman' | 'kiri' | 'containerd';
 
 const runtimeConfig: Record<RuntimeType, { label: string; color: string }> = {
     docker: { label: 'Docker', color: 'bg-runtime-docker' },
     podman: { label: 'Podman', color: 'bg-runtime-podman' },
+    kiri: { label: 'Kiri', color: 'bg-runtime-kiri' },
     containerd: { label: 'Containerd', color: 'bg-runtime-containerd' },
 };
 
@@ -45,6 +46,29 @@ export const AddHostModal = ({ isOpen, onClose, onHostAdded }: AddHostModalProps
   -e RUNTIME_TYPE=podman \\
   -v /run/podman/podman.sock:/run/podman/podman.sock:ro \\
   deziss/conman-agent:latest`;
+            case 'kiri':
+                return `# Linux — install Kiri (Docker Engine API compatible) from its releases
+# .deb (Debian/Ubuntu)
+curl -sSL https://github.com/libracoder/kiri/releases/latest/download/kiri_latest_amd64.deb -o kiri.deb
+sudo dpkg -i kiri.deb
+
+# .rpm (Fedora/RHEL) — use this instead of the .deb above
+# curl -sSL https://github.com/libracoder/kiri/releases/latest/download/kiri_latest_x86_64.rpm -o kiri.rpm
+# sudo rpm -i kiri.rpm
+
+# Let your user talk to the daemon without sudo
+sudo kiri host-access $USER
+
+# Windows — download and run the per-user MSI instead:
+#   https://github.com/libracoder/kiri/releases/latest (kiri-setup-*.msi)
+# Kiri serves the Docker API on \\\\.\\pipe\\kiri, and deliberately releases
+# \\\\.\\pipe\\docker_engine back to Docker Desktop, so point the agent at kiri.
+
+curl -sSL https://github.com/deziss/conman-agent/releases/latest/download/conman-agent \\
+  -o /usr/local/bin/conman-agent && chmod +x /usr/local/bin/conman-agent
+
+AGENT_NAME=${agentName} CONMAN_SERVER_URL=${serverUrl} CONMAN_SERVER_TOKEN=\${AGENT_TOKEN} \\
+RUNTIME_TYPE=kiri RUNTIME_SOCKET_PATH=/run/kiri/docker.sock /usr/local/bin/conman-agent`;
             case 'containerd':
                 return `# Download the agent binary (no Docker required)
 curl -sSL https://github.com/deziss/conman-agent/releases/latest/download/conman-agent \\

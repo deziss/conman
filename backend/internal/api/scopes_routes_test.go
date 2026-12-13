@@ -17,9 +17,9 @@ import (
 	"conman-backend/internal/workloads"
 	"conman-backend/pkg/protocol"
 
+	"github.com/glebarez/sqlite"
 	"github.com/go-chi/chi/v5"
 	"github.com/gorilla/websocket"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )

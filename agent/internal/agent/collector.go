@@ -28,6 +28,10 @@ func (a *Agent) collectHostInfo(ctx context.Context) error {
 	// cluster name. Ownership and scope are computed on the server.
 	info.Capabilities = a.runtime.Capabilities(ctx)
 	info.ClusterName = a.cfg.ClusterName
+	// Whether containerd could be installed here. Pure probe: it never installs
+	// anything, and it is reported even when containerd is already the runtime
+	// (as "already serving") so the UI has one consistent source.
+	info.RuntimeInstall = runtimeInstallStatus()
 
 	a.mu.Lock()
 	a.hostInfo = info

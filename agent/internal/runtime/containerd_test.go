@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -239,24 +239,6 @@ func TestContainerNameDerivation(t *testing.T) {
 	}
 }
 
-func TestParseSignal(t *testing.T) {
-	cases := map[string]syscall.Signal{
-		"": syscall.SIGKILL, "KILL": syscall.SIGKILL, "sigterm": syscall.SIGTERM,
-		"HUP": syscall.SIGHUP, "9": syscall.Signal(9), "SIGUSR1": syscall.SIGUSR1,
-	}
-	for in, want := range cases {
-		got, err := parseSignal(in)
-		if err != nil || got != want {
-			t.Errorf("parseSignal(%q) = %v, %v; want %v", in, got, err, want)
-		}
-	}
-	for _, bad := range []string{"NOPE", "0", "65"} {
-		if _, err := parseSignal(bad); err == nil {
-			t.Errorf("parseSignal(%q) accepted", bad)
-		}
-	}
-}
-
 func TestPortsAndNetworksFromNerdctlLabels(t *testing.T) {
 	ports := portsFromLabel(`[{"hostIP":"0.0.0.0","hostPort":8080,"containerPort":80,"protocol":"tcp"}]`)
 	if len(ports) != 1 || ports[0].PublicPort != 8080 || ports[0].PrivatePort != 80 || ports[0].Type != "tcp" {
@@ -420,9 +402,11 @@ func TestCapabilitiesReportTruthfully(t *testing.T) {
 // --- log sources ---
 
 func TestConmanLogPath(t *testing.T) {
-	p, ok := conmanLogPath("binary:///usr/bin/conman-agent?log-driver=%2Fvar%2Flib%2Fconman-agent%2Flogs", "shop", "c1")
-	if !ok || p != "/var/lib/conman-agent/logs/shop/c1.log" {
-		t.Fatalf("path = %q ok=%v", p, ok)
+	// The path is opened by the agent on its own host, so it uses the host
+	// separator; only the layout (<dir>/<ns>/<id>.log) is the contract.
+	want := filepath.Join("/var/lib/conman-agent/logs", "shop", "c1.log")
+	if p, ok := conmanLogPath("binary:///usr/bin/conman-agent?log-driver=%2Fvar%2Flib%2Fconman-agent%2Flogs", "shop", "c1"); !ok || p != want {
+		t.Fatalf("path = %q want %q ok=%v", p, want, ok)
 	}
 	if _, ok := conmanLogPath("file:///tmp/x", "ns", "id"); ok {
 		t.Fatal("non-binary URI accepted")
@@ -432,7 +416,7 @@ func TestConmanLogPath(t *testing.T) {
 func TestLogSourceForNerdctlAndUnknown(t *testing.T) {
 	c := &ContainerdProvider{cri: newCRIClient("/nonexistent.sock")}
 	src, err := c.logSourceFor(context.Background(), "c1", "default", map[string]string{labelNerdctlState: "/var/lib/nerdctl/x/containers/default/c1"})
-	if err != nil || src.path != "/var/lib/nerdctl/x/containers/default/c1/c1-json.log" {
+	if err != nil || src.path != filepath.Join("/var/lib/nerdctl/x/containers/default/c1", "c1-json.log") {
 		t.Fatalf("nerdctl source = %+v, %v", src, err)
 	}
 	_, err = c.logSourceFor(context.Background(), "c2", "default", map[string]string{})

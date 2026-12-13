@@ -14,7 +14,7 @@ import (
 	"conman-backend/internal/workloads"
 	"conman-backend/pkg/protocol"
 
-	"gorm.io/driver/sqlite"
+	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )

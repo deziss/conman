@@ -37,13 +37,17 @@ func (c *ContainerdProvider) capabilities(ctx context.Context) map[string]protoc
 		protocol.CapContainerUpdate, protocol.CapContainerTop, protocol.CapContainerStats,
 		protocol.CapContainerExec, protocol.CapContainerPrune, protocol.CapImagePull,
 		protocol.CapImageRemove, protocol.CapImageUpdateCheck, protocol.CapImagePrune,
-		protocol.CapSystemDF, protocol.CapEvents, protocol.CapContainerFilesRead,
-		protocol.CapContainerFilesWrite,
+		protocol.CapSystemDF, protocol.CapEvents,
 	}
 	for _, k := range native {
 		caps[k] = yes("native")
 	}
 	caps[protocol.CapContainerLogs] = yes("file")
+
+	// Stats and top keep their OS-specific wording: on Windows the sources for
+	// CPU percentage, network counters and the command column do not exist, and
+	// an all-zero chart must not be advertised as an ordinary native reading.
+	caps[protocol.CapContainerStats], caps[protocol.CapContainerTop] = statsCapabilities()
 
 	// Container creation: nerdctl gives full run semantics; without it the
 	// native path is host networking only, and the capability says so.
@@ -54,8 +58,9 @@ func (c *ContainerdProvider) capabilities(ctx context.Context) map[string]protoc
 	}
 
 	// Files: a running container only, which the per-container error explains.
-	caps[protocol.CapContainerFilesRead] = yes("native")
-	caps[protocol.CapContainerFilesWrite] = yes("native")
+	// On Windows there is no /proc root to walk, so the pair reports unsupported
+	// and the UI hides the file browser.
+	caps[protocol.CapContainerFilesRead], caps[protocol.CapContainerFilesWrite] = fileAccessCapabilities()
 
 	if _, ok := trivyOnHost(); ok {
 		caps[protocol.CapImageScan] = yes("native")

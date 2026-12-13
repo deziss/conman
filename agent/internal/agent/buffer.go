@@ -8,11 +8,14 @@ import (
 	"path/filepath"
 	"sync"
 
+	"conman-agent/internal/paths"
 	"conman-agent/pkg/protocol"
 )
 
+// bufferDir is the OS-specific state directory (see internal/paths).
+var bufferDir = paths.BufferDir()
+
 const (
-	bufferDir      = "/var/lib/conman-agent"
 	bufferFileName = "report-buffer.jsonl"
 	maxBufferSize  = 100 // Max reports to buffer
 )

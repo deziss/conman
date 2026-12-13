@@ -16,6 +16,7 @@
 #
 #   <version>       1.6.0 or v1.6.0; the release/tag is always vX.Y.Z
 #   [asset ...]     files to attach; defaults to dist/*.deb dist/*.rpm
+#                   dist/*-windows-amd64.zip
 #
 # Environment:
 #   GITHUB_REPOSITORY  owner/repo (required; `gh` would infer it from a git
@@ -60,11 +61,11 @@ version="${tag#v}"
 # produced nothing fails here rather than after a release has gone live.
 assets=("$@")
 if [ ${#assets[@]} -eq 0 ]; then
-    for f in "$root"/dist/*.deb "$root"/dist/*.rpm; do
+    for f in "$root"/dist/*.deb "$root"/dist/*.rpm "$root"/dist/*-windows-amd64.zip; do
         [ -e "$f" ] && assets+=("$f")
     done
 fi
-[ ${#assets[@]} -gt 0 ] || die "no packages to attach (expected dist/*.deb or dist/*.rpm)"
+[ ${#assets[@]} -gt 0 ] || die "no packages to attach (expected dist/*.deb, dist/*.rpm or dist/*-windows-amd64.zip)"
 for f in "${assets[@]}"; do
     [ -f "$f" ] || die "asset '$f' does not exist"
 done

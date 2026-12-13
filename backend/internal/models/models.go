@@ -102,7 +102,7 @@ type Agent struct {
 	Approved      bool   // For potential approval workflow
 	HostInfo      []byte // JSON encoded host info
 	ScrapeURL     string
-	RuntimeType   string // "docker", "podman", "containerd"
+	RuntimeType   string // "docker", "podman", "kiri", "containerd"
 	// AgentVersion is the conman-agent build the host last registered with.
 	// Fleet upgrades need to answer "which hosts are still on 1.3.0", and
 	// without this the only way was to SSH into every host.

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"syscall"
@@ -56,14 +55,9 @@ func logCreatorFor(labels map[string]string) (cio.Creator, error) {
 	return cio.NullIO, nil
 }
 
-// signalNames maps the names the UI and the Docker CLI send to signals.
-var signalNames = map[string]syscall.Signal{
-	"HUP": syscall.SIGHUP, "INT": syscall.SIGINT, "QUIT": syscall.SIGQUIT,
-	"KILL": syscall.SIGKILL, "USR1": syscall.SIGUSR1, "USR2": syscall.SIGUSR2,
-	"PIPE": syscall.SIGPIPE, "ALRM": syscall.SIGALRM, "TERM": syscall.SIGTERM,
-	"CHLD": syscall.SIGCHLD, "CONT": syscall.SIGCONT, "STOP": syscall.SIGSTOP,
-	"TSTP": syscall.SIGTSTP, "WINCH": syscall.SIGWINCH,
-}
+// signalNames maps the names the UI and the Docker CLI send to signals. It is
+// defined per OS because Windows defines only the first handful of POSIX
+// signals; see signals_unix.go and signals_windows.go.
 
 // parseSignal accepts "", a name with or without SIG, or a number. Empty means
 // SIGKILL, the Docker default for kill.
@@ -489,11 +483,5 @@ func (c *ContainerdProvider) ContainerTop(ctx context.Context, id string, psArgs
 	return body, nil
 }
 
-// procCmdline reads /proc/<pid>/cmdline, returning "" when the process is gone.
-func procCmdline(pid uint32) string {
-	raw, err := os.ReadFile("/proc/" + strconv.FormatUint(uint64(pid), 10) + "/cmdline")
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(strings.ReplaceAll(strings.TrimRight(string(raw), "\x00"), "\x00", " "))
-}
+// procCmdline, which supplies the command column, is OS-specific:
+// stats_unix.go reads /proc/<pid>/cmdline, stats_windows.go has no equivalent.

@@ -9,12 +9,13 @@ import (
 func TestNerdctlDataStoreMatchesNerdctlHash(t *testing.T) {
 	// nerdctl's own documented value for the default socket:
 	// echo -n /run/containerd/containerd.sock | sha256sum | cut -c1-8
+	// The hash is what must match nerdctl byte for byte; the join uses the host
+	// separator, so the expected path is built with filepath.Join.
 	got := nerdctlDataStore("/var/lib/nerdctl", "/run/containerd/containerd.sock")
-	want := "/var/lib/nerdctl/1935db59"
-	if got != want {
+	if want := filepath.Join("/var/lib/nerdctl", "1935db59"); got != want {
 		t.Fatalf("nerdctlDataStore = %s, want %s", got, want)
 	}
-	if got := nerdctlDataStore("/x", "unix:///run/containerd/containerd.sock"); got != "/x/1935db59" {
+	if got := nerdctlDataStore("/x", "unix:///run/containerd/containerd.sock"); got != filepath.Join("/x", "1935db59") {
 		t.Fatalf("unix:// prefix must be stripped, got %s", got)
 	}
 }

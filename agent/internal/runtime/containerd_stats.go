@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -215,51 +214,9 @@ func cpuPercent(cur, prev rawSample, sysCur, sysPrev uint64, online uint32) floa
 	return cpuDelta / sysDelta * float64(online) * 100
 }
 
-// hostCPUSample reads the host CPU total and online CPU count.
-func hostCPUSample() (uint64, uint32) {
-	raw, err := os.ReadFile("/proc/stat")
-	if err != nil {
-		return 0, 0
-	}
-	total, _ := parseProcStatTotal(string(raw))
-	return total, uint32(numOnlineCPUs())
-}
-
-func numOnlineCPUs() int {
-	raw, err := os.ReadFile("/sys/devices/system/cpu/online")
-	if err != nil {
-		return 1
-	}
-	n := 0
-	for _, part := range strings.Split(strings.TrimSpace(string(raw)), ",") {
-		lo, hi, found := strings.Cut(part, "-")
-		a, err1 := strconv.Atoi(lo)
-		if err1 != nil {
-			continue
-		}
-		b := a
-		if found {
-			b, _ = strconv.Atoi(hi)
-		}
-		n += b - a + 1
-	}
-	if n == 0 {
-		return 1
-	}
-	return n
-}
-
-// netSample reads the network counters of the task's network namespace.
-func netSample(pid uint32) map[string]netCounters {
-	if pid == 0 {
-		return nil
-	}
-	raw, err := os.ReadFile("/proc/" + strconv.FormatUint(uint64(pid), 10) + "/net/dev")
-	if err != nil {
-		return nil
-	}
-	return parseProcNetDev(string(raw))
-}
+// hostCPUSample, numOnlineCPUs and netSample are OS-specific readers (see
+// stats_unix.go / stats_windows.go). The CPU percentage formula above stays
+// shared because it only consumes their results.
 
 // statsState keeps the previous sample per container so CPU percentages and
 // the Docker preCPUStats fields are computed from a real delta.

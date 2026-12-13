@@ -4,14 +4,19 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
 
+	"conman-agent/internal/paths"
 	"github.com/google/uuid"
 )
 
-const agentIDDir = "/var/lib/conman-agent"
+// agentIDDir comes from the OS path table; it is a var because the root differs
+// per operating system.
+var agentIDDir = paths.AgentIDDir()
+
 const agentIDFile = "agent-id"
 
 // AgentMode defines how the agent communicates
@@ -62,7 +67,7 @@ type Config struct {
 	PushBatchSize int  `json:"push_batch_size"`
 
 	// Container runtime settings
-	RuntimeType       string `json:"runtime_type"`        // "docker" or "podman"
+	RuntimeType       string `json:"runtime_type"`        // "docker", "podman", "kiri" or "containerd"
 	RuntimeSocketPath string `json:"runtime_socket_path"` // e.g., "/var/run/docker.sock" or "/run/user/1000/podman/podman.sock"
 	RuntimeUseCLI     bool   `json:"runtime_use_cli"`     // Fallback to CLI if socket unavailable
 
@@ -130,8 +135,8 @@ func LoadConfig() (*Config, error) {
 		RuntimeUseCLI:                parseBool(getEnv("RUNTIME_USE_CLI", "false")),
 		ContainerdNamespaces:         parseCSV(getEnv("CONTAINERD_NAMESPACES", "")),
 		ContainerdNamespace:          getEnv("CONTAINERD_NAMESPACE", ""),
-		ContainerdFIFODir:            getEnv("CONTAINERD_FIFO_DIR", "/run/containerd/fifo"),
-		ConmanLogDir:                 getEnv("CONMAN_AGENT_LOG_DIR", "/var/lib/conman-agent/logs"),
+		ContainerdFIFODir:            getEnv("CONTAINERD_FIFO_DIR", paths.FIFODir()),
+		ConmanLogDir:                 getEnv("CONMAN_AGENT_LOG_DIR", paths.LogDir()),
 		HostBinDir:                   os.Getenv("CONMAN_AGENT_HOST_BIN_DIR"),
 		K8sContainerOps:              getEnv("K8S_CONTAINER_OPS", "ops"),
 		K8sProtectedNS:               parseCSV(getEnv("K8S_PROTECTED_NAMESPACES", "kube-system")),
@@ -204,7 +209,25 @@ func detectRuntime() (runtimeType string, socketPath string) {
 		}
 	}
 
-	// 4. containerd socket, then the k3s-embedded containerd (k3s nodes run it
+	// 4. Kiri socket. Kiri speaks the Docker Engine API, so it is discovered as
+	// its own runtime type rather than being mistaken for Docker: the label (and
+	// therefore the UI badge and capabilities) has to say kiri. Deliberately not
+	// detected via \\.\pipe\docker_engine — Kiri releases that pipe to Docker
+	// Desktop, so probing it would mislabel a Docker Desktop host as Kiri.
+	if runtime.GOOS == "windows" {
+		if socketExists(kiriWindowsPipeName) {
+			return "kiri", kiriWindowsPipeName
+		}
+	} else {
+		if socketExists(kiriSystemSocket) {
+			return "kiri", kiriSystemSocket
+		}
+		if home, err := os.UserHomeDir(); err == nil && socketExists(home+"/.kiri/run/docker.sock") {
+			return "kiri", home + "/.kiri/run/docker.sock"
+		}
+	}
+
+	// 5. containerd socket, then the k3s-embedded containerd (k3s nodes run it
 	// under its own socket; its Kubernetes workloads live in the k8s.io namespace).
 	if socketExists(defaultContainerdSocket) {
 		return "containerd", defaultContainerdSocket
@@ -290,9 +313,20 @@ func parseCSV(s string) []string {
 	return values
 }
 
+// defaultContainerdSocket is the endpoint for RUNTIME_TYPE=containerd with no
+// explicit socket: a unix socket on Linux, containerd's named pipe on Windows.
+var defaultContainerdSocket = paths.ContainerdSocket()
+
 const (
-	defaultContainerdSocket = "/run/containerd/containerd.sock"
-	k3sContainerdSocket     = "/run/k3s/containerd/containerd.sock"
+	k3sContainerdSocket = "/run/k3s/containerd/containerd.sock"
+
+	// Kiri endpoints. kiriSystemSocket/kiriUserSocket are the Linux daemon
+	// sockets; kiriWindowsPipeName is the Windows named pipe \\.\pipe\kiri,
+	// which Kiri owns (it hands \\.\pipe\docker_engine back to Docker Desktop).
+	kiriSystemSocket     = "/run/kiri/docker.sock"
+	kiriUserSocket       = ".kiri/run/docker.sock"
+	kiriWindowsPipeName  = `\\.\pipe\kiri`
+	kiriWindowsNamedPipe = "npipe:////./pipe/kiri"
 )
 
 // defaultSocketFor returns the socket an explicitly chosen runtime type uses
@@ -311,6 +345,19 @@ func defaultSocketFor(runtimeType string) string {
 			}
 		}
 		return "/run/podman/podman.sock"
+	case "kiri":
+		// On Windows there is no socket to stat: Kiri's named pipe is the only
+		// endpoint, and probing Docker Desktop's pipe would be a lie.
+		if runtime.GOOS == "windows" {
+			return kiriWindowsNamedPipe
+		}
+		if socketExists(kiriSystemSocket) {
+			return kiriSystemSocket
+		}
+		if home, err := os.UserHomeDir(); err == nil && socketExists(home+"/"+kiriUserSocket) {
+			return home + "/" + kiriUserSocket
+		}
+		return kiriSystemSocket
 	case "containerd":
 		return defaultContainerdSocket
 	default:

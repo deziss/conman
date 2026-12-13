@@ -9,6 +9,7 @@ type RuntimeType string
 const (
 	RuntimeDocker     RuntimeType = "docker"
 	RuntimePodman     RuntimeType = "podman"
+	RuntimeKiri       RuntimeType = "kiri"
 	RuntimeContainerd RuntimeType = "containerd"
 )
 
@@ -27,6 +28,10 @@ func NewRuntime(cfg RuntimeConfig) (ContainerRuntime, error) {
 		return NewDockerProvider(cfg.SocketPath)
 	case RuntimePodman:
 		return NewPodmanProvider(cfg.SocketPath, cfg.UseCLI)
+	case RuntimeKiri:
+		// Kiri serves the Docker Engine API, so it needs no CLI mode and no
+		// Kiri-specific client — only the identity/capability wrapper.
+		return NewKiriProvider(cfg.SocketPath)
 	case RuntimeContainerd:
 		opts := cfg.Containerd
 		if opts.SocketPath == "" {

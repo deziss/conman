@@ -3,6 +3,7 @@ package logdriver
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -22,7 +23,10 @@ func TestCopyExecutableStagesWithExecBit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0o755 {
+	// NTFS has no executable bit: chmod is advisory there and only records the
+	// read-only attribute, so the exec-bit contract is checked on the systems
+	// where the driver is actually exec'd by a POSIX kernel.
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o755 {
 		t.Fatalf("mode = %v, want 0755", info.Mode().Perm())
 	}
 	data, _ := os.ReadFile(dst)

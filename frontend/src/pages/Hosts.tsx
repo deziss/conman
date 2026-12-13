@@ -19,6 +19,17 @@ import {
 } from '@heroicons/react/24/outline';
 import api from '../services/api';
 import toast from 'react-hot-toast';
+import {
+    canOfferContainerdInstall,
+    streamContainerdSetup,
+    type InstallProgress,
+} from '../lib/containerdInstall';
+
+interface InstallState {
+    hostId: string;
+    lines: InstallProgress[];
+    running: boolean;
+}
 
 export const Hosts = () => {
     // Single source of truth: HostContext owns the host list; this page just renders it
@@ -34,6 +45,38 @@ export const Hosts = () => {
     const [confirmDelete, setConfirmDelete] = useState<{ isOpen: boolean; id: string }>({ isOpen: false, id: '' });
     const [isDeleting, setIsDeleting] = useState(false);
     const [showAddHost, setShowAddHost] = useState(false);
+
+    // containerd bootstrap: one confirm target and one live progress stream at a
+    // time. Only hosts whose agent reports can_install render the action.
+    const [confirmInstall, setConfirmInstall] = useState<{ isOpen: boolean; id: string; name: string }>({ isOpen: false, id: '', name: '' });
+    const [isInstalling, setIsInstalling] = useState(false);
+    const [install, setInstall] = useState<InstallState | null>(null);
+
+    const appendInstallLine = (line: InstallProgress) => {
+        setInstall((prev) => (prev ? { ...prev, lines: [...prev.lines, line] } : prev));
+    };
+
+    const executeInstall = async () => {
+        const { id, name } = confirmInstall;
+        setIsInstalling(true);
+        setInstall({ hostId: id, running: true, lines: [] });
+        // Keep the dialog open for the whole run: the stream is the feedback.
+        let failure: string | null = null;
+        try {
+            await streamContainerdSetup(id, appendInstallLine);
+            toast.success(`containerd installed on ${name}`);
+            await refreshHosts();
+        } catch (error: any) {
+            const msg: string = error?.message || 'containerd install failed';
+            failure = msg;
+            appendInstallLine({ stage: 'setup', status: 'error', message: msg });
+            toast.error(msg);
+        } finally {
+            setInstall((prev) => (prev ? { ...prev, running: false } : prev));
+            setIsInstalling(false);
+        }
+        if (failure) throw new Error(failure);
+    };
 
     const handleDelete = (id: string) => {
         setConfirmDelete({ isOpen: true, id });
@@ -170,7 +213,9 @@ export const Hosts = () => {
                                                 ? 'bg-warning/10 text-warning border-warning/30'
                                                 : (host.runtime_type || host.host_info?.runtime_type || 'docker') === 'podman'
                                                     ? 'bg-copper/10 text-copper border-copper/30'
-                                                    : 'bg-info/10 text-info border-info/30'
+                                                    : (host.runtime_type || host.host_info?.runtime_type || 'docker') === 'kiri'
+                                                        ? 'bg-runtime-kiri/10 text-runtime-kiri border-runtime-kiri/30'
+                                                        : 'bg-info/10 text-info border-info/30'
                                         }`}>
                                             {host.runtime_type || host.host_info?.runtime_type || 'docker'}
                                         </span>
@@ -259,6 +304,52 @@ export const Hosts = () => {
                                         </div>
                                     </div>
 
+                                    {/* containerd bootstrap. Rendered only when the
+                                        agent itself reports can_install, which is
+                                        fail-closed: unknown, container, already
+                                        installed, unsupported and non-elevated hosts
+                                        all render nothing here. */}
+                                    {canOfferContainerdInstall(host.host_info?.runtime_install) && (
+                                        <div className="p-4 border-b border-border dark:border-white/5">
+                                            <div className="flex items-center justify-between gap-4">
+                                                <div>
+                                                    <h4 className="text-sm font-semibold text-ink">Runtime</h4>
+                                                    <p className="text-xs text-ink-muted mt-1">
+                                                        This host is bare metal and has no containerd yet.
+                                                        {host.host_info?.runtime_install?.reason ? ` ${host.host_info.runtime_install.reason}` : ''}
+                                                    </p>
+                                                </div>
+                                                <button
+                                                    onClick={() => setConfirmInstall({ isOpen: true, id: host.id, name: host.name })}
+                                                    disabled={isInstalling}
+                                                    className="shrink-0 inline-flex h-8 items-center gap-2 bg-copper hover:bg-copper-strong disabled:opacity-50 text-copper-on text-xs font-medium px-3.5 rounded-lg transition-colors"
+                                                >
+                                                    <CubeIcon className="w-4 h-4" />
+                                                    Install containerd
+                                                </button>
+                                            </div>
+                                            {install?.hostId === host.id && install.lines.length > 0 && (
+                                                <div className="mt-3 max-h-64 overflow-y-auto rounded border border-border dark:border-white/5 bg-elevated/50 p-3 font-mono text-xs space-y-1">
+                                                    {install.lines.map((line, i) => (
+                                                        <div
+                                                            key={i}
+                                                            className={
+                                                                line.status === 'error'
+                                                                    ? 'text-critical'
+                                                                    : line.status === 'done'
+                                                                        ? 'text-healthy'
+                                                                        : 'text-ink-muted'
+                                                            }
+                                                        >
+                                                            <span className="opacity-60">[{line.stage}]</span> {line.message}
+                                                        </div>
+                                                    ))}
+                                                    {install.running && <div className="text-ink-muted animate-pulse">working...</div>}
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
+
                                     {/* Containers */}
                                     <div className="p-4">
                                         <h4 className="text-sm font-semibold text-ink mb-3">
@@ -312,6 +403,18 @@ export const Hosts = () => {
                 isDestructive={true}
                 isLoading={isDeleting}
                 loadingText="Removing..."
+            />
+
+            <ConfirmModal
+                isOpen={confirmInstall.isOpen}
+                onClose={() => { if (!isInstalling) setConfirmInstall({ isOpen: false, id: '', name: '' }); }}
+                onConfirm={executeInstall}
+                title="Install containerd"
+                message={`Install containerd on ${confirmInstall.name || 'this host'}? The archive is downloaded from the official containerd GitHub releases and its SHA-256 checksum is verified before anything is written. This registers a system service and changes the machine PATH, so the agent needs administrator/root rights. On Windows the Windows Containers / Hyper-V feature may need enabling, which requires a reboot — conman never reboots a host for you.`}
+                confirmText="Install"
+                isDestructive={true}
+                isLoading={isInstalling}
+                loadingText="Installing..."
             />
 
             <AddHostModal

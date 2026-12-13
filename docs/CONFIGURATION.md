@@ -244,7 +244,7 @@ works; the table below is the reference for the variables themselves.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `RUNTIME_TYPE` | `auto` | Container runtime: `auto`, `docker`, `podman`, or `containerd` |
+| `RUNTIME_TYPE` | `auto` | Container runtime: `auto`, `docker`, `podman`, `kiri`, or `containerd` |
 | `RUNTIME_SOCKET_PATH` | *(auto-detected)* | Path to the container runtime socket |
 | `RUNTIME_USE_CLI` | `false` | Use CLI fallback instead of API (Podman rootless) |
 | `CONTAINERD_NAMESPACE` | `default` | containerd namespace (`default`, `k8s.io`, etc.) |
@@ -265,8 +265,33 @@ works; the table below is the reference for the variables themselves.
 1. `/var/run/docker.sock` -- Docker
 2. `/run/podman/podman.sock` -- Podman (rootful)
 3. `$XDG_RUNTIME_DIR/podman/podman.sock` -- Podman (rootless)
-4. `/run/containerd/containerd.sock` -- containerd
-5. Fallback: Docker (default socket)
+4. `/run/kiri/docker.sock` or `$HOME/.kiri/run/docker.sock` -- Kiri (`\\.\pipe\kiri` on Windows)
+5. `/run/containerd/containerd.sock`, then `/run/k3s/containerd/containerd.sock` -- containerd
+6. Fallback: Docker (default socket)
+
+**Kiri** speaks the Docker Engine API, so the agent reuses the Docker client and
+only relabels the host: the badge says `kiri`, and Swarm capabilities are reported
+as unavailable because Kiri has no Swarm. On Linux it is detected on its own socket;
+on Windows on its named pipe. Kiri deliberately hands `\\.\pipe\docker_engine` back
+to Docker Desktop, so that pipe is never probed for Kiri -- doing so would mislabel a
+Docker Desktop host. Set `RUNTIME_TYPE=kiri` to force it; the socket then defaults to
+`/run/kiri/docker.sock` (Linux) or `npipe:////./pipe/kiri` (Windows).
+
+### Containerd Bootstrap Settings
+
+These apply only to the *Install containerd* action and are **off by default** --
+see [Installing containerd from conman](containerd-bootstrap.md) for what gets
+downloaded, verified and written, and for what Windows can and cannot run.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `CONMAN_CONTAINERD_BOOTSTRAP` | `false` | Required for the agent to install anything. Off by default because it is new egress and a new root-level write path |
+| `CONMAN_OCI_ENGINE` | `auto` | OCI runtime engine to install when the host has none: `auto` (crun), `crun`, or `runc`. An unrecognised value is an error, not a silent fallback. Ignored on Windows, where no OCI engine has a Windows build |
+| `CONMAN_BASE_IS_METAL` | *(unset)* | Forces the bare-metal verdict on a host conman cannot decide for itself. Needed on some Windows hosts, where no user-mode API answers the question. Unknown fails closed, so leaving it unset refuses the install |
+
+An engine already on `PATH` (from Docker, Podman, k3s or a distro package) is
+reused rather than replaced, and a host whose `config.toml` already names a
+runtime gets no engine installed and no runtime override at create time.
 
 ### Collection Settings
 

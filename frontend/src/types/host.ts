@@ -20,6 +20,18 @@ export interface SwarmInfo {
   is_manager: boolean;
 }
 
+/**
+ * The agent's own verdict on whether containerd could be installed on its host.
+ * Absent from agents older than the containerd bootstrap; the UI must then offer
+ * nothing.
+ */
+export interface RuntimeInstallStatus {
+  base_metal?: boolean;
+  containerd_found?: boolean;
+  can_install?: boolean;
+  reason?: string;
+}
+
 export interface HostInfo {
   hostname?: string;
   os?: string;
@@ -36,6 +48,7 @@ export interface HostInfo {
   namespaces?: string[];
   swarm?: SwarmInfo;
   cluster_name?: string;
+  runtime_install?: RuntimeInstallStatus;
 }
 
 export interface Host {

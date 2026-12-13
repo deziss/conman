@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"sync"
 	"time"
+
+	"conman-agent/internal/paths"
 )
 
 var stackNameRe = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
@@ -122,18 +124,11 @@ func ResolveStorageDir() string {
 		return filepath.Join(custom, "stacks")
 	}
 
-	// If root, use standard FHS location /var/lib/conman/stacks
-	if os.Geteuid() == 0 {
-		return "/var/lib/conman/stacks"
-	}
-
-	// For rootless or developer environments, use ~/.config/conman/stacks
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		return filepath.Join(home, ".config", "conman", "stacks")
-	}
-
-	// Fallback to /tmp/conman-stacks if no user home
-	return "/tmp/conman-stacks"
+	// One root for every privilege level. The previous Geteuid()==0 branch chose
+	// the *user* path on Windows, where Geteuid is -1, so a service-run agent
+	// stored stacks in the service account's profile and lost them on the next
+	// logon. internal/paths is the single table of host directories.
+	return paths.StacksDir()
 }
 
 // NewStorage returns a Storage instance rooted at baseDir.

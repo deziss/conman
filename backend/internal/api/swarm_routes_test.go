@@ -14,8 +14,8 @@ import (
 	"conman-backend/internal/middleware"
 	"conman-backend/internal/models"
 
+	"github.com/glebarez/sqlite"
 	"github.com/go-chi/chi/v5"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
 

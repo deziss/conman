@@ -23,10 +23,12 @@ npm install --legacy-peer-deps 2>/dev/null
 npm run build
 echo "Frontend built: $(du -sh dist | cut -f1)"
 
-# 2. Build backend (with CGO for SQLite)
+# 2. Build backend. CGO stays off: the SQLite driver is the pure-Go
+# github.com/glebarez/sqlite, so no C toolchain is needed and one build host can
+# produce binaries for every supported OS.
 echo "--- Building conman-server ---"
 cd "$PROJECT_DIR/backend"
-CGO_ENABLED=1 GOOS=linux go build \
+CGO_ENABLED=0 GOOS=linux go build \
     -ldflags="-s -w -X conman-backend/internal/buildinfo.Version=${VERSION}" \
     -trimpath \
     -o "$DIST_DIR/conman-server" \
@@ -42,6 +44,29 @@ CGO_ENABLED=0 GOOS=linux go build \
     -o "$DIST_DIR/conman-agent" \
     ./cmd/agent
 echo "Agent binary: $(du -sh "$DIST_DIR/conman-agent" | cut -f1)"
+
+# 3b. Windows binaries. nfpm only emits .deb/.rpm, so the Windows artefact is a
+# plain zip of the two executables. CGO must stay off here: a cgo SQLite driver
+# would need an MSVC toolchain on the build host. Neither is a Windows service
+# yet, so the README documents Task Scheduler / NSSM for autostart.
+echo "--- Building Windows binaries ---"
+for pair in "backend:conman-server:./cmd/server:conman-backend" "agent:conman-agent:./cmd/agent:conman-agent"; do
+    mod="${pair%%:*}"; rest="${pair#*:}"
+    bin="${rest%%:*}"; rest="${rest#*:}"
+    pkg="${rest%%:*}"; gomod="${rest#*:}"
+    cd "$PROJECT_DIR/$mod"
+    CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build \
+        -ldflags="-s -w -X ${gomod}/internal/buildinfo.Version=${VERSION}" \
+        -trimpath \
+        -o "$DIST_DIR/$bin.exe" \
+        "$pkg"
+    echo "Windows binary: $bin.exe ($(du -sh "$DIST_DIR/$bin.exe" | cut -f1))"
+done
+cd "$DIST_DIR"
+rm -f "conman-${VERSION}-windows-amd64.zip"
+zip -q "conman-${VERSION}-windows-amd64.zip" conman-server.exe conman-agent.exe
+rm -f conman-server.exe conman-agent.exe
+echo "Windows archive: conman-${VERSION}-windows-amd64.zip"
 
 # 4. Check for nfpm
 if ! command -v nfpm &>/dev/null; then

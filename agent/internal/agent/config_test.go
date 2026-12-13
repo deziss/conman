@@ -1,6 +1,9 @@
 package agent
 
-import "testing"
+import (
+	"runtime"
+	"testing"
+)
 
 // TestLoadConfigContainerdSocketDefault checks RUNTIME_TYPE=containerd with no
 // socket dials the standard containerd socket, and CLUSTER_NAME reaches the config.
@@ -19,8 +22,16 @@ func TestLoadConfigContainerdSocketDefault(t *testing.T) {
 	if cfg.RuntimeType != "containerd" {
 		t.Fatalf("RuntimeType = %q", cfg.RuntimeType)
 	}
-	if cfg.RuntimeSocketPath != "/run/containerd/containerd.sock" {
-		t.Fatalf("RuntimeSocketPath = %q, want /run/containerd/containerd.sock", cfg.RuntimeSocketPath)
+	// RUNTIME_TYPE=containerd must dial containerd's own endpoint on every OS,
+	// never another engine's socket. The endpoints are pinned as literals (rather
+	// than read back from internal/paths) so a wrong default fails here; the
+	// Windows one is containerd's named pipe in the npipe URL form its dialer wants.
+	want := "/run/containerd/containerd.sock"
+	if runtime.GOOS == "windows" {
+		want = "npipe:////./pipe/containerd-containerd"
+	}
+	if cfg.RuntimeSocketPath != want {
+		t.Fatalf("RuntimeSocketPath = %q, want %q", cfg.RuntimeSocketPath, want)
 	}
 	if cfg.ClusterName != "edge-1" {
 		t.Fatalf("ClusterName = %q, want edge-1", cfg.ClusterName)

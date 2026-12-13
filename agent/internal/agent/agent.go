@@ -399,6 +399,10 @@ func (a *Agent) scrapeHandler() http.Handler {
 
 	mux.HandleFunc("/api/system/df", a.handleSystemDF)
 	mux.HandleFunc("/api/system/prune", a.handleSystemPrune)
+	// containerd bootstrap. Status is read-only; setup streams NDJSON progress
+	// and is gated on an operator opt-in plus a base-metal verdict.
+	mux.HandleFunc("/api/system/containerd/status", a.handleContainerdStatus)
+	mux.HandleFunc("/api/system/containerd/setup", a.handleContainerdSetup)
 	mux.HandleFunc("/api/containers/prune", a.handlePruneContainers)
 	mux.HandleFunc("/api/images/prune", a.handlePruneImages)
 	mux.HandleFunc("/api/volumes/prune", a.handlePruneVolumes)

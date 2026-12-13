@@ -708,6 +708,10 @@ func (scanCapableRuntime) Capabilities(context.Context) map[string]protocol.Capa
 }
 
 func TestScanImageRejectsMutableTrivyImage(t *testing.T) {
+	// The container-based scan path is only taken when a docker CLI exists, so
+	// stub one: without it the handler correctly prefers the host trivy binary
+	// and this check is never reached.
+	fakeDockerOnPath(t)
 	a := &Agent{cfg: &Config{TrivyImage: "aquasec/trivy:latest"}, runtime: scanCapableRuntime{}}
 	req := httptest.NewRequest(http.MethodGet, "/api/images/scan?image=target", nil)
 	recorder := httptest.NewRecorder()

@@ -5,24 +5,34 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+
+	"conman-agent/internal/hostenv"
+	"conman-agent/internal/paths"
 )
 
 // DefaultHostBinDir is where a containerized agent stages its own executable
 // for containerd. It must be a bind mount of a host directory, because containerd
 // executes the log driver in the host mount namespace.
-const DefaultHostBinDir = "/var/lib/conman-agent/bin"
+var DefaultHostBinDir = paths.HostBinDir()
 
 // binaryName is the staged file name.
 const binaryName = "conman-agent"
 
-// InContainer reports whether the agent runs inside a container: /.dockerenv is
-// present, or the operator set CONMAN_AGENT_HOST_BIN_DIR explicitly.
+// InContainer reports whether the agent's binary has to be staged into a host
+// directory before containerd can execute it.
+//
+// CONMAN_AGENT_HOST_BIN_DIR is an explicit instruction ("stage into this host
+// dir") and always wins. Otherwise this defers to internal/hostenv, which is the
+// single source of truth for "am I in a container": it follows systemd's
+// detect_container() precedence on Linux and, on Windows, only reports a
+// container on real kubernetes evidence. The old /.dockerenv-only check was
+// both too eager (the file can be baked into an image) and too blind (it never
+// exists on Windows).
 func InContainer() bool {
 	if os.Getenv("CONMAN_AGENT_HOST_BIN_DIR") != "" {
 		return true
 	}
-	_, err := os.Stat("/.dockerenv")
-	return err == nil
+	return hostenv.InContainer()
 }
 
 // StageLogDriver returns the path containerd should execute for conman's log

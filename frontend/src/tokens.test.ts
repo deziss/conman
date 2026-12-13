@@ -117,6 +117,7 @@ describe('design tokens: structure', () => {
       '--runtime-containerd',
       '--runtime-podman',
       '--runtime-docker',
+      '--runtime-kiri',
       '--bg-scrim',
       '--text-on-accent',
     ];
@@ -215,6 +216,7 @@ describe('design tokens: non-text UI contrast', () => {
       ['containerd badge', '--runtime-containerd', '--bg-canvas'],
       ['podman badge', '--runtime-podman', '--bg-canvas'],
       ['docker badge', '--runtime-docker', '--bg-canvas'],
+      ['kiri badge', '--runtime-kiri', '--bg-canvas'],
     ];
 
     it.each(pairs)(`%s stays >= 3:1 (${mode})`, (_label, fgTok, bgTok) => {
@@ -242,6 +244,11 @@ describe('design tokens: accents and status stay distinguishable', () => {
       ['--runtime-docker', '--accent-secondary'],
       ['--runtime-containerd', '--runtime-podman'],
       ['--runtime-docker', '--runtime-containerd'],
+      // Kiri is Docker-API compatible but must never share Docker's blue: in a
+      // mixed fleet the badge is the only thing saying which engine a host runs.
+      ['--runtime-kiri', '--runtime-docker'],
+      ['--runtime-kiri', '--runtime-containerd'],
+      ['--runtime-kiri', '--runtime-podman'],
     ];
 
     it.each(mustDiffer)(`%s vs %s differ by >= 15 degrees (${mode})`, (aTok, bTok) => {

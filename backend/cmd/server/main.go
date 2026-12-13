@@ -32,12 +32,12 @@ import (
 
 	"conman-backend/internal/lease"
 	"conman-backend/internal/replicas"
+	"github.com/glebarez/sqlite"
 	"github.com/go-chi/chi/v5"
 	chiMiddleware "github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/driver/postgres"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
 
@@ -187,6 +187,11 @@ func main() {
 		}
 		log.Println("Connected to PostgreSQL database")
 	default:
+		// glebarez/sqlite is the pure-Go driver (modernc), so one CGO_ENABLED=0
+		// binary runs on Linux and Windows; gorm.io/driver/sqlite needs cgo and
+		// only links on a host with a C toolchain.
+		// DATABASE_URL pragmas use this driver's syntax: _pragma=busy_timeout(N),
+		// not mattn's _busy_timeout=N, which this driver accepts then ignores.
 		db, err = gorm.Open(sqlite.Open(config.AppConfig.DatabaseURL), &gorm.Config{})
 		if err != nil {
 			log.Fatal("Failed to connect to SQLite database:", err)

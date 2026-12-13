@@ -9,7 +9,7 @@ import (
 
 	"conman-backend/internal/models"
 
-	"gorm.io/driver/sqlite"
+	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
@@ -162,11 +162,25 @@ func TestHolderOfUnknownLease(t *testing.T) {
 // Two holders racing for a free lease on a file-backed database: exactly one
 // must win in every round, and neither may fail with a lock error (the busy
 // timeout in the DSN is what the production SQLite file relies on as well).
+//
+// The pragma is written in the pure-Go driver's syntax. The mattn-style
+// "?_busy_timeout=10000" is parsed without error and then ignored, which would
+// silently drop this test to the driver's 5s default instead of failing loudly.
 func TestContentionExactlyOneWinner(t *testing.T) {
-	dsn := "file:" + t.TempDir() + "/lease.db?_busy_timeout=10000"
+	dsn := "file:" + t.TempDir() + "/lease.db?_pragma=busy_timeout(10000)"
 	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	if err != nil {
 		t.Fatal(err)
+	}
+	// SQLite holds the file open for the life of the pool. Linux happily unlinks
+	// an open file so t.TempDir's cleanup passes either way; Windows refuses,
+	// so the pool must be closed before the temp dir is removed.
+	if sqlDB, poolErr := db.DB(); poolErr == nil {
+		t.Cleanup(func() {
+			if err := sqlDB.Close(); err != nil {
+				t.Errorf("close pool: %v", err)
+			}
+		})
 	}
 	if err := db.AutoMigrate(&models.ControllerLease{}); err != nil {
 		t.Fatal(err)

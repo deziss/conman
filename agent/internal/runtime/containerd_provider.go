@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"conman-agent/internal/paths"
 	"conman-agent/pkg/protocol"
 
 	containerd "github.com/containerd/containerd/v2/client"
@@ -20,15 +21,18 @@ import (
 )
 
 // DefaultContainerdSocket is used when RUNTIME_TYPE=containerd has no socket.
-const DefaultContainerdSocket = "/run/containerd/containerd.sock"
+// On Windows containerd serves a named pipe, not a unix socket, and containerd's
+// own dialer strips the npipe:// scheme before calling DialPipe.
+var DefaultContainerdSocket = paths.ContainerdSocket()
 
 // DefaultContainerdFIFODir holds the FIFOs used by exec sessions. It must be
-// bind-mounted when the agent runs in a container.
-const DefaultContainerdFIFODir = "/run/containerd/fifo"
+// bind-mounted when the agent runs in a container. Empty on Windows, where
+// containerd's cio uses named pipes and ignores the directory.
+var DefaultContainerdFIFODir = paths.FIFODir()
 
 // DefaultLogDir is where conman's own binary:// log driver writes json-file
 // logs (CONMAN_AGENT_LOG_DIR).
-const DefaultLogDir = "/var/lib/conman-agent/logs"
+var DefaultLogDir = paths.LogDir()
 
 // Kubernetes container-operation policies (K8S_CONTAINER_OPS).
 const (

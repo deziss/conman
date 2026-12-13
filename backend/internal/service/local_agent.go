@@ -92,15 +92,17 @@ func DetectAndRegisterLocalAgent(db *gorm.DB, registrar LocalAgentRegistrar) {
 }
 
 // localRegistrationAllowed reports whether the server may auto-register the
-// host it runs on. Only Docker is registered: the server reaches the local
-// runtime through its own client, and the containerd and Podman paths have no
+// host it runs on. Docker and Kiri are registered: both are reached through the
+// server's own Docker-API client, and Kiri implements the Docker Engine API, so
+// the local path works for it unchanged. The containerd and Podman paths have no
 // server-side client, so an auto-registered host would show an empty or
 // misleading inventory. Those hosts need an agent, which is the supported path.
 func localRegistrationAllowed(runtimeType string) (bool, string) {
-	if runtimeType == "docker" {
+	switch runtimeType {
+	case "docker", "kiri":
 		return true, ""
 	}
-	return false, fmt.Sprintf("auto-registration is Docker-only; run a conman agent on this host to manage %s", runtimeType)
+	return false, fmt.Sprintf("auto-registration is limited to Docker-API runtimes; run a conman agent on this host to manage %s", runtimeType)
 }
 
 func detectLocalRuntime() (runtimeType string, socketPath string) {
@@ -109,6 +111,11 @@ func detectLocalRuntime() (runtimeType string, socketPath string) {
 	}
 	if _, err := os.Stat("/run/podman/podman.sock"); err == nil {
 		return "podman", "/run/podman/podman.sock"
+	}
+	// Kiri is identified by its own socket only: its Docker-compatible pipe is
+	// never probed, because Kiri releases \\.\pipe\docker_engine to Docker Desktop.
+	if _, err := os.Stat("/run/kiri/docker.sock"); err == nil {
+		return "kiri", "/run/kiri/docker.sock"
 	}
 	if _, err := os.Stat("/run/containerd/containerd.sock"); err == nil {
 		return "containerd", "/run/containerd/containerd.sock"

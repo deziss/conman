@@ -243,7 +243,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc
           VERSION="${VERSION#v}" ./packaging/build-packages.sh
-          ls -l dist/*.deb dist/*.rpm
+          # The Windows zip must be listed here too: publish-release.sh receives
+          # an explicit file list, so an artefact missing from it is silently not
+          # attached while the run stays green.
+          ls -l dist/*.deb dist/*.rpm dist/*-windows-amd64.zip
 
       # Notes come from CHANGELOG.md and the release is published, not drafted.
       #
@@ -274,4 +277,4 @@ jobs:
             VERSION="${GITHUB_REF_NAME#v}"
           fi
           [ -n "$VERSION" ] || { echo "::error::could not determine the version"; exit 1; }
-          bash scripts/publish-release.sh "$VERSION" dist/*.deb dist/*.rpm
+          bash scripts/publish-release.sh "$VERSION" dist/*.deb dist/*.rpm dist/*-windows-amd64.zip
