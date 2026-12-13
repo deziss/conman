@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 )
 
@@ -207,41 +208,154 @@ func SafeRelativePath(raw string) (string, error) {
 	return strings.Join(out, "/"), nil
 }
 
-// EnsureContained returns abs verified to sit inside root. Both must be
-// absolute and this performs no filesystem access, so it is the cheap gate run
-// before any syscall.
+// canonicalPath returns p resolved as far as the filesystem allows: symlinks
+// followed, and every component spelled the way the directory entry spells it.
+// A path that does not exist yet is not an error - its deepest existing ancestor
+// is resolved and the remainder re-appended, because "the target of a push" and
+// "a stack directory on first use" are legitimately absent and must still
+// compare equal to their own parent.
+//
+// The canonical spelling matters beyond tidiness. On Windows the same directory
+// has at least two spellings - the 8.3 short name the shell and %TEMP% hand out
+// ("C:\Users\RUNNER~1") and the long name the filesystem reports
+// ("C:\Users\runneradmin") - and comparing them as strings says a directory is
+// not inside itself. Every containment check canonicalizes before giving up.
+func canonicalPath(p string) (string, error) {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return "", err
+	}
+	abs = filepath.Clean(abs)
+	if real, rerr := resolveReal(abs); rerr == nil {
+		return real, nil
+	} else if !os.IsNotExist(rerr) {
+		return "", rerr
+	}
+
+	// The leaf (or a directory above it) is missing. Peel components off the end
+	// until something resolves, then put the missing tail back.
+	var tail []string
+	cur := abs
+	for {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return abs, nil
+		}
+		tail = append([]string{filepath.Base(cur)}, tail...)
+		cur = parent
+		real, rerr := resolveReal(cur)
+		if rerr == nil {
+			return filepath.Join(append([]string{real}, tail...)...), nil
+		}
+		if !os.IsNotExist(rerr) {
+			return abs, nil
+		}
+	}
+}
+
+// resolveReal is EvalSymlinks made absolute, so callers never compare a
+// relative resolution against an absolute path.
+func resolveReal(abs string) (string, error) {
+	real, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(real) {
+		if real, err = filepath.Abs(real); err != nil {
+			return "", err
+		}
+	}
+	return filepath.Clean(real), nil
+}
+
+// pathEqual reports whether two cleaned absolute paths name the same location.
+// Windows path comparison is case-insensitive; POSIX is not.
+func pathEqual(a, b string) bool {
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
+// pathInside reports whether abs equals root or sits below it. The separator in
+// the prefix is what stops "/srv/stacks-evil" counting as inside "/srv/stacks".
+func pathInside(root, abs string) bool {
+	if pathEqual(abs, root) {
+		return true
+	}
+	prefix := root + string(filepath.Separator)
+	if runtime.GOOS == "windows" {
+		return len(abs) > len(prefix) && strings.EqualFold(abs[:len(prefix)], prefix)
+	}
+	return strings.HasPrefix(abs, prefix)
+}
+
+// EnsureContained returns abs verified to sit inside root, keeping the spelling
+// it was given. Both must be absolute.
+//
+// The check is lexical, which is the cheap gate every caller wants and costs no
+// syscalls. When that check *fails* it is re-run on canonical spellings, because
+// a lexical miss has two innocent causes besides a real escape: Windows spells
+// one directory two ways, and a symlink along root's own path changes its
+// spelling. Those are re-checked properly rather than refused, since rejecting
+// them would break legitimate paths - see canonicalPath.
 func EnsureContained(root, abs string) (string, error) {
 	if !filepath.IsAbs(abs) || !filepath.IsAbs(root) {
 		return "", fmt.Errorf("containment check needs absolute paths")
 	}
 	rootClean := filepath.Clean(root)
 	absClean := filepath.Clean(abs)
-	if absClean != rootClean && !strings.HasPrefix(absClean, rootClean+string(filepath.Separator)) {
-		return "", fmt.Errorf("path %q escapes %q", absClean, rootClean)
+	if pathInside(rootClean, absClean) {
+		return absClean, nil
 	}
-	return absClean, nil
+	rootReal, r1 := canonicalPath(rootClean)
+	absReal, r2 := canonicalPath(absClean)
+	if r1 == nil && r2 == nil && pathInside(rootReal, absReal) {
+		return absClean, nil
+	}
+	return "", fmt.Errorf("path %q escapes %q", absClean, rootClean)
 }
 
-// ResolveContained resolves root's real path, appends the validated rel, and
-// re-checks containment against the resolved root. Resolving root first is what
-// stops root itself being a symlink to somewhere sensitive.
+// ResolveContained appends the validated rel to root and returns it spelled the
+// way the caller spelled root, refusing a result that leaves root's real
+// location.
+//
+// The spelling is the point. Callers put the answer straight into a compose argv
+// beside paths they built from the same root themselves, so answering with the
+// resolved spelling for the overrides while the base manifest keeps the
+// caller's spelling hands the runtime two names for one directory. On Windows
+// that is not hypothetical: %TEMP% and cmd hand out 8.3 forms, so a host whose
+// profile path is long enough really does get C:\Users\RUNNER~1\... and
+// C:\Users\runneradmin\... in one command line, and compose derives its project
+// name and build contexts from whichever spelling it is looking at.
+//
+// Containment is checked against root's canonical path, so root itself being a
+// symlink to somewhere sensitive cannot widen what is reachable. A symlink
+// *below* root is deliberately not policed here - a stack file that happens to
+// be a link is replaced rather than refused, and the caller that is about to
+// write validates its own parent chain (see ExtraTxn.containedTarget).
 func ResolveContained(root, rel string) (string, error) {
 	safe, err := SafeRelativePath(rel)
 	if err != nil {
 		return "", err
 	}
-	rootReal, err := filepath.EvalSymlinks(root)
+	rootClean, err := filepath.Abs(root)
 	if err != nil {
-		// root legitimately does not exist yet on first use.
-		if !os.IsNotExist(err) {
-			return "", err
-		}
-		rootReal = filepath.Clean(root)
-	} else if !filepath.IsAbs(rootReal) {
-		if rootReal, err = filepath.Abs(rootReal); err != nil {
-			return "", err
-		}
+		return "", err
 	}
-	target := filepath.Join(rootReal, filepath.FromSlash(safe))
-	return EnsureContained(rootReal, target)
+	rootClean = filepath.Clean(rootClean)
+	rootReal, err := canonicalPath(rootClean)
+	if err != nil && !os.IsNotExist(err) {
+		return "", err
+	}
+	// SafeRelativePath refuses ".." and absolute paths, so target can only leave
+	// rootClean through the filesystem: a symlink in root's own path, which
+	// rootReal accounts for, or one below root, which this function's callers
+	// handle. Answering in the caller's spelling is what keeps a resolved set of
+	// siblings agreeing with each other.
+	target := filepath.Clean(filepath.Join(rootClean, filepath.FromSlash(safe)))
+	if _, err := EnsureContained(rootReal, target); err != nil {
+		return "", err
+	}
+	return target, nil
 }
