@@ -132,6 +132,35 @@ func TestContainmentAcrossShortAndLongSpellings(t *testing.T) {
 	}
 }
 
+// The two spellings must be judged by the same rule: whichever way the root
+// arrives, a path in it is contained and a path outside it is not. A symlinked
+// stack file is the interesting case and TestResolveContainedLeavesSymlinkedLeafToTheCaller
+// covers it, but os.Symlink needs privileges, so on a runner without them the
+// guard for that is the extra_files suite, which does exercise it.
+func TestBothSpellingsAgreeOnContainment(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "SomeLongStackDirectoryName")
+	other := filepath.Join(t.TempDir(), "SomeLongOtherDirectoryName")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(other, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	inside := filepath.Join(root, "app.env")
+	outside := filepath.Join(other, "app.env")
+	for _, r := range []string{root, shortPathOf(t, root)} {
+		if r == "" {
+			continue
+		}
+		if _, err := EnsureContained(r, inside); err != nil {
+			t.Errorf("EnsureContained(%q, %q): %v", r, inside, err)
+		}
+		if _, err := EnsureContained(r, outside); err == nil {
+			t.Errorf("EnsureContained(%q, %q) accepted a path outside the root", r, outside)
+		}
+	}
+}
+
 // The short form must not become a way out: a directory genuinely outside the
 // root is refused whichever spelling it arrives in.
 func TestShortNamesCannotEscapeTheRoot(t *testing.T) {

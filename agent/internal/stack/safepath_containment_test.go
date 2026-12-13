@@ -120,6 +120,38 @@ func TestEnsureContainedRefusesSiblingWithSharedPrefix(t *testing.T) {
 	}
 }
 
+// canonicalContainer resolves the directory and hands the leaf back untouched.
+// That split is the whole contract: resolving the leaf as well would let a
+// symlinked stack file decide where it lives, and the callers here replace such
+// a link rather than follow it.
+func TestCanonicalContainerKeepsTheLeaf(t *testing.T) {
+	base := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(base, "stack"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got, err := canonicalContainer(filepath.Join(base, "stack", "app.env"))
+	if err != nil {
+		t.Fatalf("canonicalContainer: %v", err)
+	}
+	if want := filepath.Join(base, "stack", "app.env"); got != want {
+		t.Errorf("canonicalContainer = %q, want %q", got, want)
+	}
+	// A missing leaf is as much a part of the directory's contents as one that
+	// exists yet, so the name still has to survive.
+	got, err = canonicalContainer(filepath.Join(base, "stack", "not", "there.yaml"))
+	if err != nil {
+		t.Fatalf("canonicalContainer on a missing path: %v", err)
+	}
+	if want := filepath.Join(base, "stack", "not", "there.yaml"); got != want {
+		t.Errorf("canonicalContainer = %q, want %q", got, want)
+	}
+	// The volume root has no directory to resolve, and must not lose its name.
+	root := filepath.VolumeName(filepath.Clean(base)) + string(filepath.Separator)
+	if got, err := canonicalContainer(root); err != nil || got != filepath.Clean(root) {
+		t.Errorf("canonicalContainer(%q) = %q, %v", root, got, err)
+	}
+}
+
 // Stacks are created before their directory exists and pushes target
 // repositories that are not there yet, so a missing leaf must resolve through
 // its nearest existing ancestor rather than erroring.

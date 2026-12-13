@@ -253,6 +253,33 @@ func canonicalPath(p string) (string, error) {
 	}
 }
 
+// canonicalContainer resolves every component of p except the last one and puts
+// the last name back.
+//
+// Containment is a statement about the directory a path sits in, so that is what
+// gets resolved. Resolving the leaf too would let a symlinked stack file decide
+// where it lives, and the callers here deliberately *replace* such a link rather
+// than write through it (ExtraTxn.containedTarget resolves the parent precisely
+// so that it can). Symlinks anywhere above the leaf are still followed, which is
+// the escape worth refusing: "link/passwd" with link pointing at /etc never
+// reaches this function's answer, because /etc is the parent.
+func canonicalContainer(p string) (string, error) {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return "", err
+	}
+	abs = filepath.Clean(abs)
+	parent := filepath.Dir(abs)
+	if parent == abs {
+		return abs, nil
+	}
+	realParent, err := canonicalPath(parent)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(realParent, filepath.Base(abs)), nil
+}
+
 // resolveReal is EvalSymlinks made absolute, so callers never compare a
 // relative resolution against an absolute path.
 func resolveReal(abs string) (string, error) {
@@ -299,6 +326,11 @@ func pathInside(root, abs string) bool {
 // one directory two ways, and a symlink along root's own path changes its
 // spelling. Those are re-checked properly rather than refused, since rejecting
 // them would break legitimate paths - see canonicalPath.
+//
+// abs is canonicalized component-wise but not at the leaf (see
+// canonicalContainer): a stack file that is itself a symlink must not be able to
+// move itself out of the stack directory by being asked about, and replacing
+// such a link rather than following it is the caller's job.
 func EnsureContained(root, abs string) (string, error) {
 	if !filepath.IsAbs(abs) || !filepath.IsAbs(root) {
 		return "", fmt.Errorf("containment check needs absolute paths")
@@ -308,9 +340,14 @@ func EnsureContained(root, abs string) (string, error) {
 	if pathInside(rootClean, absClean) {
 		return absClean, nil
 	}
-	rootReal, r1 := canonicalPath(rootClean)
-	absReal, r2 := canonicalPath(absClean)
-	if r1 == nil && r2 == nil && pathInside(rootReal, absReal) {
+	// root is a directory, so resolving it fully is correct; abs may be a file,
+	// and whether abs is contained is a property of the directory it sits in.
+	// A short leaf name still passes, because only the prefix is compared.
+	rootReal, err := canonicalPath(rootClean)
+	if err != nil {
+		return "", fmt.Errorf("path %q escapes %q: %w", absClean, rootClean, err)
+	}
+	if absDirForm, err := canonicalContainer(absClean); err == nil && pathInside(rootReal, absDirForm) {
 		return absClean, nil
 	}
 	return "", fmt.Errorf("path %q escapes %q", absClean, rootClean)
