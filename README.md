@@ -2,7 +2,7 @@
 
 # Conman
 
-**One dashboard for every container host you run — Docker, Podman, and containerd.**
+**One dashboard for every container host you run — Docker, Podman, Kiri, and containerd.**
 
 No Kubernetes. No account required to run it. Nothing leaves your network unless you configure it to.
 
@@ -16,7 +16,7 @@ No Kubernetes. No account required to run it. Nothing leaves your network unless
 
 ![Conman dashboard showing four hosts with live CPU, memory, and disk usage, above 24-hour history charts for the selected host](docs/images/dashboard.png)
 
-*Screenshots below are from v2.4.0 and show a test fleet, not your data.*
+*Screenshots below are from v2.5.0 and show a test fleet, not your data.*
 
 </div>
 
@@ -52,7 +52,7 @@ ConMan is worse.
 | | **Conman** | Portainer CE | Komodo |
 |---|---|---|---|
 | Licence | AGPL-3.0 | Zlib | GPL-3.0 |
-| Container engines | Docker, Podman, and raw `containerd` | Docker, Swarm, Podman, Kubernetes, ACI | Docker; Podman via a `podman`→`docker` alias |
+| Container engines | Docker, Podman, Kiri, and raw `containerd` | Docker, Swarm, Podman, Kubernetes, ACI | Docker; Podman via a `podman`→`docker` alias |
 | Kubernetes | No — monitors containers, does not schedule pods | Yes | No (it deploys to hosts) |
 | Built for | Fleets of plain hosts, including networks with no internet | One product line, many environment types | Building and deploying your own software to many servers |
 | Runs fully offline | Yes — no outbound calls until you configure one, and Trivy can scan from a seeded DB (`CONMAN_TRIVY_OFFLINE`). Enumerated in [docs/SECURITY.md](docs/SECURITY.md) | Registry/template traffic; verify against their docs | Registry/image-check traffic; verify against their docs |
@@ -81,7 +81,7 @@ mTLS between agent and server, no SSO, no image signing, and no management opera
 | | |
 |---|---|
 | **Multi-host fleet view** | Every agent reports CPU, memory, and disk in near real time. Switch hosts from one dropdown. |
-| **Three runtimes detected, two fully managed** | Agents auto-detect Docker, Podman (including rootless), or containerd (namespace-aware) at startup. Docker and Podman-over-its-API-socket get the full lifecycle; containerd has native lifecycle, logs, exec, stats, events, file browsing, networks, volumes, image pulls and update checks, with create and compose going through the host `nerdctl` — see [runtime support](#runtime-support). |
+| **Four runtimes detected, two fully managed** | Agents auto-detect Docker, Podman (including rootless), Kiri, or containerd (namespace-aware) at startup. Kiri speaks the Docker API, so it gets Docker's feature set minus Swarm. Docker and Podman-over-its-API-socket get the full lifecycle; containerd has native lifecycle, logs, exec, stats, events, file browsing, networks, volumes, image pulls and update checks, with create and compose going through the host `nerdctl` — see [runtime support](#runtime-support). |
 | **Full container lifecycle** | Start, stop, restart, kill, remove, and prune. Inspect config, browse the filesystem, and upload or download files. |
 | **Live logs and terminal** | Streaming logs with search and structured parsing, plus a real `xterm.js` shell into any running container. |
 | **Images, networks, volumes** | Pull, tag, and prune images; inspect networks and IPAM config; see volume sizes and what references them. |
@@ -134,7 +134,16 @@ actual matrix, read off the runtime implementations.
 | GPU metrics (NVIDIA) | host and per container | host and per container | host only | host only |
 | Build cache and volume sizes | yes | yes | **no** | **no** |
 
-Two things to take away:
+Three things to take away:
+
+**Kiri is Docker's feature set, minus Swarm.** Kiri (libracoder/kiri) serves the
+Docker Engine API, so the agent talks to it with the Docker client and the matrix
+below reads as the Docker column. The one difference is Swarm: Kiri has no Swarm, so
+service actions are reported as unsupported. The host is still labelled `kiri`, not
+`docker`, so the badge and capabilities match what is actually there. On Linux the
+agent finds it on `/run/kiri/docker.sock` (or `$HOME/.kiri/run/docker.sock`); on
+Windows on `\\.\pipe\kiri` — never on `\\.\pipe\docker_engine`, which Kiri hands back
+to Docker Desktop.
 
 **Podman works well over its API socket and poorly in CLI mode.** The default
 path uses Podman's Docker-compatible socket (`/run/user/1000/podman/podman.sock`
@@ -303,6 +312,32 @@ Packages are amd64 only, and tags up to `v1.5.0` shipped container images withou
 </details>
 
 <details>
+<summary><strong>Windows</strong></summary>
+
+Both the server and the agent run natively on Windows amd64. Neither needs a C toolchain or a container: the SQLite driver is pure Go, so one `CGO_ENABLED=0` build covers every platform.
+
+```powershell
+# Download the Windows archive from the latest release
+$ver = (Invoke-RestMethod https://api.github.com/repos/deziss/conman/releases/latest).tag_name.TrimStart("v")
+Invoke-WebRequest "https://github.com/deziss/conman/releases/download/v$ver/conman-$ver-windows-amd64.zip" -OutFile conman.zip
+Expand-Archive conman.zip -DestinationPath C:\conman
+
+$env:SECRET_KEY    = -join ((48..57)+(97..122) | Get-Random -Count 48)
+$env:MASTER_API_KEY = -join ((48..57)+(97..122) | Get-Random -Count 40)
+$env:ADMIN_PASSWORD = Read-Host "Admin password (16+ chars, 3 character classes)" -AsSecureString | ConvertFrom-SecureString -AsPlainText
+$env:AGENT_TOKEN   = -join ((48..57)+(97..122) | Get-Random -Count 40)
+C:\conman\conman-server.exe
+```
+
+State lives under `%ProgramData%\conman` and `%ProgramData%\conman-agent`. There is no native Windows service yet: register the executable with **Task Scheduler** (run whether user is logged on or not) or **NSSM** if you want service-manager integration and console-output capture.
+
+The agent manages whatever engine is present — Docker Desktop, Podman, Kiri or containerd — and reaches it over the named pipe rather than a unix socket, so `RUNTIME_TYPE` usually needs nothing. Set it only to force one.
+
+Two things genuinely do not work on Windows containerd, and the agent reports them as unsupported rather than approximating them: browsing/reading/writing files inside a container (needs `/proc` and `O_NOFOLLOW` directory handles), and POSIX signals beyond `KILL`/`TERM`/`INT`. Container CPU and network percentages are also absent, because those come from `/proc` and the cgroup metrics the Linux shim produces.
+
+</details>
+
+<details>
 <summary><strong>PostgreSQL with horizontal scaling</strong></summary>
 
 SQLite is fine for a handful of hosts. For larger fleets, run PostgreSQL and scale the backend behind Kong:
@@ -349,6 +384,7 @@ The agent probes for a runtime socket at startup. Set `RUNTIME_TYPE` to pin one 
 |---------|----------------|-------|
 | Docker | `/var/run/docker.sock` | Full feature support |
 | Podman | `/run/podman/podman.sock` | API and CLI modes, rootless supported |
+| Kiri | `/run/kiri/docker.sock` (`\\.\pipe\kiri` on Windows) | Speaks the Docker Engine API, so it gets Docker's feature set. Labelled `kiri`, not `docker`, and Swarm is reported unsupported because Kiri has none |
 | containerd | `/run/containerd/containerd.sock` | Native gRPC, namespace-aware. Auto-detection also probes `/run/k3s/containerd/containerd.sock` |
 
 ```bash
@@ -361,6 +397,30 @@ K8S_CONTAINER_OPS=ops                # or observe: read-only for kubelet-owned c
 The agent needs `pid: host`, `CAP_SYS_PTRACE` and an unconfined AppArmor profile
 when containerized; see [INSTALLATION.md](docs/INSTALLATION.md#containerd-agent-requirements)
 and [SECURITY.md](docs/SECURITY.md#containerd-agent-is-node-root).
+
+### No engine installed yet
+
+On a bare-metal host with no container engine, the agent can install one —
+`containerd` plus a small OCI runtime engine, both version-pinned and
+SHA-256-verified, from an action that is **off by default**
+(`CONMAN_CONTAINERD_BOOTSTRAP=true`).
+
+Containerd's own tarball ships `containerd-shim-runc-v2`, which `exec`s an engine
+binary it does not contain, so conman installs the engine too: [crun](https://github.com/containers/crun)
+by default (3.65 MB, `CONMAN_OCI_ENGINE=auto`) or `runc` if you prefer. Roughly a
+quarter of Docker Engine's disk footprint. An engine already on `PATH`, or a
+`config.toml` that already names a runtime, means conman installs nothing and
+overrides nothing — your choice wins.
+
+Windows is the honest limit: **Linux containers need kernel primitives NT does not
+have**, so every OCI engine is a Linux-only binary and no wrapper changes that.
+The Windows path installs containerd for **Windows containers**, which still need
+Pro/Enterprise (Home cannot), the `Containers` feature, build-matched base images,
+and often a reboot conman will not perform. Linux containers on Windows require a
+VM (WSL2/Hyper-V), which conman does not install.
+
+Details, verification behaviour, footprint numbers and air-gapped notes:
+[Installing containerd from conman](docs/containerd-bootstrap.md).
 
 ## Reports and history
 
@@ -558,6 +618,7 @@ CI (`.github/workflows/ci.yml`) runs the backend, agent, frontend, and release-t
 
 - [Installation guide](docs/INSTALLATION.md) — per-runtime setup, systemd, reverse proxies
 - [Configuration reference](docs/CONFIGURATION.md) — every environment variable
+- [Installing containerd from conman](docs/containerd-bootstrap.md) — the opt-in engine bootstrap: what it downloads and verifies, and what Windows can and cannot run
 - [Agent security configuration](agent/README.md) — agent listener TLS, transport pinning, trusted origins, pinned scanner image
 - [API reference](docs/API.md) — REST endpoints, auth, and agent protocol
 - [API keys and CI/CD](docs/API_KEYS.md) — creating `X-API-Key` credentials and using them in pipelines

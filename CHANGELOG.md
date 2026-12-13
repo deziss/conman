@@ -2,6 +2,50 @@
 
 All notable changes to the Conman project are documented in this file.
 
+## [2.5.0] - 2026-12-14
+
+<!-- release-title: Windows hosts, and hosts with no engine at all -->
+
+### Added
+
+- **The agent runs on Windows.** Not a best-effort build: the per-OS differences are handled where they live, and a `windows-latest` CI job runs `go vet` and the whole agent and backend suites natively so the port cannot rot.
+  - Endpoints: `npipe:////./pipe/docker_engine` and `npipe:////./pipe/containerd-containerd` are used instead of unix sockets, and `hostenv` / the config default to the paths that exist on the host rather than to `/run/...`.
+  - Build-tag splits, one file per behaviour: `containerd_files_unix.go` / `containerd_files_windows.go` for the container file browser, `signals_unix.go` / `signals_windows.go` for stop and kill, `stats_unix.go` / `stats_windows.go` for the `/proc` readers, and `tail_open_unix.go` / `tail_open_windows.go` for log tailing.
+  - **Log tailing no longer blocks the runtime's own log rotation.** Opening a container's log file on Windows without delete sharing holds the file open, so Docker cannot rotate it and the log grows until the disk fills. The Windows opener requests delete sharing and reopens on rotation.
+  - Paths, state directories and log locations are resolved per OS through `internal/paths`; nothing in the agent hardcodes a unix path any more.
+- **Kiri is a runtime option, like Docker, Podman and containerd.** Kiri speaks the Docker Engine API, so the agent reuses the Docker client and only relabels the host: the badge says `kiri` and Swarm capabilities are reported unavailable, because Kiri has no Swarm.
+  - Auto-detection looks for `/run/kiri/docker.sock` or `$HOME/.kiri/run/docker.sock` on Linux and `\\.\pipe\kiri` on Windows, ahead of containerd. `\\.\pipe\docker_engine` is deliberately *not* probed for Kiri: Kiri hands that pipe back to Docker Desktop, so probing it would mislabel a Docker Desktop host. Force it with `RUNTIME_TYPE=kiri`.
+- **Install containerd from conman, on bare metal only.** A host with no container engine can get one from the host page, with the plan and the progress streamed as NDJSON (`download` → `verify` → `extract` → `engine` → `service`). The tarball is pinned and its SHA-256 is checked before anything is written.
+  - Off by default: `CONMAN_CONTAINERD_BOOTSTRAP=true` is required, because this is new egress and a new root-level write path.
+  - **The action is only offered on bare metal.** `internal/hostenv` decides whether conman is running on the host or inside a container (cgroup ancestry, `/proc/1/comm`, `/run/.containerenv`, `KUBERNETES_SERVICE_HOST`, and a containerized-Docker check), and a container never sees the install option. Some Windows hosts cannot be decided from user-mode APIs, so `CONMAN_BASE_IS_METAL` forces the verdict; an unknown value fails closed and refuses the install.
+  - Nothing is rebooted. Where a reboot would be needed, the stream says so and stops with `409`.
+  - See the new [docs/containerd-bootstrap.md](docs/containerd-bootstrap.md) for exactly what is downloaded, verified and written.
+- **An inbuilt OCI runtime engine for hosts that have none.** This is the part the containerd install needed and did not have; see the fix below.
+  - **crun 1.31** is fetched, checksum-verified and installed by default, or **runc v1.6.0** with `CONMAN_OCI_ENGINE=runc`. An unrecognised value is an error rather than a silent fallback.
+  - An engine already on `PATH` (from Docker, Podman, k3s or a distro package) is reused, never replaced. A host whose `config.toml` already names a runtime gets no engine and no runtime override at create time, so conman never overrides an operator's choice.
+  - **Footprint.** containerd and its shim unpack to 50.43 MB, and adding crun makes 54.08 MB in total; the Docker Engine static bundle alone is 211.6 MB. Roughly a quarter of Docker's disk. crun is used at 3.65 MB compressed.
+  - On Windows no engine is installed and none is needed: Windows containers run through the OS Host Compute Service, and containerd's Windows shim talks to it. No OCI engine in existence (runc, crun, youki) publishes a Windows binary.
+
+### Fixed
+
+- **A containerd install could produce a daemon that could not start a container.** containerd's release archive ships `containerd`, `containerd-shim-runc-v2`, `ctr` and `containerd-stress` — and **no OCI engine**. The shim is only a ttrpc listener that `fork/exec`s one, so the install completed, `WaitEndpoint()` was satisfied, and the first `docker run` equivalent failed with `exec: runc: not found`. containerd's own `BUILDING.md` says runc "is required to run containerd"; the bootstrap had simply never checked. Setup now installs and records an engine, and the status endpoint reports `engine`, `engine_path` and `engine_note` so an engineless host is visible instead of merely broken.
+- **Naming the engine is not the same as using it, so it is now recorded.** Dropping `crun` on disk changes nothing: the runc-v2 shim execs the binary called `runc` unless `BinaryName` says otherwise. A setup run writes `/var/lib/conman-agent/oci-engine.json`, and container creation passes `WithRuntime(containerd.runc.v1.Options{BinaryName, SystemdCgroup})` from it. No marker, or a marker whose binary has since been deleted, falls back to the host default, which is the pre-feature behaviour.
+- **The cgroup driver is mirrored from the host, never inferred.** The first attempt asked "is systemd PID 1", which is wrong: systemd being init says nothing about which driver the operator pointed containerd at, and naming a runtime overrides `config.toml` for every container conman creates — so the guess would have *caused* the classic "containers will not start" on working hosts. `SystemdCgroup` is now read from an explicit `SystemdCgroup =` in the host's own config, absent meaning false, which is what `containerd config default` generates.
+- **The agent no longer advertises `container.stats` and `container.top` on Windows as native.** The capability matrix claimed them unconditionally while the Windows stats reader had no data source, so the UI offered graphs a host could never fill. The two capabilities are now reported per OS from what the platform can actually supply.
+- Version honesty in the engine marker: only an engine a setup run downloaded is recorded with the pinned version. Anything pre-existing on the host is recorded with an unknown version, because claiming someone else's build as ours survives into support conversations.
+
+### Changed
+
+- Capabilities that depend on the operating system are computed per OS instead of being written into one table, which is what let the stats claim above be wrong on one platform and right on the other.
+- Docs: `docs/containerd-bootstrap.md` is new, and `docs/CONFIGURATION.md` documents `RUNTIME_TYPE=kiri`, `CONMAN_CONTAINERD_BOOTSTRAP`, `CONMAN_OCI_ENGINE` and `CONMAN_BASE_IS_METAL`. `docs/SECURITY.md` covers the new egress and the new root-level write path.
+- `README.md` describes four runtimes and the containerd bootstrap, and the comparison table carries the new columns. The screenshots are regenerated by `npm run screens:readme`, so the agent version they show is the version being shipped.
+
+### Testing
+
+- A `windows-latest` CI job runs `go vet` and the agent and backend suites natively; a `cross-compile` job builds the agent and server for `windows`/`linux` × `amd64`/`arm64` with `CGO_ENABLED=0`. The cross-compile job exists to catch the specific mistake of adding a syscall-only import without a build tag or a `_windows` counterpart, which a Linux runner cannot see.
+- New unit packages: `internal/engine` (catalogue, pinning, selection, existing-engine detection), `internal/hostenv` (base-metal verdicts), `internal/installer` (plan, gate, engine steps, marker), plus per-OS capability tests and container-creation tests pinning the runtime options actually sent.
+- **Not covered by automation:** an end-to-end engine install needs a Linux host with no container engine, which no runner here is. The install plan, checksums, marker and runtime options are unit-tested and the archive contents were verified by downloading the real releases, but the first real install should be watched once.
+
 ## [2.4.0] - 2026-12-12
 
 ### Added
