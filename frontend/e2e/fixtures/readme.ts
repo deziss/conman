@@ -156,7 +156,7 @@ const buildHost = (spec: HostSpec): ReadmeHost => ({
   status: 'healthy',
   mode: 'push',
   runtime_type: spec.runtime,
-  agent_version: '2.5.1',
+  agent_version: '2.5.2',
   last_heartbeat: new Date().toISOString(),
   last_report: new Date().toISOString(),
   stats: spec.stats,

@@ -2,6 +2,16 @@
 
 All notable changes to the Conman project are documented in this file.
 
+## [2.5.2] - 2026-12-14
+
+<!-- release-title: a stack file that is a link stays in its stack -->
+
+### Fixed
+
+- **Replacing or removing a symlinked stack file no longer fails on Windows hosts that can create symlinks.** 2.5.1 fixed the short-name false refusal by canonicalizing both sides of a containment check before refusing it, and canonicalization follows the leaf: a stack file called `passwd` that is a symlink to `/etc/passwd` became "that path is not inside the stack", and the write was refused. Containment is a statement about the *directory* a path sits in, so the retry now resolves every component except the last and puts the leaf's own name back. Symlinks anywhere above the leaf are still followed, so `link/passwd` with `link` pointing at `/etc` is still refused.
+  - Only hosts that can actually make symlinks hit this, which is why it escaped local verification: creating a symlink on Windows needs developer mode or elevation, so the tests that cover it `Skip` on a plain developer machine. They run on the Windows CI runner, which is where the failure was caught.
+  - `2.5.1` is unusable for stacks on such a host; upgrade to this release. `2.5.0` is unaffected by this particular regression (it had the short-name bug instead).
+
 ## [2.5.1] - 2026-12-14
 
 <!-- release-title: Windows hosts can name one directory two ways -->
