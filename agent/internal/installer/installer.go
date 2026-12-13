@@ -588,6 +588,15 @@ type Runner struct {
 	// Prefix is prepended to argv on linux when not root, so the plan runs
 	// through sudo -n instead of failing.
 	Prefix []string
+	// EngineExists and EngineLookPath are the probes an engine step consults.
+	// nil means the real filesystem and the real PATH, which is what production
+	// wants. They are fields rather than hardcoded calls because the answer a
+	// probe gives depends on the machine running the code: a test that wants to
+	// assert "no engine here" cannot do so on a host that has one, and GitHub's
+	// runners ship crun, runc and containerd. Tests were failing there for
+	// exactly that reason.
+	EngineExists   FileExists
+	EngineLookPath func(string) (string, error)
 }
 
 // Run executes every step, emitting progress through emit. It stops at the
@@ -596,7 +605,7 @@ func (r Runner) Run(steps []Step, emit func(stage, status, message string)) erro
 	for _, s := range steps {
 		emit(s.Stage, "start", s.Message)
 		if s.ProbeEngine {
-			path, found, missing := EngineProbe(s.ProbeBinDir, nil, nil)
+			path, found, missing := EngineProbe(s.ProbeBinDir, r.EngineExists, r.EngineLookPath)
 			if found {
 				emit(s.Stage, "done", "found OCI engine "+path)
 				continue

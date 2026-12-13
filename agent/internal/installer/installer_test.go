@@ -195,7 +195,12 @@ func TestEngineProbe(t *testing.T) {
 // and when the step is NonFatal a warning cannot discard a finished install —
 // the operator needs the reason far more than they need a rollback.
 func TestRunnerProbe(t *testing.T) {
-	r := Runner{}
+	// PATH is injected rather than read. The real PATH on a developer laptop or a
+	// GitHub runner usually has crun or runc on it (Docker, Podman, k3s), and then
+	// every "no engine here" case below silently finds one and the assertions
+	// invert. That is exactly how this test passed locally and failed in CI.
+	none := func(string) (string, error) { return "", errors.New("not found") }
+	r := Runner{EngineLookPath: none}
 
 	// Missing engine, fatal: the plan must stop, not proceed to start a daemon
 	// that cannot run anything.
@@ -285,7 +290,11 @@ func TestPlanLinuxTarballRefusesWithoutChecksum(t *testing.T) {
 // runc *shim* but no OCI engine, so a plan that goes straight from extract to
 // service produces a daemon that cannot start a container.
 func TestPlanLinuxTarballSequence(t *testing.T) {
-	steps, err := planLinuxTarball(Options{GOOS: "linux", GOARCH: "amd64", TempDir: "/tmp/t", InstallPrefix: "/usr/local"}, "deadbeef")
+	// LookPath is injected for the same reason TestRunnerProbe injects it: on a
+	// host that already has an engine the plan correctly omits the download, and
+	// this test is about the shape of a plan that *does* have to fetch one.
+	none := func(string) (string, error) { return "", errors.New("not found") }
+	steps, err := planLinuxTarball(Options{GOOS: "linux", GOARCH: "amd64", TempDir: "/tmp/t", InstallPrefix: "/usr/local", LookPath: none}, "deadbeef")
 	if err != nil {
 		t.Fatal(err)
 	}
