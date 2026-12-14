@@ -703,13 +703,13 @@ func containerdOptions(cfg *Config) runtime.ContainerdOptions {
 		}
 		if !wildcard {
 			opts.Namespaces = cfg.ContainerdNamespaces
-		} else if socketExists("/var/run/docker.sock") {
+		} else if dockerEndpointPresent() {
 			opts.Excluded = []string{"moby", "buildkit"}
 		}
 	case cfg.ContainerdNamespace != "":
 		opts.Namespaces = []string{cfg.ContainerdNamespace}
 	default:
-		if socketExists("/var/run/docker.sock") {
+		if dockerEndpointPresent() {
 			opts.Excluded = []string{"moby", "buildkit"}
 		}
 	}

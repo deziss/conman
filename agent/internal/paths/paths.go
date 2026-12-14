@@ -71,6 +71,17 @@ func ContainerdSocket() string {
 	return "/run/containerd/containerd.sock"
 }
 
+// ContainerdSocketProbePath is ContainerdSocket spelled the way the filesystem
+// wants it. Detection has to stat the endpoint before dialling it, and on Windows
+// os.Stat only understands the raw \\.\pipe\ name — the npipe:// URL form is a
+// client address, and stat'ing it fails with "syntax is incorrect".
+func ContainerdSocketProbePath() string {
+	if runtime.GOOS == "windows" {
+		return `\\.\pipe\containerd-containerd`
+	}
+	return ContainerdSocket()
+}
+
 // FIFODir is the directory for containerd exec FIFOs, or "" where the mechanism
 // does not exist. containerd's cio uses named pipes on Windows and ignores the
 // directory entirely, so "" is the honest value: creating a directory for FIFOs

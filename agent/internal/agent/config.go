@@ -191,9 +191,15 @@ func LoadConfig() (*Config, error) {
 
 // detectRuntime probes well-known socket paths to find an available container runtime.
 func detectRuntime() (runtimeType string, socketPath string) {
-	// 1. Docker socket
-	if _, err := os.Stat("/var/run/docker.sock"); err == nil {
-		return "docker", "unix:///var/run/docker.sock"
+	// 1. Docker socket. On Windows the endpoint is a named pipe and the unix
+	// path below can never exist, so probing it would leave the detection
+	// failing open to a socket that cannot be dialled.
+	if runtime.GOOS == "windows" {
+		if socketExists(dockerWindowsPipeName) {
+			return "docker", dockerWindowsNamedPipe
+		}
+	} else if socketExists(dockerLinuxSocket) {
+		return "docker", "unix://" + dockerLinuxSocket
 	}
 
 	// 2. Podman socket (rootful)
@@ -229,7 +235,9 @@ func detectRuntime() (runtimeType string, socketPath string) {
 
 	// 5. containerd socket, then the k3s-embedded containerd (k3s nodes run it
 	// under its own socket; its Kubernetes workloads live in the k8s.io namespace).
-	if socketExists(defaultContainerdSocket) {
+	// The probe path and the dialled endpoint differ on Windows: os.Stat only
+	// reads the raw pipe name, while containerd's client wants the npipe:// URL.
+	if socketExists(paths.ContainerdSocketProbePath()) {
 		return "containerd", defaultContainerdSocket
 	}
 	if socketExists(k3sContainerdSocket) {
@@ -237,7 +245,7 @@ func detectRuntime() (runtimeType string, socketPath string) {
 	}
 
 	// Fallback to Docker default
-	return "docker", "unix:///var/run/docker.sock"
+	return "docker", defaultSocketFor("docker")
 }
 
 // loadOrGenerateAgentID reads a persisted agent ID from disk, or generates a new one and saves it.
@@ -317,6 +325,19 @@ func parseCSV(s string) []string {
 // explicit socket: a unix socket on Linux, containerd's named pipe on Windows.
 var defaultContainerdSocket = paths.ContainerdSocket()
 
+// Docker endpoints. Docker Engine / Docker Desktop on Windows serve the API on
+// the \\.\pipe\docker_engine named pipe; /var/run/docker.sock only ever exists on
+// Linux (and macOS). Reading the pipe name is not the same as identifying Kiri
+// through it — see the comment on the Kiri branch of detectRuntime: Kiri hands
+// this pipe back to Docker Desktop, so a host that serves it is serving Docker.
+const (
+	dockerLinuxSocket     = "/var/run/docker.sock"
+	dockerWindowsPipeName = `\\.\pipe\docker_engine`
+	// dockerWindowsNamedPipe is dockerWindowsPipeName in the host form the
+	// Docker client requires.
+	dockerWindowsNamedPipe = "npipe:////./pipe/docker_engine"
+)
+
 const (
 	k3sContainerdSocket = "/run/k3s/containerd/containerd.sock"
 
@@ -334,7 +355,13 @@ const (
 func defaultSocketFor(runtimeType string) string {
 	switch runtimeType {
 	case "docker":
-		return "unix:///var/run/docker.sock"
+		// Windows has no unix socket to dial: go-connections answers a unix://
+		// host there with "A socket operation encountered a dead network", so
+		// the named pipe is the only endpoint that can work.
+		if runtime.GOOS == "windows" {
+			return dockerWindowsNamedPipe
+		}
+		return "unix://" + dockerLinuxSocket
 	case "podman":
 		if socketExists("/run/podman/podman.sock") {
 			return "/run/podman/podman.sock"
@@ -369,4 +396,16 @@ func defaultSocketFor(runtimeType string) string {
 func socketExists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
+}
+
+// dockerEndpointPresent reports whether a Docker engine is served on this host.
+// The endpoint is platform-specific: a unix socket on Linux, a named pipe on
+// Windows. Checking only the unix path made this always false on Windows, which
+// meant an agent watching every containerd namespace also managed Docker's own
+// "moby" namespace containers there.
+func dockerEndpointPresent() bool {
+	if runtime.GOOS == "windows" {
+		return socketExists(dockerWindowsPipeName)
+	}
+	return socketExists(dockerLinuxSocket)
 }

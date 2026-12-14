@@ -262,12 +262,19 @@ works; the table below is the reference for the variables themselves.
 `CONTAINERD_NAMESPACES` is unset.
 
 **Auto-detection order** (when `RUNTIME_TYPE=auto`):
-1. `/var/run/docker.sock` -- Docker
+1. `\\.\pipe\docker_engine` on Windows, `/var/run/docker.sock` elsewhere -- Docker
 2. `/run/podman/podman.sock` -- Podman (rootful)
 3. `$XDG_RUNTIME_DIR/podman/podman.sock` -- Podman (rootless)
 4. `/run/kiri/docker.sock` or `$HOME/.kiri/run/docker.sock` -- Kiri (`\\.\pipe\kiri` on Windows)
-5. `/run/containerd/containerd.sock`, then `/run/k3s/containerd/containerd.sock` -- containerd
-6. Fallback: Docker (default socket)
+5. `\\.\pipe\containerd-containerd` on Windows, `/run/containerd/containerd.sock`
+   elsewhere, then `/run/k3s/containerd/containerd.sock` -- containerd
+6. Fallback: Docker (default socket for the operating system)
+
+Detection stats the raw filesystem or pipe name, but the endpoint it records is the
+one the client dials, which on Windows is the `npipe://` URL form of the same pipe.
+`RUNTIME_TYPE=docker` with no `RUNTIME_SOCKET_PATH` therefore resolves to
+`npipe:////./pipe/docker_engine` on Windows and `unix:///var/run/docker.sock`
+elsewhere; a `unix://` endpoint cannot be dialled on Windows at all.
 
 **Kiri** speaks the Docker Engine API, so the agent reuses the Docker client and
 only relabels the host: the badge says `kiri`, and Swarm capabilities are reported
