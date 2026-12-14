@@ -2,6 +2,18 @@
 
 All notable changes to the Conman project are documented in this file.
 
+## [2.5.3] - 2026-12-14
+
+<!-- release-title: a Windows host can now reach its Docker -->
+
+### Fixed
+
+- **A Windows agent now dials Docker instead of naming a socket that cannot exist there.** Runtime detection and the `RUNTIME_TYPE=docker` default both used `/var/run/docker.sock` on every operating system. That path never exists on Windows, so detection fell through to the same `docker` + `unix:///var/run/docker.sock` fallback and the agent reported an endpoint the Docker client can only answer with `A socket operation encountered a dead network` - a Windows host with Docker installed looked, in the UI, like a host whose engine was broken. Docker's endpoint on Windows is the `\\.\pipe\docker_engine` named pipe, and that is what detection and the default now use. containerd and Kiri were already resolved per OS through `internal/paths`; Docker was the last engine that wasn't.
+  - Reading `docker_engine` does not weaken the Kiri rule. Conman must never *identify Kiri* through that pipe, because Kiri hands it back to Docker Desktop - which is exactly why a host serving it is serving Docker. Both halves are pinned by tests.
+  - A third use of the hardcoded path was silently wrong rather than loud: the rule that stops an agent watching every containerd namespace from also managing Docker's own `moby` containers checked the unix path, so on Windows it was always false and Docker's containers showed up as raw containerd ones.
+- **A running Windows containerd is detected.** Detection stats the endpoint before dialling it, and on Windows it was stats'ing the `npipe:////./pipe/containerd-containerd` *URL*. `os.Stat` rejects that with `syntax is incorrect`, so the probe failed on every Windows host regardless of whether containerd was running, and detection fell through to Docker. Detection now stats the raw `\\.\pipe\containerd-containerd` name and still records the `npipe://` URL that containerd's own dialer expects - the two spellings were never interchangeable, which is the mistake the fix makes explicit in `paths.ContainerdSocketProbePath`.
+  - This affects auto-detection only: `RUNTIME_TYPE=docker` or `containerd` with an explicit `RUNTIME_SOCKET_PATH` always worked, and Kiri - detected through its own pipe, which *is* stat-able - was never affected.
+
 ## [2.5.2] - 2026-12-14
 
 <!-- release-title: a stack file that is a link stays in its stack -->
