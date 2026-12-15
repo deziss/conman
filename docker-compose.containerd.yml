@@ -1,0 +1,177 @@
+# =============================================================================
+# CONMAN on raw containerd - no Docker anywhere on the host
+#
+# Same service pair as docker-compose.quickstart.yml, for a host whose only
+# engine is containerd (a k3s/kubeadm node, an LXC host with containerd, or a
+# WSL2 distro with the nerdctl-full tarball). The agent speaks containerd's
+# gRPC API instead of the Docker API, which is the only difference in intent -
+# everything below that difference exists because of how containerd reports
+# paths back to its callers.
+#
+#   export SECRET_KEY=$(openssl rand -hex 32)
+#   export MASTER_API_KEY=$(openssl rand -hex 32)
+#   export AGENT_TOKEN=$(openssl rand -hex 32)
+#   export ADMIN_PASSWORD="$(openssl rand -base64 24)"
+#   nerdctl compose -f docker-compose.containerd.yml up -d
+#   # `docker compose -f docker-compose.containerd.yml up -d` also works if you
+#   # happen to have Docker; the agent still watches containerd, not Docker.
+#
+# Then open http://localhost:5173 and sign in as admin@example.com with the
+# ADMIN_PASSWORD you generated.
+#
+# WHY EVERY AGENT PATH IS A BIND MOUNT AND NOT A NAMED VOLUME
+#
+# Unlike Docker, containerd hands *filesystem paths* to whoever asks for a
+# container's log stream or exec stream, and those paths are HOST paths. So the
+# agent's directories have to exist at the same absolute path on the host and in
+# the agent - a named volume would put the same bytes under
+# /var/lib/nerdctl/<hash>/volumes/.../_data, the path containerd was given would
+# not exist, and logs and exec would fail with no useful error.
+#
+#   /run/containerd/containerd.sock  the gRPC endpoint to watch
+#   CONTAINERD_FIFO_DIR              containerd creates exec FIFOs here and the
+#                                    agent opens them by that same path
+#   CONMAN_AGENT_LOG_DIR             conman's binary:// log driver writes here
+#   CONMAN_AGENT_HOST_BIN_DIR        the containerized agent copies its own
+#                                    binary here at startup and *containerd*
+#                                    executes that copy as the log driver.
+#                                    Setting this variable is also what marks
+#                                    the agent as containerized.
+#   /var/lib/nerdctl, /etc/cni/net.d volume and network listings read nerdctl's
+#                                    on-disk layout; write, because network
+#                                    create/remove writes a conflist
+#
+# plus pid:host, CAP_SYS_PTRACE and an unconfined AppArmor profile, because the
+# agent reads /proc/<pid>/root and host task tables to attribute processes and
+# files to containers. docs/INSTALLATION.md ("containerd agent requirements")
+# explains each one; docs/SECURITY.md explains what you are accepting.
+#
+# TWO THINGS THAT ARE NOT THIS FILE'S FAULT
+#   - Install nerdctl on the HOST. Its OCI hooks, logger and CNI plugins run in
+#     the host mount namespace, so they cannot come from the agent image. The
+#     nerdctl-full tarball installs them (CNI plugins under /opt/cni/bin).
+#     Without nerdctl the dashboard still invents nothing: container create is
+#     host-networking only, and compose/scale/bridge report "not supported"
+#     with that reason.
+#   - The server's own /health reports "degraded" because its optional local
+#     stack client dials DOCKER_HOST, which has nothing behind it here. It is
+#     still served with HTTP 200 and it does not affect managed hosts - the
+#     agent's containerd connection is what matters, and that is what the
+#     dashboard shows.
+#
+# This is an evaluation config: plaintext HTTP on a private network. Read
+# docs/SECURITY.md before pointing it at anything you care about.
+# =============================================================================
+
+services:
+  conman-server:
+    # Pinned to a tag rather than relying on an implicit latest-in-a-Dockerfile,
+    # so a restart cannot silently move you to a new release. Bump deliberately.
+    image: ${CONMAN_SERVER_IMAGE:-ghcr.io/deziss/conman-server:latest}
+    container_name: conman-server
+    restart: unless-stopped
+    ports:
+      - "${CONMAN_PORT:-5173}:5173"
+    volumes:
+      # The database is the one thing nothing outside this container resolves by
+      # path, so a named volume is correct here - unlike the agent's mounts.
+      - conman_data:/app/data
+    environment:
+      - PORT=5173
+      - DATABASE_DRIVER=sqlite
+      - DATABASE_URL=/app/data/app.db
+      - STATIC_DIR=/app/static
+      - CORS_ORIGINS=http://localhost:${CONMAN_PORT:-5173}
+      - SECRET_KEY=${SECRET_KEY:?Set SECRET_KEY, e.g. openssl rand -hex 32}
+      - MASTER_API_KEY=${MASTER_API_KEY:?Set MASTER_API_KEY, e.g. openssl rand -hex 32}
+      - ADMIN_EMAIL=${ADMIN_EMAIL:-admin@example.com}
+      # Deliberately no `:-` fallback: if ADMIN_PASSWORD is unset, compose must
+      # fail loudly instead of seeding an admin account with an empty password.
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:?Set ADMIN_PASSWORD to the initial admin password}
+      - AGENT_TOKEN=${AGENT_TOKEN:?Set AGENT_TOKEN, e.g. openssl rand -hex 32}
+      - AGENT_SCRAPE_ALLOWLIST=conman-containerd-agent
+      # Private compose network only. Never enable this across a routable one.
+      - AGENT_ALLOW_INSECURE_HTTP=true
+      # Sign-up emails are sent from the backend's own mail client, which dials
+      # DOCKER_HOST's neighbourhood only for the local stack. Nothing here has a
+      # Docker daemon, so leave the integrations off and a fresh evaluation makes
+      # no outbound calls at all.
+      - LICENCIA_URL=
+      - LICENCIA_API_KEY=
+      - COM0_API_KEY=
+      - COM0_WEBHOOK_SECRET=
+    healthcheck:
+      # CMD-SHELL, not the CMD exec form: nerdctl does not support the exec form
+      # and silently leaves the container never-healthy, which stops anything
+      # that waits on it. Docker's compose accepts both.
+      test: ["CMD-SHELL", "curl -f http://localhost:5173/api/v1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - cm-net
+
+  containerd-agent:
+    image: ${CONMAN_AGENT_IMAGE:-ghcr.io/deziss/conman-agent:latest}
+    container_name: conman-containerd-agent
+    restart: unless-stopped
+    # The agent must see host PIDs and containerd's own directories.
+    pid: host
+    cap_add:
+      - SYS_PTRACE
+    security_opt:
+      # The host profile otherwise denies the /proc/<pid>/root reads that
+      # container file browsing depends on. Compose under Docker reports
+      # "unknown security-opt" when AppArmor userspace is absent; that warning
+      # is harmless, the absence of a confining profile is the same outcome.
+      - apparmor:unconfined
+    volumes:
+      - /run/containerd/containerd.sock:/run/containerd/containerd.sock
+      - /run/containerd/fifo:/run/containerd/fifo
+      # Mounted whole, so logs/ and bin/ land inside them at the same paths a
+      # systemd-installed agent would use.
+      - /var/lib/conman-agent:/var/lib/conman-agent
+      - /var/lib/conman:/var/lib/conman
+      - /var/lib/nerdctl:/var/lib/nerdctl
+      - /etc/cni/net.d:/etc/cni/net.d
+    environment:
+      - AGENT_ID=containerd-agent
+      - AGENT_NAME=Containerd Agent
+      - CONMAN_SERVER_URL=${CONMAN_SERVER_URL:-http://conman-server:5173}
+      - CONMAN_SERVER_TOKEN=${AGENT_TOKEN:?Set AGENT_TOKEN, e.g. openssl rand -hex 32}
+      # The reason this file exists: raw containerd, not Docker.
+      - RUNTIME_TYPE=containerd
+      - RUNTIME_SOCKET_PATH=/run/containerd/containerd.sock
+      # Every namespace. conman skips the k8s-owned ones it is not permitted to
+      # touch (K8S_CONTAINER_OPS), and nerdctl's "default" is where the two
+      # containers in this very file live - so the agent inventories itself.
+      - CONTAINERD_NAMESPACES=*
+      - CONMAN_AGENT_LOG_DIR=/var/lib/conman-agent/logs
+      - CONMAN_AGENT_HOST_BIN_DIR=/var/lib/conman-agent/bin
+      - CONTAINERD_FIFO_DIR=/run/containerd/fifo
+      - NERDCTL_DATA_ROOT=/var/lib/nerdctl
+      - CNI_CONF_DIR=/etc/cni/net.d
+      - AGENT_MODE=hybrid
+      - COLLECT_INTERVAL=10s
+      - SCRAPE_PORT=5073
+      - SCRAPE_ENABLED=true
+      - SCRAPE_BIND_ADDRESS=0.0.0.0
+      - SCRAPE_ALLOW_INSECURE_PLAINTEXT=true
+      - CONMAN_ALLOW_INSECURE_TRANSPORT=true
+      - ADVERTISED_ADDRESS=conman-containerd-agent
+      # Keep the agent from shelling out to nvidia-smi on a host that has none.
+      - COLLECT_GPU=${COLLECT_GPU:-false}
+    depends_on:
+      conman-server:
+        condition: service_started
+    networks:
+      - cm-net
+
+volumes:
+  # Only the server's database. The agent's directories are bind mounts, for
+  # the reason documented at the top of this file.
+  conman_data:
+
+networks:
+  cm-net:

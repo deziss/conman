@@ -390,6 +390,46 @@ docker compose -f docker-compose.scaled.yml up -d --scale conman-backend=3
   authentication in this setup. Reach it inside the container when needed:
   `docker compose -f docker-compose.scaled.yml exec kong curl -s localhost:8001/status`
 
+### Host with containerd only (`docker-compose.containerd.yml`)
+
+For a machine whose only engine is containerd - a k3s/kubeadm node, or a WSL2
+distro with the `nerdctl-full` tarball - use the containerd compose file. It runs
+the same server and agent pair, but the agent watches containerd's gRPC socket
+instead of a Docker socket, so there is no `/var/run/docker.sock` mount anywhere.
+
+```bash
+export SECRET_KEY=$(openssl rand -hex 32)
+export MASTER_API_KEY=$(openssl rand -hex 32)
+export AGENT_TOKEN=$(openssl rand -hex 32)
+export ADMIN_PASSWORD="$(openssl rand -base64 24)"
+
+nerdctl compose -f docker-compose.containerd.yml up -d
+# `docker compose -f ...` also works if Docker is present; the agent still
+# watches containerd, not Docker.
+```
+
+Create the host directories first if the agent's mounts would otherwise be
+created by the container engine as root-owned (`mkdir -p /run/containerd/fifo
+/var/lib/conman-agent/{logs,bin} /var/lib/conman`).
+
+Every agent path in that file is a **bind mount at the identical host path**, not
+a style choice - see the header comment in the file, and "containerd agent
+requirements" above. The short version: containerd is handed *paths* (exec FIFOs,
+log files, the log-driver binary) and resolves them on the **host**, so a named
+volume - which puts the same bytes under `/var/lib/nerdctl/<hash>/volumes/.../_data` -
+makes logs and exec fail with nothing useful to read.
+
+Two things to expect:
+
+- **Install nerdctl on the host.** Its OCI hooks, logger and CNI plugins run in the
+  host mount namespace, so they cannot come from the agent image. Without it, the
+  dashboard reports container create as host-networking-only and compose/scale as
+  unsupported, each with that reason.
+- **`/health` reports `degraded`.** The server's optional local-stack client dials
+  `DOCKER_HOST`, which has nothing behind it on a containerd-only host. It is still
+  served with HTTP 200, and it has no effect on managed hosts - the agent's own
+  containerd connection is what the dashboard reflects.
+
 ---
 
 ## Building From Source

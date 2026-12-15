@@ -223,6 +223,10 @@ away: the bundled agent registers itself over the private Compose network.
 
 To take it apart again: `docker compose -f docker-compose.quickstart.yml down -v`.
 
+No Docker anywhere? `docker-compose.containerd.yml` is the same pair for a host
+whose only engine is containerd (`nerdctl compose -f docker-compose.containerd.yml
+up -d`). See [docs/INSTALLATION.md](docs/INSTALLATION.md).
+
 ### From source
 
 Use this if you want to edit the code, run an unreleased commit, or use the
