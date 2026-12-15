@@ -1,15 +1,14 @@
 import type { ComponentType, SVGProps } from 'react';
 import { GlassCard } from './ui/GlassCard';
-import type { Host, SystemStats } from '../types/host';
+import { HealthDot } from './RingGauge';
+import type { Host } from '../types/host';
 import {
     CpuChipIcon,
     ServerIcon,
     CircleStackIcon,
-    GlobeAltIcon,
-    SignalIcon,
-    SignalSlashIcon,
     TrashIcon,
 } from '@heroicons/react/24/outline';
+import { hostCounts, hostGauges, hostRuntime, runtimeBadge } from '../lib/hostStats';
 
 type IconComponent = ComponentType<SVGProps<SVGSVGElement>>;
 
@@ -78,27 +77,6 @@ const StatCard = ({ title, percent, used, total, icon: Icon, color }: StatCardPr
     );
 };
 
-/** Bytes → "1.5 GB". Zero and negatives return "0 B" rather than NaN. */
-const formatBytes = (bytes?: number) => {
-    if (!bytes || bytes <= 0) return '0 B';
-    const k = 1024;
-    const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-    const i = Math.min(sizes.length - 1, Math.floor(Math.log(bytes) / Math.log(k)));
-    return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`;
-};
-
-const round = (v?: number) => (v === undefined || v === null || Number.isNaN(v) ? null : Math.round(v));
-
-/** Same palette the Hosts list uses, so a runtime reads the same in both views. */
-const runtimeBadge = (runtime: string) => {
-    switch (runtime) {
-        case 'containerd': return 'bg-warning/10 text-warning border-warning/30';
-        case 'podman': return 'bg-copper/10 text-copper border-copper/30';
-        case 'kiri': return 'bg-runtime-kiri/10 text-runtime-kiri border-runtime-kiri/30';
-        default: return 'bg-info/10 text-info border-info/30';
-    }
-};
-
 export interface HostStatCardProps {
     host: Host;
     isActive?: boolean;
@@ -106,60 +84,22 @@ export interface HostStatCardProps {
     onDelete?: () => void;
 }
 
-interface Gauge {
-    percent: number | null;
-    used: string;
-    total: string;
-}
-
-/**
- * A gauge is only as good as the report behind it. Without `stats` (a host that
- * has never reported, or an agent older than these fields) every value is null,
- * which the card renders as a dash instead of a confident, wrong 0%.
- */
-const gauges = (stats: SystemStats | undefined, totalCores: number): { cpu: Gauge; memory: Gauge; disk: Gauge } => {
-    const cpuPercent = round(stats?.cpu_percent);
-    const usedCores = cpuPercent === null || !totalCores ? null : Math.round((cpuPercent / 100) * totalCores * 10) / 10;
-    return {
-        cpu: {
-            percent: cpuPercent,
-            used: usedCores === null ? '—' : `${usedCores} cores`,
-            total: totalCores ? `${totalCores} cores` : '—',
-        },
-        memory: {
-            percent: round(stats?.memory_percent),
-            used: stats?.memory_used ? formatBytes(stats.memory_used) : '—',
-            total: stats?.memory_total ? formatBytes(stats.memory_total) : '—',
-        },
-        disk: {
-            percent: round(stats?.disk_percent),
-            used: stats?.disk_used ? formatBytes(stats.disk_used) : '—',
-            total: stats?.disk_total ? formatBytes(stats.disk_total) : '—',
-        },
-    };
-};
-
 export const HostStatCard = ({ host, isActive, onClick, onDelete }: HostStatCardProps) => {
     const totalCores = host.host_info?.cpus || 0;
-    const { cpu, memory, disk } = gauges(host.stats, totalCores);
-
-    const running = host.containers?.filter((c) => c?.state === 'running').length ?? host.running_containers ?? 0;
-    const total = host.containers?.length ?? host.total_containers ?? 0;
-    const images = host.images?.length ?? host.image_count ?? 0;
-    const runtime = host.runtime_type || host.host_info?.runtime_type || 'docker';
-    const healthy = host.status === 'healthy';
+    const { cpu, memory, disk } = hostGauges(host.stats, totalCores);
+    const { running, total, images } = hostCounts(host);
+    const runtime = hostRuntime(host);
 
     return (
         <GlassCard
             className={`p-5 cursor-pointer transition-all hover:scale-[1.02] ${isActive ? 'ring-2 ring-ice' : ''}`}
             onClick={onClick}
         >
-            {/* Header */}
+            {/* Header. No leading icon and no status pill: the name is the
+                identifier, and the health dot says what the pill spelled out. */}
             <div className="flex items-start justify-between mb-4">
-                <div className="flex items-center space-x-3 min-w-0">
-                    <div className={`p-2 rounded-lg shrink-0 ${isActive ? 'bg-ice/20 text-ice' : 'bg-elevated text-ink-muted'}`}>
-                        <GlobeAltIcon className="w-5 h-5" />
-                    </div>
+                <div className="flex items-center gap-2 min-w-0">
+                    <HealthDot status={host.status} />
                     <div className="min-w-0">
                         <h3 className="font-semibold text-ink truncate">{host.name}</h3>
                         <p className="text-xs text-ink-muted font-mono truncate">
@@ -168,16 +108,6 @@ export const HostStatCard = ({ host, isActive, onClick, onDelete }: HostStatCard
                     </div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
-                    <span className={`inline-flex items-center px-2 py-1 rounded text-xs font-bold border ${
-                        healthy
-                            ? 'bg-healthy/10 dark:bg-healthy/20 text-healthy border-healthy/30'
-                            : 'bg-critical/10 text-critical border-critical/30'
-                    }`}>
-                        {healthy
-                            ? <SignalIcon className="w-3 h-3 mr-1" />
-                            : <SignalSlashIcon className="w-3 h-3 mr-1" />}
-                        {host.status || 'unknown'}
-                    </span>
                     <span className={`px-2 py-1 rounded text-xs font-medium border ${runtimeBadge(runtime)}`}>
                         {runtime}
                     </span>

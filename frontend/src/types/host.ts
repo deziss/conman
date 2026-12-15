@@ -35,9 +35,14 @@ export interface RuntimeInstallStatus {
 export interface HostInfo {
   hostname?: string;
   os?: string;
+  architecture?: string;
   runtime_type?: string;
   runtime_version?: string;
   docker_version?: string;
+  runtime_root_dir?: string;
+  storage_driver?: string;
+  /** containerd namespace; absent for docker/podman agents. */
+  namespace?: string;
   kernel?: string;
   kernel_version?: string;
   cpu_count?: number;
@@ -93,6 +98,31 @@ export interface Host {
   images?: any[];
   volumes?: any[];
   networks?: any[];
+  /**
+   * Per-container stats, keyed by container id. Only the single-host detail
+   * response carries them; the list response omits them to stay small.
+   */
+  metrics?: Record<string, ContainerMetric>;
+}
+
+/**
+ * Per-container stats on a host detail response, keyed by container id.
+ * `memory_limit` is the raw cgroup value, so an unlimited container reports
+ * MaxUint64 — treat anything above 2^63 as "no limit".
+ */
+export interface ContainerMetric {
+  container_id?: string;
+  container_name?: string;
+  timestamp?: string;
+  cpu_percent?: number;
+  memory_usage?: number;
+  memory_limit?: number;
+  memory_percent?: number;
+  network_rx?: number;
+  network_tx?: number;
+  block_read?: number;
+  block_write?: number;
+  pids?: number;
 }
 
 export type OwnershipKind = 'kubelet' | 'swarm' | 'compose' | 'replica_group' | 'podman_pod' | 'none';
