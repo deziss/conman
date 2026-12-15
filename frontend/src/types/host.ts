@@ -51,9 +51,31 @@ export interface HostInfo {
   runtime_install?: RuntimeInstallStatus;
 }
 
+/**
+ * Host resource usage the agent pushes with each report.
+ *
+ * Absent entirely until the agent's first successful report, so every field is
+ * optional and the UI must render "unknown" rather than 0 — a host that has not
+ * reported yet is not an idle host.
+ */
+export interface SystemStats {
+  cpu_percent?: number;
+  memory_total?: number;
+  memory_used?: number;
+  memory_percent?: number;
+  disk_total?: number;
+  disk_used?: number;
+  disk_percent?: number;
+  network_rx?: number;
+  network_tx?: number;
+  disk_read?: number;
+  disk_write?: number;
+}
+
 export interface Host {
   id: string;
   name: string;
+  stats?: SystemStats;
   host_info?: HostInfo;
   status: string;
   mode?: string;
@@ -63,6 +85,10 @@ export interface Host {
   agent_version?: string;
   last_heartbeat?: string;
   last_report?: string;
+  /** Server-computed counts, present alongside `containers` on list responses. */
+  running_containers?: number;
+  total_containers?: number;
+  image_count?: number;
   containers?: any[];
   images?: any[];
   volumes?: any[];

@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { GlassCard } from '../components/ui/GlassCard';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { AddHostModal } from '../components/AddHostModal';
+import { HostStatCard } from '../components/HostStatCard';
 import { useHost } from '../contexts/HostContext';
 import { PlusIcon } from '@heroicons/react/24/outline';
 import { 
@@ -15,7 +17,9 @@ import {
     CircleStackIcon,
     CubeIcon,
     ChevronDownIcon,
-    ChevronUpIcon
+    ChevronUpIcon,
+    Bars3Icon,
+    Squares2X2Icon
 } from '@heroicons/react/24/outline';
 import api from '../services/api';
 import toast from 'react-hot-toast';
@@ -34,8 +38,19 @@ interface InstallState {
 export const Hosts = () => {
     // Single source of truth: HostContext owns the host list; this page just renders it
     // and keeps it fresh via the context's refreshHosts.
-    const { hosts, loading, refreshHosts } = useHost();
+    const { hosts, currentHost, loading, refreshHosts } = useHost();
+    const navigate = useNavigate();
     const [expandedHost, setExpandedHost] = useState<string | null>(null);
+
+    // Grid shows the dashboard's CPU/Memory/Disk card; list keeps the expandable
+    // rows with per-host system info and containers. Remembered across visits.
+    const [view, setView] = useState<'list' | 'grid'>(
+        () => (localStorage.getItem('conman_hosts_view') === 'grid' ? 'grid' : 'list')
+    );
+    const changeView = (next: 'list' | 'grid') => {
+        setView(next);
+        localStorage.setItem('conman_hosts_view', next);
+    };
 
     useEffect(() => {
         const interval = setInterval(refreshHosts, 15000);
@@ -148,6 +163,31 @@ export const Hosts = () => {
                         <PlusIcon className="w-4 h-4" />
                         Add Host
                     </button>
+                    {/* List / grid view switch */}
+                    <div className="inline-flex items-center rounded-lg border border-border p-0.5" role="group" aria-label="Hosts view">
+                        <button
+                            onClick={() => changeView('list')}
+                            aria-pressed={view === 'list'}
+                            title="List view"
+                            className={`inline-flex h-7 items-center gap-1.5 px-2.5 rounded-md text-xs font-medium transition-colors ${
+                                view === 'list' ? 'bg-elevated text-ink' : 'text-ink-muted hover:text-ink'
+                            }`}
+                        >
+                            <Bars3Icon className="w-4 h-4" />
+                            List
+                        </button>
+                        <button
+                            onClick={() => changeView('grid')}
+                            aria-pressed={view === 'grid'}
+                            title="Grid view"
+                            className={`inline-flex h-7 items-center gap-1.5 px-2.5 rounded-md text-xs font-medium transition-colors ${
+                                view === 'grid' ? 'bg-elevated text-ink' : 'text-ink-muted hover:text-ink'
+                            }`}
+                        >
+                            <Squares2X2Icon className="w-4 h-4" />
+                            Grid
+                        </button>
+                    </div>
                     <button
                         onClick={refreshHosts}
                         className="inline-flex h-8 items-center gap-2 text-xs font-medium px-3.5 rounded-lg border border-border text-ink-muted hover:bg-elevated dark:hover:bg-surface/5 transition-colors"
@@ -167,13 +207,32 @@ export const Hosts = () => {
                             Hosts are machines running the Conman agent. They automatically register and push container data to this server.
                         </p>
                         <p className="text-xs text-ink-muted mt-1">
-                            Click on a host row to see containers and detailed system information.
+                            Click a host to open its details. In list view you can also expand a row to see its containers and system information.
                         </p>
                     </div>
                 </div>
             </GlassCard>
 
-            {/* Hosts List */}
+            {/* Hosts. Grid = the CPU/Memory/Disk card (same one the Dashboard used
+                to render inline); list = the expandable rows with system info and
+                containers. Grid columns only increase once each card still has
+                room for its three gauges to read. */}
+            {view === 'grid' && !loading && hosts.length > 0 ? (
+                <div className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-5">
+                    {hosts.map((host) => (
+                        <HostStatCard
+                            key={host.id}
+                            host={host}
+                            // The ring marks the host the rest of the UI is
+                            // scoped to, which is what the Dashboard card meant
+                            // by `isActive` — not the list's expand state.
+                            isActive={currentHost?.id === host.id}
+                            onClick={() => navigate(`/hosts/${host.id}`)}
+                            onDelete={() => handleDelete(host.id)}
+                        />
+                    ))}
+                </div>
+            ) : (
             <div className="space-y-4">
                 {loading ? (
                     <GlassCard className="p-8 text-center animate-pulse text-ink-muted">Loading...</GlassCard>
@@ -387,6 +446,7 @@ export const Hosts = () => {
                     ))
                 )}
             </div>
+            )}
 
             {/* Footer */}
             <div className="text-xs text-ink-muted text-center">
