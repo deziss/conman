@@ -400,20 +400,38 @@ func resolveServerAddresses(
 	return addresses, nil
 }
 
+// lookupIPAddr is the resolver lookupAllIPAddrs asks. A variable so a test can
+// hand it a resolver that answers one family only, which is what every name in
+// /etc/hosts does - the shape that broke this function in production.
+var lookupIPAddr = net.DefaultResolver.LookupIPAddr
+
+// lookupAllIPAddrs resolves a server host to every address it has, both
+// families.
+//
+// It deliberately asks for both families in ONE query rather than looping
+// LookupIP over "ip4" and "ip6". A per-family lookup reports "no records of this
+// family" as *net.DNSError with IsNotFound only for DNS answers; for a name that
+// resolved from /etc/hosts (or any source with no address of that family) Go
+// returns *net.AddrError "no suitable address found" instead. Treating any error
+// that is not IsNotFound as fatal therefore threw away a perfectly good IPv4
+// answer whenever the host had no IPv6 address - which is every container name
+// on a bridge network, so an agent on its own compose network could never resolve
+// its server while curl inside the same container resolved it fine.
 func lookupAllIPAddrs(ctx context.Context, host string) ([]net.IPAddr, error) {
-	var addresses []net.IPAddr
-	for _, network := range []string{"ip4", "ip6"} {
-		ips, err := net.DefaultResolver.LookupIP(ctx, network, host)
-		if err != nil {
-			var dnsErr *net.DNSError
-			if !errors.As(err, &dnsErr) || !dnsErr.IsNotFound {
-				return nil, err
-			}
-			continue
+	resolved, err := lookupIPAddr(ctx, host)
+	if err != nil {
+		// A name that simply does not exist is not a transport failure: report it
+		// as "no addresses" and let the caller's existing check word it.
+		var dnsErr *net.DNSError
+		if errors.As(err, &dnsErr) && dnsErr.IsNotFound {
+			return nil, nil
 		}
-		for _, ip := range ips {
-			addresses = append(addresses, net.IPAddr{IP: ip})
-		}
+		return nil, err
+	}
+
+	addresses := make([]net.IPAddr, 0, len(resolved))
+	for _, ipAddr := range resolved {
+		addresses = append(addresses, net.IPAddr{IP: ipAddr.IP, Zone: ipAddr.Zone})
 	}
 	return addresses, nil
 }

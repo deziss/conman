@@ -73,9 +73,18 @@ All server-initiated outbound calls go through one guarded transport
   followed**, so a hostile endpoint cannot bounce a credentialed request into an
   internal network.
 
-On the agent side, when insecure HTTP is explicitly opted into for a private
-server, the first fully validated private address is **pinned per hostname and
-port** for the agent's lifetime; a later DNS answer that drops the pinned address
+On the agent side, the server hostname is resolved with **one** query that asks
+for both address families (`LookupIPAddr`), and *every* returned address must pass
+the policy check - a host that answers with an IPv4 private address and an IPv6
+public one is rejected, not dialled via the acceptable family. Resolving family by
+family would be both unsafe and, as it turned out, broken: Go reports "no address of
+this family" as a not-found DNS error only for DNS answers, and as a different error
+type for names that came from `/etc/hosts`, so a per-family loop discarded the good
+IPv4 answer for every container name on a bridge network.
+
+Once a valid address is chosen, and when insecure HTTP is explicitly opted into for
+a private server, the first fully validated private address is **pinned per hostname
+and port** for the agent's lifetime; a later DNS answer that drops the pinned address
 fails closed. That closes the classic rebinding swap (`good.internal → 127.0.0.1`
 after validation).
 
