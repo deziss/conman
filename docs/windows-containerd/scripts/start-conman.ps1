@@ -49,7 +49,10 @@ param(
     [string]$AgentImage = 'conman-agent:resolver-fix',
 
     # Published server image is fine: the resolver fix is agent-side.
-    [string]$ServerImage = 'ghcr.io/deziss/conman-server:latest'
+    # Empty means "whatever /opt/conman-dev/.env says", which is what you want
+    # after CONMAN_SERVER_IMAGE has been pointed at a locally built image -
+    # passing the published default here would silently undo that.
+    [string]$ServerImage = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -154,8 +157,12 @@ $composeWsl = ConvertTo-WslPath $ComposeLocal
 Invoke-WslRoot "tr -d '\r' < '$composeWsl' > $dst && echo synced" |
     ForEach-Object { Write-Host "==> compose file $_" }
 
+# An exported empty variable still beats the .env value in compose, so only
+# name the server image when the caller actually picked one.
+$srvEnv = if ($ServerImage) { "CONMAN_SERVER_IMAGE=$ServerImage" } else { '' }
+
 Write-Host '==> up' -NoNewline
-Invoke-WslRoot "cd $Cdp; CONMAN_AGENT_IMAGE=$AgentImage CONMAN_SERVER_IMAGE=$ServerImage $Cd compose -f docker-compose.containerd.yml up -d 2>&1 | grep -Ei 'creating|created|started|running|error|fatal|failed|denied|no such|not found|no suitable' | tail -8" |
+Invoke-WslRoot "cd $Cdp; CONMAN_AGENT_IMAGE=$AgentImage $srvEnv $Cd compose -f docker-compose.containerd.yml up -d 2>&1 | grep -Ei 'creating|created|started|running|error|fatal|failed|denied|no such|not found|no suitable' | tail -8" |
     ForEach-Object { Write-Host " $_" }
 
 # Restart the agent after any compose up, for two reasons that both leave a
