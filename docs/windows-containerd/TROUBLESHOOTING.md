@@ -16,6 +16,7 @@ read-only and tells you which section applies.
 - [Container create fails: CNI plugin not found](#container-create-fails-cni-plugin-not-found)
 - ["port is already allocated"](#port-is-already-allocated)
 - ["host networking is the only supported mode"](#host-networking-is-the-only-supported-mode)
+- [Host shows "offline" while everything is Up](#host-shows-offline-while-everything-is-up)
 - [Agent logs "connection refused" after a containerd restart](#agent-logs-connection-refused-after-a-containerd-restart)
 - [apparmor warnings in agent logs](#apparmor-warnings-in-agent-logs)
 - [wsl.exe itself fails to start](#wsl-exe-itself-fails-to-start)
@@ -230,6 +231,45 @@ slim nerdctl without the CNI tarball contents. Install
 [nerdctl-full as in SETUP.md § 2](SETUP.md#2-install-the-container-runtime-stack)
 and make the symlink. `docker-compose.containerd.yml` deliberately uses the
 host network, so a correctly-installed stack should never hit this.
+
+## Host shows "offline" while everything is Up
+
+The dashboard's Hosts page says **offline** (or stops refreshing the heartbeat)
+even though `nerdctl ps` shows both containers Up, `/health` answers **200**,
+and the host card keeps showing stale CPU/memory.
+
+This is not a conman outage — it is the **agent** cut off from something that
+was recreated underneath it. Two causes, same shape:
+
+1. **The server container was recreated** (upgrade, `compose up` after an env
+   change). The agent pins the server's IP for its entire process lifetime —
+   deliberate SSRF defence, so a DNS change cannot silently redirect agent
+   traffic. A recreated server gets a **new IP**, and every push then fails:
+
+   ```
+   Failed to push report: ... configured server DNS no longer includes its
+   process-pinned address
+   ```
+
+2. **containerd was restarted.** `containerd.sock` is a new inode; the running
+   agent still holds the old one and logs
+   `dial unix /run/containerd/containerd.sock: connect: connection refused`.
+
+**Fix — restart the agent container** (it re-pins and re-binds):
+
+```powershell
+.\start-conman.ps1        # does it for you on every up
+# or directly:
+wsl -d Ubuntu -u root -- nerdctl --address /run/containerd/containerd.sock -n default restart conman-containerd-agent
+```
+
+`keep-conman.ps1` watches for exactly these log lines, so an unattended
+redeploy self-heals within ~20 s — this matters because **`/health` cannot see
+the problem at all** (it only checks the server, not the agent's connection to
+it).
+
+The pin is per-process by design and has no re-pin path; do not "fix" it by
+disabling address pinning.
 
 ## Agent logs "connection refused" after a containerd restart
 

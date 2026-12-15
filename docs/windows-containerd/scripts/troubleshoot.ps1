@@ -182,6 +182,30 @@ foreach ($c in 'conman-server', 'conman-containerd-agent') {
     if ($err.Trim()) { Warn "${c}:`n$err" } else { Pass "${c}: no error-looking lines in the last 100" }
 }
 
+# Detect a *running* agent that cannot reach a *healthy* server. Two causes
+# leave exactly that state, both because something was recreated underneath a
+# running agent: the server's IP (agent pins it for its process lifetime, as an
+# SSRF defence) and containerd.sock (agent holds the old inode). Both show up as
+# the host going offline in the dashboard while everything says "Up".
+Section 'Agent <-> server reachability'
+# "Is it broken *now*", not "were there errors recently": of the last relevant
+# line, a failure means orphaned, a successful push/registration means fine.
+# Counting failures would keep reporting a problem that was already fixed.
+$reach = ((Invoke-WslRoot @'
+N=(nerdctl --address /run/containerd/containerd.sock -n default)
+"${N[@]}" logs --since 15m conman-containerd-agent 2>&1 |
+  grep -Ei 'process-pinned address|containerd.sock: connect: connection refused|Successfully registered with server|report pushed' |
+  tail -1
+'@) -join "`n").Trim()
+if ($reach -match 'process-pinned address|connection refused') {
+    Fail "agent is cut off; last relevant log: $reach"
+    Info 'TROUBLESHOOTING.md#host-shows-offline-while-everything-is-up  (fix: start-conman.ps1, or restart the agent container)'
+} elseif ($reach) {
+    Pass "agent reaching server and containerd (last: $reach)"
+} else {
+    Warn 'no registration/push traffic in the last 15 min to judge from'
+}
+
 # ---------------------------------------------------------------- keeper
 Section 'Keeper / watchdog'
 $wd = Join-Path $env:LOCALAPPDATA 'conman\watchdog.pid'
@@ -204,8 +228,8 @@ systemctl is-active containerd buildkit | paste -sd' ' -
 # If containerd restarted while the agent kept running, the agent holds the old
 # socket inode and "connection refused" repeats forever. Recover it.
 N=(nerdctl --address /run/containerd/containerd.sock -n default)
-if "${N[@]}" logs --since 2m conman-containerd-agent 2>&1 | grep -q 'containerd.sock: connect: connection refused'; then
-  "${N[@]}" restart conman-containerd-agent >/dev/null 2>&1 && echo "agent restarted (rebound to containerd.sock)"
+if "${N[@]}" logs --since 5m conman-containerd-agent 2>&1 | grep -Eq 'containerd.sock: connect: connection refused|process-pinned address'; then
+  "${N[@]}" restart conman-containerd-agent >/dev/null 2>&1 && echo "agent restarted (rebound to server IP and containerd.sock)"
 fi
 '@
     $out | ForEach-Object { Pass $_ }

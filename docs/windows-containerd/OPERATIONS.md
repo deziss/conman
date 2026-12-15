@@ -30,7 +30,11 @@ Keeper/watchdog:
 
 The watchdog holds one `sleep infinity` process attached to WSL (that is what
 stops the VM being reaped) and re-runs `start-conman.ps1` after 2 consecutive
-`/health` failures. Log: `%LOCALAPPDATA%\conman\watchdog.log`.
+`/health` failures. It also watches the agent's log for the two ways a *running*
+agent gets orphaned by a recreate (server IP pin, `containerd.sock` inode) and
+restarts just the agent container — because `/health` cannot see that failure at
+all. Log: `%LOCALAPPDATA%\conman\watchdog.log`
+([TROUBLESHOOTING.md](TROUBLESHOOTING.md#host-shows-offline-while-everything-is-up)).
 
 ## Where everything lives
 

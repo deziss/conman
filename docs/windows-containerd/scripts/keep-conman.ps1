@@ -71,6 +71,26 @@ function Get-Dashboard {
     } catch { return 'unreachable' }
 }
 
+# /health returns 200 while a perfectly healthy server has no working agent, so
+# HTTP alone cannot tell you the dashboard is useless. The agent says so in its
+# own log instead, and reading it needs no credentials. Two states cause it, both
+# because something was recreated under a still-running agent: the server's IP
+# (the agent pins it for its process lifetime, as an SSRF defence) and
+# containerd.sock (the agent holds the old inode). Returns $true when the agent
+# is currently in that state.
+function Get-AgentStale([int]$SinceSeconds) {
+    # "Broken NOW", not "errored recently": look at the LAST relevant log line.
+    # A failure means the agent is orphaned; a successful registration/push means
+    # it is fine, even if older failures are still in the log. Counting failures
+    # would keep firing after the problem is already fixed.
+    try {
+        $out = ((wsl -d $Distro -u root -- bash -c "nerdctl --address /run/containerd/containerd.sock -n default logs --since ${SinceSeconds}s conman-containerd-agent 2>&1 | grep -Ei 'process-pinned address|containerd.sock: connect: connection refused|Successfully registered with server|report pushed' | tail -1" 2>$null) -join '').Trim()
+        if (-not $out) { return $false }
+        return ($out -match 'process-pinned address|connection refused')
+    } catch { }
+    return $false
+}
+
 function Write-Log([string]$Message) {
     $line = "{0} {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Message
     Add-Content -Path $LogFile -Value $line -ErrorAction SilentlyContinue
@@ -172,6 +192,7 @@ switch ($Action) {
 
         $keeper = $null
         $failures = 0
+        $lastAgentRestart = (Get-Date).AddHours(-1)
         Write-Log "watchdog: started (interval ${IntervalSeconds}s, grace $GraceCycles)"
 
         try {
@@ -197,6 +218,25 @@ switch ($Action) {
                 $h = Get-Dashboard
                 if ($h.StartsWith('200')) {
                     $failures = 0
+
+                    # 2b. Dashboard is up - but is the agent still reaching it?
+                    # A server or containerd recreate under a running agent leaves
+                    # exactly this: HTTP 200, containers "Up", host shows OFFLINE.
+                    # Restarting just the agent container fixes both causes; the
+                    # full starter is only needed when the dashboard itself is down.
+                    # The window is sized to just over one interval so failures
+                    # logged before the last restart (they stay in the log) are
+                    # not mistaken for a new problem, and a restart is followed
+                    # by a cooldown for the same reason.
+                    $window = [Math]::Max(900, $IntervalSeconds * 2)
+                    if (((Get-Date) - $lastAgentRestart) -gt [TimeSpan]::FromSeconds(120)) {
+                        if (Get-AgentStale $window) {
+                            Write-Log "agent cut off from server/containerd (last log line is a failure); restarting agent container"
+                            wsl -d $Distro -u root -- bash -c "nerdctl --address /run/containerd/containerd.sock -n default restart conman-containerd-agent" 2>$null | Out-Null
+                            $lastAgentRestart = Get-Date
+                            Write-Log 'agent restarted'
+                        }
+                    }
                 } else {
                     $failures++
                     Write-Log "dashboard: $h (failure $failures/$GraceCycles)"

@@ -158,6 +158,19 @@ Write-Host '==> up' -NoNewline
 Invoke-WslRoot "cd $Cdp; CONMAN_AGENT_IMAGE=$AgentImage CONMAN_SERVER_IMAGE=$ServerImage $Cd compose -f docker-compose.containerd.yml up -d 2>&1 | grep -Ei 'creating|created|started|running|error|fatal|failed|denied|no such|not found|no suitable' | tail -8" |
     ForEach-Object { Write-Host " $_" }
 
+# Restart the agent after any compose up, for two reasons that both leave a
+# *running* agent unable to reach a *healthy* server:
+#   - the agent pins the server's IP for its whole process lifetime (SSRF
+#     defence, security.go selectAddress). A recreated server gets a new IP and
+#     the agent then fails with "configured server DNS no longer includes its
+#     process-pinned address" until it restarts.
+#   - a containerd restart recreates containerd.sock; the agent holds the old
+#     inode. See TROUBLESHOOTING.md.
+# Re-registering costs the agent about a second, so doing it unconditionally is
+# cheaper than detecting either case.
+Invoke-WslRoot "$Cd restart conman-containerd-agent 2>&1 | tail -1" |
+    ForEach-Object { Write-Host "==> agent $_" }
+
 Write-Host '==> waiting for dashboard' -NoNewline
 $deadline = (Get-Date).AddSeconds(150)
 $ok = $false
