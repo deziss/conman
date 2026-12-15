@@ -71,7 +71,7 @@ resolves by host path*, which is why it and only it gets a named volume. Its
 `DOCKER_HOST`; on a Docker-less host that check is honestly unavailable and
 HTTP stays 200.
 
-**containerd-agent** is built locally (`conman-agent:resolver-fix`) until a
+**containerd-agent** is built locally (`conman-agent:ports-fix`) until a
 release contains commit `c1f1917` (single-family DNS lookup). Everything else
 about it is the mount table above. `CONTAINERD_NAMESPACES=*` means it watches
 every namespace — including `default`, where these very two containers live, so

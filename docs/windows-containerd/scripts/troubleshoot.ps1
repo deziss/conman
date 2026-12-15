@@ -162,15 +162,15 @@ Section 'Agent image'
 $img = ((Invoke-WslRoot "nerdctl --address /run/containerd/containerd.sock -n default inspect conman-containerd-agent --format '{{.Config.Image}}' 2>&1") -join '').Trim()
 if (-not $img) {
     Warn 'agent container not found - cannot check its image'
-} elseif ($img -match 'resolver-fix') {
+} elseif ($img -match 'ports-fix') {
     Pass "agent image $img (contains the DNS resolver fix)"
 } else {
     Fail "agent image $img predates the DNS resolver fix"
     Info 'agent logs likely say: "no suitable address found"'
     Info 'TROUBLESHOOTING.md#agent-could-not-resolve-configured-server-host'
 }
-$fixed = ((Invoke-WslRoot "nerdctl --address /run/containerd/containerd.sock -n default images -q conman-agent:resolver-fix 2>/dev/null | head -1") -join '').Trim()
-if ($fixed) { Info "resolver-fix image available ($($fixed.Substring(0,[Math]::Min(12,$fixed.Length))))" } else { Info 'resolver-fix image not built yet - start-conman.ps1 builds it' }
+$fixed = ((Invoke-WslRoot "nerdctl --address /run/containerd/containerd.sock -n default images -q conman-agent:ports-fix 2>/dev/null | head -1") -join '').Trim()
+if ($fixed) { Info "ports-fix image available ($($fixed.Substring(0,[Math]::Min(12,$fixed.Length))))" } else { Info 'ports-fix image not built yet - start-conman.ps1 builds it' }
 
 # ------------------------------------------------------------------- logs
 Section 'Last errors in the logs'

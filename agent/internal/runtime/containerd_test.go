@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -249,6 +250,44 @@ func TestPortsAndNetworksFromNerdctlLabels(t *testing.T) {
 	}
 	if got := parseNetworks(`["bridge"]`); len(got) != 1 || got[0] != "bridge" {
 		t.Fatalf("networks = %v", got)
+	}
+}
+
+func TestPortsFromNetworkConfig(t *testing.T) {
+	write := func(body string) string {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "network-config.json"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+
+	dir := write(`{"portMappings":[{"HostPort":5173,"ContainerPort":5173,"Protocol":"tcp","HostIP":"0.0.0.0"},{"HostPort":8443,"ContainerPort":8443,"Protocol":"tcp","HostIP":"127.0.0.1"},{"HostPort":20000,"ContainerPort":20000,"Protocol":"udp","HostIP":"0.0.0.0"}]}`)
+	ports := portsFromNetworkConfig(dir)
+	if len(ports) != 3 {
+		t.Fatalf("ports = %+v", ports)
+	}
+	if ports[0].PublicPort != 5173 || ports[0].PrivatePort != 5173 || ports[0].Type != "tcp" || ports[0].IP != "0.0.0.0" {
+		t.Errorf("port 0 = %+v", ports[0])
+	}
+	if ports[1].IP != "127.0.0.1" {
+		t.Errorf("specific bind IP lost: %+v", ports[1])
+	}
+	if ports[2].Type != "udp" {
+		t.Errorf("udp protocol lost: %+v", ports[2])
+	}
+
+	if got := portsFromNetworkConfig(write(`{}`)); got != nil {
+		t.Errorf("empty doc must yield no ports, got %+v", got)
+	}
+	if got := portsFromNetworkConfig(filepath.Join(t.TempDir(), "missing")); got != nil {
+		t.Errorf("missing dir must yield no ports, got %+v", got)
+	}
+	if got := portsFromNetworkConfig(""); got != nil {
+		t.Errorf("empty state dir must yield no ports, got %+v", got)
+	}
+	if got := portsFromNetworkConfig(write(`not json`)); got != nil {
+		t.Errorf("bad json must yield no ports, got %+v", got)
 	}
 }
 

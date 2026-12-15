@@ -2,6 +2,7 @@ import { isConmanSystemContainer } from '../utils/systemProtection';
 import { useState, useEffect, useMemo } from 'react';
 import { GlassCard } from '../components/ui/GlassCard';
 import { PortBadgeList } from '../components/ui/PortBadgeList';
+import { NetworkThroughputSection } from '../components/NetworkThroughput';
 import { useSettings } from '../contexts/SettingsContext';
 import { 
   PlayIcon,
@@ -50,7 +51,6 @@ interface Container {
   status: string;
   created: number;
   ports: any[];
-  ip_address?: string;
   labels?: Record<string, string>;
   cpu_usage: string;
   memory_usage: string;
@@ -350,7 +350,6 @@ export const Containers = () => {
       list = list.filter(c => 
         c.name.toLowerCase().includes(query) ||
         c.image.toLowerCase().includes(query) ||
-        (c.ip_address && c.ip_address.includes(query)) ||
         (c.labels?.['com.docker.compose.project'] && c.labels['com.docker.compose.project'].toLowerCase().includes(query))
       );
     }
@@ -485,7 +484,7 @@ export const Containers = () => {
                   type="text" 
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search containers, image, IP, stack..."
+                  placeholder="Search containers, image, stack..."
                   className="w-full bg-surface/50 border border-border rounded-lg px-3 py-1.5 text-xs text-ink placeholder:text-ink-muted/60 focus:outline-none focus:ring-2 focus:ring-ice/50"
               />
           </div>
@@ -542,7 +541,6 @@ export const Containers = () => {
                   <th className="px-4 py-3 cursor-pointer select-none hover:bg-ice/10 transition-colors" onClick={() => toggleColumnSort('memory')}>Memory{sortIndicator('memory')}</th>
                   <th className="px-4 py-3 cursor-pointer select-none hover:bg-ice/10 transition-colors" onClick={() => toggleColumnSort('net_io')}>Net I/O{sortIndicator('net_io')}</th>
                   <th className="px-4 py-3 cursor-pointer select-none hover:bg-ice/10 transition-colors" onClick={() => toggleColumnSort('disk_io')}>Disk I/O{sortIndicator('disk_io')}</th>
-                  <th className="px-4 py-3">IP Address</th>
                   <th className="px-4 py-3 min-w-[140px]">Ports</th>
                   <th className="px-4 py-3">Stack</th>
                   <th className="px-4 py-3 text-right sticky right-0 z-20 bg-elevated shadow-[-2px_0_4px_-2px_rgba(0,0,0,0.15)]">Actions</th>
@@ -551,7 +549,7 @@ export const Containers = () => {
               <tbody className="divide-y divide-border dark:divide-white/5 font-sans">
                 {filteredContainers.length === 0 ? (
                   <tr>
-                    <td colSpan={12} className="px-6 py-12 text-center text-ink-muted">
+                    <td colSpan={11} className="px-6 py-12 text-center text-ink-muted">
                       No containers matching filters found.
                     </td>
                   </tr>
@@ -645,18 +643,6 @@ export const Containers = () => {
                           {container.disk_io || '0 B / 0 B'}
                         </td>
 
-                        {/* IP Address */}
-                        <td className="px-4 py-3 align-middle font-mono text-xs whitespace-nowrap">
-                          {container.ip_address ? (
-                            <span className="text-ice bg-ice/10 px-1.5 py-0.5 rounded border border-ice/30 dark:border-ice/20">
-                              {container.ip_address}
-                            </span>
-                          ) : (
-                            <span className="text-ink-muted">-</span>
-                          )}
-                        </td>
-
-                        {/* Ports with Clickable External Link */}
                         {/* Ports with Clickable External Link & Compact Range Grouping */}
                         <td className="px-4 py-3 align-middle whitespace-nowrap">
                           <PortBadgeList
@@ -1017,20 +1003,8 @@ export const Containers = () => {
                       </div>
                   </div>
 
-                  {/* Standardized IP & Ports Slot (Consistent Height Across All Cards) */}
-                  <div className="px-4 py-2 bg-elevated/70 border-b border-border/50 flex flex-wrap items-center justify-between gap-2 text-xs min-h-[38px]">
-                    {container.ip_address ? (
-                      <div className="flex items-center gap-1 font-mono text-[11px]">
-                        <span className="text-ink-muted">IP:</span>
-                        <span className="text-ice font-semibold">{container.ip_address}</span>
-                      </div>
-                    ) : (
-                      <div className="flex items-center gap-1 font-mono text-[11px] text-ink-muted">
-                        <span>IP:</span>
-                        <span className="text-ink-muted italic">None</span>
-                      </div>
-                    )}
-
+                  {/* Ports slot (consistent height across all cards) */}
+                  <div className="px-4 py-2 bg-elevated/70 border-b border-border/50 flex flex-wrap items-center justify-end gap-2 text-xs min-h-[38px]">
                     <PortBadgeList
                       ports={container.ports}
                       host={currentHost}
@@ -1098,6 +1072,14 @@ export const Containers = () => {
         onPageChange={setPage}
         onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
       />
+
+      {/* Network throughput: live + history for every container, per-row graph */}
+      {!loading && (
+        <NetworkThroughputSection
+          agentId={currentHost?.id}
+          containers={containers.map((c) => ({ id: c.id, name: c.name }))}
+        />
+      )}
 
       <InspectModal
         isOpen={inspectModalOpen}

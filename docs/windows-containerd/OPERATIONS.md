@@ -95,15 +95,15 @@ record. There is no "reset admin" CLI.
    published agent tag and delete the local workaround image:
 
    ```powershell
-   wsl -d Ubuntu -u root -- nerdctl rmi conman-agent:resolver-fix
+   wsl -d Ubuntu -u root -- nerdctl rmi conman-agent:ports-fix
    ```
 
-   If not, keep `conman-agent:resolver-fix`. `start-conman.ps1` rebuilds it
+   If not, keep `conman-agent:ports-fix`. `start-conman.ps1` rebuilds it
    from the repo **only when the image is missing** — force a rebuild after a
    `git pull` with:
 
    ```powershell
-   wsl -d Ubuntu -u root -- nerdctl rmi conman-agent:resolver-fix
+   wsl -d Ubuntu -u root -- nerdctl rmi conman-agent:ports-fix
    .\start-conman.ps1
    ```
 

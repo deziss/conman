@@ -47,7 +47,7 @@ Open <http://localhost:5173>. The admin login is printed by
    Published images through 2.5.3 lack it; the symptom is
    `could not resolve configured server host: address conman-server: no
    suitable address found` while `curl` inside the same container works fine.
-   `start-conman.ps1` builds `conman-agent:resolver-fix` from the repo
+   `start-conman.ps1` builds `conman-agent:ports-fix` from the repo
    automatically until a release contains the fix.
 
 ## Documents

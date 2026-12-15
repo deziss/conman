@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -209,6 +211,11 @@ func (c *ContainerdProvider) toProtocolContainer(ctx context.Context, rec *conta
 		out.NetworkMode = networkModeOf(spec, labels)
 	}
 	out.Ports = portsFromLabel(labels[labelNerdctlPorts])
+	if len(out.Ports) == 0 {
+		// Current nerdctl does not write nerdctl/ports; the real port
+		// mappings live in its per-container network-config.json.
+		out.Ports = portsFromNetworkConfig(labels[labelNerdctlState])
+	}
 	out.IPAddress = labels[labelNerdctlIP]
 	if pod := labels[labelK8sPodUID]; pod != "" {
 		out.PodName = labels[labelK8sPodName]
@@ -318,6 +325,52 @@ func portsFromLabel(raw string) []protocol.Port {
 			PublicPort:  uint16(m.HostPort),
 			Type:        proto,
 		})
+	}
+	return ports
+}
+
+// portsFromNetworkConfig reads nerdctl's per-container network-config.json
+// (found under the nerdctl/state-dir label). Current nerdctl releases do not
+// populate the nerdctl/ports label, so this file is the only place the
+// published host ports are recorded. The HostIP is preserved so a bind to a
+// specific address is shown instead of the usual 0.0.0.0.
+func portsFromNetworkConfig(stateDir string) []protocol.Port {
+	if stateDir == "" {
+		return nil
+	}
+	raw, err := os.ReadFile(filepath.Join(stateDir, "network-config.json"))
+	if err != nil {
+		return nil
+	}
+	var doc struct {
+		PortMappings []struct {
+			HostIP        string `json:"HostIP"`
+			HostPort      int    `json:"HostPort"`
+			ContainerPort int    `json:"ContainerPort"`
+			Protocol      string `json:"Protocol"`
+		} `json:"portMappings"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil
+	}
+	ports := make([]protocol.Port, 0, len(doc.PortMappings))
+	for _, m := range doc.PortMappings {
+		if m.ContainerPort == 0 {
+			continue
+		}
+		proto := m.Protocol
+		if proto == "" {
+			proto = "tcp"
+		}
+		ports = append(ports, protocol.Port{
+			IP:          m.HostIP,
+			PrivatePort: uint16(m.ContainerPort),
+			PublicPort:  uint16(m.HostPort),
+			Type:        proto,
+		})
+	}
+	if len(ports) == 0 {
+		return nil
 	}
 	return ports
 }

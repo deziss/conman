@@ -7,6 +7,14 @@ export interface FormattedPort {
   url?: string;
 }
 
+// True when a port binding is pinned to a specific address (not the usual
+// wildcard). Those bindings get their IP shown next to the port.
+const isSpecificBindIP = (ip?: string): boolean => {
+  if (!ip) return false;
+  const trimmed = ip.trim();
+  return trimmed !== '' && trimmed !== '0.0.0.0' && trimmed !== '::' && trimmed !== '*';
+};
+
 const isIPv4 = (val?: string): boolean => {
   if (!val || typeof val !== 'string') return false;
   const trimmed = val.trim();
@@ -164,13 +172,18 @@ export const parseContainerPorts = (ports: any, hostObjOrIp?: any): FormattedPor
 
       if (pub && priv) {
         key = `${pub}:${priv}/${type}`;
+        const specificIP = isSpecificBindIP(ip);
         portObj = {
           publicPort: pub,
           privatePort: priv,
           type,
           ip,
-          display: `${pub}:${priv}`,
-          url: `http://${targetHost}:${pub}`
+          // A binding pinned to a specific address is shown with that IP so it
+          // is distinguishable from the default 0.0.0.0 publish.
+          display: specificIP ? `${ip}:${pub}:${priv}` : `${pub}:${priv}`,
+          // 127.x binds are only reachable from the host itself; use the
+          // resolved host address for routable binds.
+          url: specificIP ? `http://${ip}:${pub}` : `http://${targetHost}:${pub}`
         };
       } else if (priv) {
         key = `${priv}/${type}`;

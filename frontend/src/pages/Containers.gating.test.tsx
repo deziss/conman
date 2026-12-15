@@ -47,6 +47,9 @@ vi.mock('../lib/theme', async (importOriginal) => {
 vi.mock('recharts', () => ({ AreaChart: () => null, Area: () => null }));
 vi.mock('../components/InspectModal', () => ({ InspectModal: () => null }));
 vi.mock('../components/ui/ConfirmModal', () => ({ ConfirmModal: () => null }));
+// The throughput section lists container names too; the page's own table must
+// stay the only source of names for these queries.
+vi.mock('../components/NetworkThroughput', () => ({ NetworkThroughputSection: () => null }));
 
 const { Containers } = await import('./Containers');
 

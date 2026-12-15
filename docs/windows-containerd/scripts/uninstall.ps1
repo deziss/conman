@@ -81,7 +81,7 @@ if ($distroPresent) {
     if ($Purge) {
         Invoke-WslRoot @"
 $Cd volume rm conman-dev_conman_data 2>/dev/null || true
-for i in conman-agent:resolver-fix ghcr.io/deziss/conman-server:latest; do $Cd rmi \$i 2>/dev/null || true; done
+for i in conman-agent:ports-fix ghcr.io/deziss/conman-server:latest; do $Cd rmi \$i 2>/dev/null || true; done
 $Cd network rm conman-dev_cm-net 2>/dev/null || true
 echo 'images/volumes removed'
 "@

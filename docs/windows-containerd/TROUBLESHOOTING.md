@@ -19,6 +19,7 @@ read-only and tells you which section applies.
 - [Host shows "offline" while everything is Up](#host-shows-offline-while-everything-is-up)
 - [Agent logs "connection refused" after a containerd restart](#agent-logs-connection-refused-after-a-containerd-restart)
 - [History and resource charts stay empty](#history-and-resource-charts-stay-empty)
+- [Ports column shows "-" for every container](#ports-column-shows--for-every-container)
 - [Server log repeats "Cannot connect to the Docker daemon"](#server-log-repeats-cannot-connect-to-the-docker-daemon)
 - [apparmor warnings in agent logs](#apparmor-warnings-in-agent-logs)
 - [wsl.exe itself fails to start](#wsl-exe-itself-fails-to-start)
@@ -119,12 +120,12 @@ other family, and gave up. It is a code bug, not a network or DNS config issue.
 **Fix:** the agent image must contain commit `c1f1917`
 (`fix(agent): resolve the server in one query, not one per family`). Published
 images through v2.5.3 predate it. `start-conman.ps1` builds the fixed image
-(`conman-agent:resolver-fix`) from the repo automatically. Check which image is
+(`conman-agent:ports-fix`) from the repo automatically. Check which image is
 in use:
 
 ```bash
 nerdctl inspect conman-containerd-agent --format '{{.Config.Image}}'
-nerdctl image inspect conman-agent:resolver-fix --format '{{index .Config.Labels "agent_version"}}'
+nerdctl image inspect conman-agent:ports-fix --format '{{index .Config.Labels "agent_version"}}'
 ```
 
 If it says a published tag (`ghcr.io/deziss/conman-agent:2.5.3`), you are
@@ -178,7 +179,7 @@ Terminal/logs need the agent to open exec FIFOs by **host path**. Usual causes:
    `wsl -d Ubuntu -u root -- ls -ld /run/containerd/fifo`). Fix: the systemd
    drop-in from [SETUP.md § FIFO](SETUP.md#the-exec-fifo-directory-containerd-does-not-create-it),
    or immediately: `mkdir -p -m 700 /run/containerd/fifo`.
-2. The agent is not the resolver-fix image (see above) — logs stay stuck at
+2. The agent is not the ports-fix image (see above) — logs stay stuck at
    "agent not connected".
 3. The agent lost registration — check Hosts page heartbeat, then
    `nerdctl logs conman-containerd-agent --tail 100`.
@@ -341,6 +342,31 @@ Expect `0`. Rows land every ~30 s:
 ```powershell
 wsl -d Ubuntu -u root -- python3 -c "import sqlite3;d=sqlite3.connect('/var/lib/nerdctl/1935db59/volumes/default/conman-dev_conman_data/_data/app.db');print(d.execute('select count(*),max(time) from container_metrics').fetchone())"
 ```
+
+## Ports column shows "-" for every container
+
+nerdctl does not publish the ports it allocated as container labels, so an agent
+that only reads labels cannot show them. Current agents fall back to nerdctl's
+per-container `network-config.json` (the directory in the `nerdctl/state-dir`
+label), which the agent container can read because `/var/lib/nerdctl` is
+bind-mounted into it. If the column is empty:
+
+1. The agent is older than the port-discovery fix — check its image tag
+   (`conman-agent:ports-fix` here) and its `agent_version` label:
+
+   ```powershell
+   wsl -d Ubuntu -u root -- nerdctl inspect conman-containerd-agent --format '{{.Config.Image}}'
+   ```
+
+2. The published port really is absent — `network-config.json` contains `{}`
+   when the container was started without `-p`:
+
+   ```powershell
+   wsl -d Ubuntu -u root -- sh -c 'cat "$(nerdctl --address /run/containerd/containerd.sock -n default inspect -f "{{index .Config.Labels \"nerdctl/state-dir\"}}" <name>)/network-config.json"'
+   ```
+
+A binding pinned to a specific address (e.g. `127.0.0.1:8443:8443`) is shown
+with that IP; plain `0.0.0.0` publishes show as `8443:8443`.
 
 ## Server log repeats "Cannot connect to the Docker daemon"
 

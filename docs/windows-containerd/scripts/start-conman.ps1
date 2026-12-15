@@ -45,8 +45,12 @@ param(
     [string]$Repo = 'C:\anshu\learn\conman',
     [string]$Distro = 'Ubuntu',
 
-    # Agent image that carries the resolver fix. Built from $Repo\agent if absent.
-    [string]$AgentImage = 'conman-agent:resolver-fix',
+    # Agent image carrying the resolver fix AND the nerdctl port discovery fix
+    # (ports read from network-config.json when the nerdctl/ports label is
+    # absent). Built from $Repo\agent if absent. Keep this tag in sync with
+    # CONMAN_AGENT_IMAGE in /opt/conman-dev/.env: the script always exports it,
+    # so a stale default here would silently downgrade the agent.
+    [string]$AgentImage = 'conman-agent:ports-fix',
 
     # Published server image is fine: the resolver fix is agent-side.
     # Empty means "whatever /opt/conman-dev/.env says", which is what you want
@@ -147,7 +151,7 @@ if ($have) {
     # ARG, not a buildkitd config, so --build-arg has to go on `build`, not `d`.
     $ver = ((git -C $Repo describe --tags --abbrev=0 2>$null) -join '').Trim()
     if (-not $ver) { $ver = 'local' }
-    Invoke-WslRoot "cd /opt/conman-src/agent && $Cd build --build-arg VERSION='$ver-resolverfix' -t $AgentImage . 2>&1 | tail -5"
+    Invoke-WslRoot "cd /opt/conman-src/agent && $Cd build --build-arg VERSION='$ver-fixes' -t $AgentImage . 2>&1 | tail -5"
     $have = ((Invoke-WslRoot "$Cd images -q $AgentImage 2>/dev/null | head -1") | Out-String).Trim()
     if (-not $have) { throw "Build of $AgentImage failed (see build output above)" }
 }
