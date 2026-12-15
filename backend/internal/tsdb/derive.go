@@ -2,6 +2,7 @@ package tsdb
 
 import (
 	"encoding/json"
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -178,7 +179,7 @@ func (d *Deriver) Report(agentID string, r *protocol.AgentReport, received time.
 			ContainerName: m.ContainerName,
 			CPUPercent:    m.CPUPercent,
 			MemoryUsage:   m.MemoryUsage,
-			MemoryLimit:   m.MemoryLimit,
+			MemoryLimit:   capBytes(m.MemoryLimit),
 			MemoryPercent: m.MemoryPercent,
 			NetworkRx:     m.NetworkRx,
 			NetworkTx:     m.NetworkTx,
@@ -703,6 +704,22 @@ func containerEventRow(agentID string, ev protocol.ContainerEvent, at time.Time)
 func parseInt64(s string) int64 {
 	v, err := strconv.ParseInt(strings.TrimSpace(s), 10, 64)
 	if err != nil {
+		return 0
+	}
+	return v
+}
+
+// capBytes normalises a cgroup memory limit for storage.
+//
+// cgroup v2 reports an unlimited memory limit as math.MaxUint64 (v1 reports
+// math.MaxInt64). The v2 value breaks SQLite writes outright: its driver refuses
+// "uint64 values with high bit set", and because the batch is one INSERT, *one*
+// such container discards the whole agent's history — which is the normal state
+// of a container that was started without --memory. Stored as 0, meaning
+// "no limit", which is also what the v1 path already produces for containers
+// that are genuinely uncapped on some hosts.
+func capBytes(v uint64) uint64 {
+	if v > math.MaxInt64 {
 		return 0
 	}
 	return v

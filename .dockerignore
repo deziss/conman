@@ -1,1 +1,10 @@
 graphify-out/
+
+# Build context hygiene. Dockerfile.unified runs `npm ci` and builds the Go
+# binary inside the image, so none of this is read by the build - but sending it
+# costs a large upload on every build and can be actively wrong: a node_modules
+# installed on Windows carries Windows-native binaries (rollup, lightningcss,
+# @tailwindcss/oxide) that break a Linux image build.
+.git
+**/node_modules
+**/.DS_Store

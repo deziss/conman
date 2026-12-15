@@ -30,7 +30,25 @@ type StatsCollector struct {
 	systemStats  *models.SystemStats
 	prevRawStats map[string]*types.StatsJSON // Keep previous raw stats for delta calculation
 	client       FuncDockerClient
+
+	// dockerState is "", "up" or "down", and lastProbe is when ContainerList was
+	// last attempted. Both are touched only from the single collector goroutine,
+	// so they need no lock.
+	//
+	// A server with no local Docker daemon is a supported install (containerd-only
+	// hosts, and any host managed purely through agents), so a failing
+	// ContainerList is expected, not an incident. Without this state the collector
+	// logged "Cannot connect to the Docker daemon" every 3 seconds, which buried
+	// real errors in the very log operators use to find them.
+	dockerState string
+	lastProbe   time.Time
 }
+
+// dockerRetryAfter is how long the collector waits before re-dialing a Docker
+// daemon that failed. Each attempt costs a dial with a 5 s timeout, so a host
+// that will never have Docker should not pay it three times every 3 seconds; a
+// daemon that comes back is still noticed within this interval.
+const dockerRetryAfter = 30 * time.Second
 
 type FuncDockerClient interface {
 	ContainerList(ctx context.Context, options container.ListOptions) ([]types.Container, error)
@@ -127,12 +145,26 @@ func (sc *StatsCollector) collect() {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
+	// Back off after a failure, and only announce a change of state. See the
+	// dockerState field for why a missing daemon must not be a log line per tick.
+	if sc.dockerState == "down" && time.Since(sc.lastProbe) < dockerRetryAfter {
+		return
+	}
+	sc.lastProbe = time.Now()
+
 	// 1. List running containers
 	containers, err := sc.client.ContainerList(ctx, container.ListOptions{}) // Default lists only running
 	if err != nil {
-		log.Println("Error listing containers for stats:", err)
+		if sc.dockerState != "down" {
+			log.Printf("Local Docker daemon unavailable, container stats from the local stack disabled: %v", err)
+		}
+		sc.dockerState = "down"
 		return
 	}
+	if sc.dockerState != "up" {
+		log.Println("Local Docker daemon available, collecting local container stats")
+	}
+	sc.dockerState = "up"
 
 	// 2. Fetch stats for each
 	var wg sync.WaitGroup

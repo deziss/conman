@@ -39,6 +39,32 @@ func TestContainerRatesAndCounterReset(t *testing.T) {
 	}
 }
 
+// cgroup v2 answers "no memory limit" with math.MaxUint64. That is the ordinary
+// state of a container started without --memory, and SQLite's driver rejects a
+// uint64 with the high bit set — which, because the batch is a single INSERT,
+// silently discarded every sample in the report. See capBytes.
+func TestUnlimitedMemoryLimitIsStoredAsNoLimit(t *testing.T) {
+	const unlimited = ^uint64(0) // math.MaxUint64, as cgroup v2 reports it
+	maxInt64 := uint64(1<<63 - 1)
+
+	metrics := []protocol.ContainerMetrics{
+		{ContainerID: "v2unlimited", ContainerName: "v2unlimited", Timestamp: t0, MemoryLimit: unlimited},
+		{ContainerID: "v1unlimited", ContainerName: "v1unlimited", Timestamp: t0, MemoryLimit: maxInt64},
+		{ContainerID: "capped", ContainerName: "capped", Timestamp: t0, MemoryLimit: 512 << 20},
+	}
+	b := NewDeriver().Report("a", &protocol.AgentReport{Timestamp: t0, Metrics: metrics}, t0.Add(time.Minute))
+
+	want := map[string]uint64{"v2unlimited": 0, "v1unlimited": maxInt64, "capped": 512 << 20}
+	for _, s := range b.ContainerSamples {
+		if got := s.MemoryLimit; got != want[s.ContainerID] {
+			t.Errorf("%s: MemoryLimit = %d, want %d", s.ContainerID, got, want[s.ContainerID])
+		}
+		if s.MemoryLimit > maxInt64 {
+			t.Errorf("%s: MemoryLimit %d is unwritable to SQLite", s.ContainerID, s.MemoryLimit)
+		}
+	}
+}
+
 func TestReplayWritesSamplesButNoDiffs(t *testing.T) {
 	d := NewDeriver()
 	recv := t0.Add(time.Hour)
