@@ -92,14 +92,19 @@ services:
       - AGENT_SCRAPE_ALLOWLIST=conman-containerd-agent
       # Private compose network only. Never enable this across a routable one.
       - AGENT_ALLOW_INSECURE_HTTP=true
-      # Sign-up emails are sent from the backend's own mail client, which dials
-      # DOCKER_HOST's neighbourhood only for the local stack. Nothing here has a
-      # Docker daemon, so leave the integrations off and a fresh evaluation makes
-      # no outbound calls at all.
-      - LICENCIA_URL=
-      - LICENCIA_API_KEY=
-      - COM0_API_KEY=
-      - COM0_WEBHOOK_SECRET=
+      # Integrations default to empty so a fresh evaluation makes no outbound
+      # calls at all; set them in the env file to enable them.
+      # LICENCIA_URL/LICENCIA_API_KEY enable licence validation against a
+      # Licencia server (see .env.example for the full set).
+      # LICENCIA_HARDWARE_ID pins the machine identity sent to Licencia: a
+      # container's hostname and MAC change whenever it is recreated, and
+      # Licencia counts each new fingerprint as another activation/seat.
+      # Generate it once (e.g. `openssl rand -hex 16`) and keep it stable.
+      - LICENCIA_URL=${LICENCIA_URL:-}
+      - LICENCIA_API_KEY=${LICENCIA_API_KEY:-}
+      - LICENCIA_HARDWARE_ID=${LICENCIA_HARDWARE_ID:-}
+      - COM0_API_KEY=${COM0_API_KEY:-}
+      - COM0_WEBHOOK_SECRET=${COM0_WEBHOOK_SECRET:-}
     healthcheck:
       # CMD-SHELL, not the CMD exec form: nerdctl does not support the exec form
       # and silently leaves the container never-healthy, which stops anything
