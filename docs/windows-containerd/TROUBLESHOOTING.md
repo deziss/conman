@@ -18,6 +18,8 @@ read-only and tells you which section applies.
 - ["host networking is the only supported mode"](#host-networking-is-the-only-supported-mode)
 - [Host shows "offline" while everything is Up](#host-shows-offline-while-everything-is-up)
 - [Agent logs "connection refused" after a containerd restart](#agent-logs-connection-refused-after-a-containerd-restart)
+- [History and resource charts stay empty](#history-and-resource-charts-stay-empty)
+- [Server log repeats "Cannot connect to the Docker daemon"](#server-log-repeats-cannot-connect-to-the-docker-daemon)
 - [apparmor warnings in agent logs](#apparmor-warnings-in-agent-logs)
 - [wsl.exe itself fails to start](#wsl-exe-itself-fails-to-start)
 - [PowerShell quoting traps](#powershell-quoting-traps)
@@ -293,6 +295,67 @@ wsl -d Ubuntu -u root -- nerdctl --address /run/containerd/containerd.sock -n de
 
 `troubleshoot.ps1 -Fix` detects this exact pattern and does it. Rule of thumb:
 **whenever containerd restarts, restart the agent container too.**
+
+## History and resource charts stay empty
+
+The host looks perfectly healthy — `healthy` badge, heartbeat "Just now", live
+CPU/memory on the card — but the **History** tab and any chart fed by
+`container_metrics` never show anything, however long you wait.
+
+The data is being thrown away on write. Look for this in the server log:
+
+```
+sql: converting argument $7 type: uint64 values with high bit set are not supported
+Write worker: failed to write history for agent containerd-agent: tsdb: write: ...
+```
+
+**Why it happens here and not on Docker.** cgroup v2 reports *"no memory limit"*
+as `18446744073709551615` (`math.MaxUint64`). Under WSL most containers have no
+memory limit, so that value is normal. The SQLite driver refuses a `uint64` with
+the high bit set, and a report is written as a **single INSERT** — so one
+unlimited container discarded the *whole agent's* batch. Nothing is delayed or
+buffered: those rows never existed.
+
+**Fix:** the server clamps such values to `0` (= "no limit") before writing, in
+`capBytes()` in `backend/internal/tsdb/derive.go`. If you are on a published
+image older than that fix, build one from source:
+
+```powershell
+cd C:\anshu\learn\conman
+wsl -d Ubuntu -u root -- bash -c "cd /mnt/c/anshu/learn/conman && nerdctl --address /run/containerd/containerd.sock -n default build -f Dockerfile.unified -t conman-server:local ."
+```
+
+Then point `/opt/conman-dev/.env` at it (`CONMAN_SERVER_IMAGE=conman-server:local`),
+run `.\start-conman.ps1`, and **restart the agent container** afterwards — see
+[Host shows "offline" while everything is Up](#host-shows-offline-while-everything-is-up).
+History starts filling from that moment; it is not backfilled.
+
+Check it is working:
+
+```powershell
+wsl -d Ubuntu -u root -- bash -c "nerdctl --address /run/containerd/containerd.sock -n default logs --since 2m conman-server | grep -c 'high bit set'"
+```
+
+Expect `0`. Rows land every ~30 s:
+
+```powershell
+wsl -d Ubuntu -u root -- python3 -c "import sqlite3;d=sqlite3.connect('/var/lib/nerdctl/1935db59/volumes/default/conman-dev_conman_data/_data/app.db');print(d.execute('select count(*),max(time) from container_metrics').fetchone())"
+```
+
+## Server log repeats "Cannot connect to the Docker daemon"
+
+```
+Error listing containers for stats: Cannot connect to the Docker daemon at
+unix:///var/run/docker.sock. Is the docker daemon running?
+```
+
+Harmless, but noisy: the server also runs a **local Docker** stats poller, and a
+containerd-only host has no `docker.sock`. Older builds retried every 3 s forever.
+Current builds back off to one probe per 30 s and log only when the state
+changes, so you should see a couple of lines at startup and silence after. It
+does not affect agent-reported stats, which are the ones this deployment uses,
+and it is also why `/health` says `degraded` — see
+[/health reports "degraded"](#health-reports-degraded).
 
 ## apparmor warnings in agent logs
 
