@@ -2,6 +2,31 @@
 
 All notable changes to the Conman project are documented in this file.
 
+## [2.6.0] - 2026-12-15
+
+<!-- release-title: containerd hosts now report ports, and containers show their traffic -->
+
+### Added
+
+- **A containerd agent reports published ports.** nerdctl never writes the `nerdctl/ports` label that the inventory used to read, so every container on a containerd host showed `-` in the Ports column no matter how many ports it published. The agent now falls back to nerdctl's own per-container `network-config.json` (located through the `nerdctl/state-dir` label, which is readable wherever `/var/lib/nerdctl` is), and it keeps the binding address: a publish pinned to a specific interface is reported with that address instead of pretending to be the usual wildcard. `docker`-runtime hosts are unchanged, and CRI/`nerdctl/ports` label data still wins when it exists, so Kubernetes-style hosts keep their existing behaviour.
+- **Port badges show the address they are pinned to.** A binding like `127.0.0.1:8443:8443` is now displayed with its address, and its "open" link points at that address; wildcard (`0.0.0.0`, `::`) and unpinned publishes keep the compact `8443:8443` form. Before, a loopback-only publish looked identical to a publish on every interface, which is the difference between "this is local" and "this is exposed".
+- **Hosts list shows CPU, memory and disk as ring gauges with used/total values**, and the whole row opens the host page; the detail page gained a system-information panel (architecture, runtime, storage driver, namespace, uptime, last report) and can switch between the same Gauges and Card layouts, remembered per browser. The list/grid choice is shared between both pages.
+- **Network Throughput panel on the Containers page.** Aggregate receive/transmit for all containers with a live tail, a per-container row list (current rate plus a sparkline), and clicking a container switches the graph to it; 1h/6h/24h ranges pull bucketed history when the reports feature is licensed. Rates are derived from the cumulative counters the agent already stores, so the live view needs no reports licence.
+- **`docker-compose.containerd.yml` passes the Licencia variables through** (`LICENCIA_URL`, `LICENCIA_API_KEY`, `LICENCIA_HARDWARE_ID`, and friends), so a licensed deployment no longer has to patch the compose file.
+- **A written-up guide for running conman on containerd in WSL2 on Windows**, under `docs/windows-containerd/`: setup, architecture, operations, troubleshooting, and the PowerShell scripts that drive them (`start-conman.ps1`, `troubleshoot.ps1`, `uninstall.ps1`).
+
+### Fixed
+
+- **Container history stopped being written on cgroup v2 hosts - and that took every container on the host with it.** An unlimited memory limit is spelled `18446744073709551615` by cgroup v2, and SQLite refuses a `uint64` with the high bit set, so one unlimited-limit container made the whole metrics insert fail: `sql: converting argument $7 type: uint64 values with high bit set are not supported`. Every container in that batch lost its sample, which is why resource and throughput charts stayed empty forever. Unlimited limits are now normalised to "no limit" before they reach storage.
+- **A containerd-only host no longer looks offline shortly after a server restart.** The agent pins the server's address for the life of its process, so recreating the server (which changes its IP) left a running agent unable to reach a healthy server, and the host went `offline` with nothing obviously wrong. A watchdog now re-resolves and re-registers, and `start-conman.ps1` restarts the agent after every `up` for the same reason.
+- **The server log no longer repeats `Cannot connect to the Docker daemon` every few seconds** on a host that has no Docker. The local Docker stats poller now backs off to one probe per 30 s and logs only on state change. It is why `/health` reports `degraded` on containerd-only hosts, which is by design and documented.
+- **The agent resolves the server in one DNS query, not one per address family.** On WSL2's restricted resolver the per-family lookups could both fail while a single query succeeded, producing `could not resolve configured server host` on a host where the server was plainly reachable.
+- **`start-conman.ps1` no longer reverts a locally built server image.** Its default is now "whatever `/opt/conman-dev/.env` says"; naming the published image by default meant the script silently undid a `CONMAN_SERVER_IMAGE` override on the next run.
+
+### Changed
+
+- **The Containers page no longer has an IP Address column** (or an IP search field). On containerd hosts the address is nerdctl's internal CNI IP, which a dashboard user cannot reach or act on; the space went to Ports and throughput.
+
 ## [2.5.3] - 2026-12-14
 
 <!-- release-title: a Windows host can now reach its Docker -->
