@@ -30,12 +30,13 @@ const populated: HistoryResponse = {
     networks: [{ ...point, count: 3 }],
     disk: [{ ...point, host_used: 1, host_total: 2, host_percent: 50, images: 1, containers: 1, volumes: 1, build_cache: 0 }],
     host: [{ ...point, cpu_percent: 10, memory_percent: 40, memory_used: 1, net_rx_rate: 1, net_tx_rate: 1, disk_read_rate: 0, disk_write_rate: 0, gpu_util: null, gpu_memory_used: null }],
+    container_net: [{ ...point, net_rx_rate: 2, net_tx_rate: 3 }],
   },
 };
 
 const empty: HistoryResponse = {
   from: '', to: '', step: 300, source: 'raw',
-  series: { containers: [], images: [], volumes: [], networks: [], disk: [], host: [] },
+  series: { containers: [], images: [], volumes: [], networks: [], disk: [], host: [], container_net: [] },
 };
 
 const renderPanel = (agentId?: string) =>

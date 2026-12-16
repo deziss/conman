@@ -65,6 +65,13 @@ export interface HistoryHostPoint {
   gpu_memory_used: number | null;
 }
 
+/** Combined network throughput of every container on the host (summed per bucket). */
+export interface HistoryContainerNetPoint {
+  t: number;
+  net_rx_rate: number | null;
+  net_tx_rate: number | null;
+}
+
 export interface HistoryResponse {
   from: string;
   to: string;
@@ -77,6 +84,7 @@ export interface HistoryResponse {
     networks: HistoryNetworkPoint[];
     disk: HistoryDiskPoint[];
     host: HistoryHostPoint[];
+    container_net: HistoryContainerNetPoint[];
   };
 }
 

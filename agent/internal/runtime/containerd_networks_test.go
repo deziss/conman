@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -146,6 +147,59 @@ func TestLoadNetworksSkipsInvalidAndListsNerdctlFiles(t *testing.T) {
 	}
 	if _, err := c.findNetwork("9f1c0c3a2f0c4e6b8a0d1e2f3a4b5c6d7e8f90123456789abcdef0123456789a"); err != nil {
 		t.Fatalf("lookup by nerdctl ID failed: %v", err)
+	}
+}
+
+func TestLoadNetworksScansNamespaceSubdirectories(t *testing.T) {
+	dir := t.TempDir()
+	// nerdctl writes the default namespace's networks at the top level and a
+	// namespace's other networks into <dir>/<namespace>/ subdirectories.
+	sub := filepath.Join(dir, "default")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fixture := strings.Replace(nerdctlBridgeFixture, `"name": "web"`, `"name": "proj_net"`, 1)
+	if err := os.WriteFile(filepath.Join(sub, "nerdctl-proj_net.conflist"), []byte(fixture), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// A duplicate name in a subdirectory must not shadow the top-level file.
+	dupDir := filepath.Join(dir, "k8s.io")
+	if err := os.MkdirAll(dupDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "nerdctl-web.conflist"), []byte(nerdctlBridgeFixture), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dup := strings.Replace(nerdctlBridgeFixture, `"subnet": "10.4.0.0/24"`, `"subnet": "10.9.9.0/24"`, 1)
+	if err := os.WriteFile(filepath.Join(dupDir, "nerdctl-web-dup.conflist"), []byte(dup), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	c := &ContainerdProvider{opts: ContainerdOptions{CNIConfDir: dir}}
+	nets := c.loadNetworks()
+	if len(nets) != 2 {
+		t.Fatalf("loaded %d networks, want 2 (subdirectory conflists included)", len(nets))
+	}
+	if _, err := c.findNetwork("proj_net"); err != nil {
+		t.Fatalf("namespace subdirectory network missing: %v", err)
+	}
+	web, err := c.findNetwork("web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if web.path != filepath.Join(dir, "nerdctl-web.conflist") {
+		t.Fatalf("top-level file must win over subdirectory duplicates, got %s", web.path)
+	}
+	// usedSubnets must see subdirectory subnets too, so new networks avoid them.
+	used := usedSubnets(dir)
+	var found bool
+	for _, n := range used {
+		if n.IP.String() == "10.9.9.0" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("usedSubnets missed the subdirectory network's subnet")
 	}
 }
 

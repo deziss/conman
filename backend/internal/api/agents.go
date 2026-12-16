@@ -171,6 +171,7 @@ type AgentContainerResponse struct {
 	Ports        []protocol.Port   `json:"ports,omitempty"`
 	Labels       map[string]string `json:"labels,omitempty"`
 	NetworkMode  string            `json:"network_mode"`
+	Networks     []string          `json:"networks,omitempty"`
 	Mounts       []protocol.Mount  `json:"mounts,omitempty"`
 	IPAddress    string            `json:"ip_address,omitempty"`
 	CPUUsage     string            `json:"cpu_usage"`
@@ -1480,6 +1481,7 @@ func (h *AgentHandler) GetAgentContainers(w http.ResponseWriter, r *http.Request
 			Ports:        c.Ports,
 			Labels:       c.Labels,
 			NetworkMode:  c.NetworkMode,
+			Networks:     c.Networks,
 			Mounts:       c.Mounts,
 			IPAddress:    c.IPAddress,
 			CPUUsage:     cpuUsage,

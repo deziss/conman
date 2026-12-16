@@ -3,6 +3,7 @@ package chstore
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -85,6 +86,65 @@ func (s *Store) InventorySeries(ctx context.Context, agentID string, r tsdb.Rang
 // ContainerSeries returns container columns per bucket for one container.
 func (s *Store) ContainerSeries(ctx context.Context, agentID, containerID string, r tsdb.Range, p tsdb.Plan) ([]tsdb.Point, error) {
 	return s.series(ctx, families[0], agentID, containerID, r, p)
+}
+
+// ContainerNetSeries returns combined container network throughput per bucket:
+// each container's rate is averaged within the bucket, then the per-container
+// values are summed, so the result is the host's total container traffic
+// rather than an average per container.
+func (s *Store) ContainerNetSeries(ctx context.Context, agentID string, r tsdb.Range, p tsdb.Plan) ([]tsdb.Point, error) {
+	fam := families[0]
+	metrics := []string{"net_rx_rate", "net_tx_rate"}
+	table, rollup := sourceTable(fam, p.Source)
+	a := aggSpec{
+		table: table, rollup: rollup, metrics: metrics,
+		step: bucketSecs(p), byContainer: true,
+	}
+	rows, err := s.aggregate(ctx, a, agentID, r.From.UTC(), r.To.UTC())
+	if err != nil {
+		return nil, fmt.Errorf("tsdb: series %s net: %w", table, err)
+	}
+	// rows are per (bucket, container); fold to per-bucket sums.
+	type bucket struct {
+		rx, tx float64
+		hasRx  bool
+		hasTx  bool
+	}
+	byBucket := make(map[int64]*bucket)
+	var keys []int64
+	for _, row := range rows {
+		if row.samples == 0 {
+			continue
+		}
+		b := byBucket[row.bucket]
+		if b == nil {
+			b = &bucket{}
+			byBucket[row.bucket] = b
+			keys = append(keys, row.bucket)
+		}
+		if row.m[0].n > 0 {
+			b.rx += row.m[0].sum / float64(row.m[0].n)
+			b.hasRx = true
+		}
+		if row.m[1].n > 0 {
+			b.tx += row.m[1].sum / float64(row.m[1].n)
+			b.hasTx = true
+		}
+	}
+	sort.Slice(keys, func(i, j int) bool { return keys[i] < keys[j] })
+	out := make([]tsdb.Point, 0, len(keys))
+	for _, k := range keys {
+		b := byBucket[k]
+		v := make(map[string]float64, 2)
+		if b.hasRx {
+			v["net_rx_rate"] = b.rx
+		}
+		if b.hasTx {
+			v["net_tx_rate"] = b.tx
+		}
+		out = append(out, tsdb.Point{T: time.Unix(k, 0).UTC(), V: v})
+	}
+	return out, nil
 }
 
 // ContainerSummary aggregates every container over the window. Names come from

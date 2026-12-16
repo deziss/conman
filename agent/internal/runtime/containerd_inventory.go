@@ -209,6 +209,7 @@ func (c *ContainerdProvider) toProtocolContainer(ctx context.Context, rec *conta
 			out.RestartCount = n
 		}
 		out.NetworkMode = networkModeOf(spec, labels)
+		out.Networks = parseNetworks(labels[labelNerdctlNets])
 	}
 	out.Ports = portsFromLabel(labels[labelNerdctlPorts])
 	if len(out.Ports) == 0 {

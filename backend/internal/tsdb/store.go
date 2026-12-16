@@ -33,6 +33,10 @@ type Store interface {
 	// ContainerSeries returns container_metrics columns (ContainerMetricKeys)
 	// per bucket for one container.
 	ContainerSeries(ctx context.Context, agentID, containerID string, r Range, p Plan) ([]Point, error)
+	// ContainerNetSeries returns the combined network throughput of every
+	// container per bucket: net_rx_rate and net_tx_rate summed across the
+	// containers that reported in that bucket.
+	ContainerNetSeries(ctx context.Context, agentID string, r Range, p Plan) ([]Point, error)
 	// ContainerSummary aggregates every container with samples in the window.
 	ContainerSummary(ctx context.Context, agentID string, r Range, p Plan) ([]ContainerSummaryRow, error)
 	// ContainerStates counts state samples per container in the window.

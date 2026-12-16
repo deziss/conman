@@ -87,21 +87,25 @@ type RuntimeStatus struct {
 
 // Container represents a Docker container
 type Container struct {
-	ID           string            `json:"id"`
-	Name         string            `json:"name"`
-	Image        string            `json:"image"`
-	ImageID      string            `json:"image_id"`
-	Command      string            `json:"command"`
-	Created      int64             `json:"created"`
-	State        string            `json:"state"`
-	Status       string            `json:"status"`
-	Ports        []Port            `json:"ports,omitempty"`
-	Labels       map[string]string `json:"labels,omitempty"`
-	NetworkMode  string            `json:"network_mode"`
-	Mounts       []Mount           `json:"mounts,omitempty"`
-	IPAddress    string            `json:"ip_address,omitempty"`
-	Namespace    string            `json:"namespace,omitempty"`
-	RestartCount int               `json:"restart_count,omitempty"`
+	ID          string            `json:"id"`
+	Name        string            `json:"name"`
+	Image       string            `json:"image"`
+	ImageID     string            `json:"image_id"`
+	Command     string            `json:"command"`
+	Created     int64             `json:"created"`
+	State       string            `json:"state"`
+	Status      string            `json:"status"`
+	Ports       []Port            `json:"ports,omitempty"`
+	Labels      map[string]string `json:"labels,omitempty"`
+	NetworkMode string            `json:"network_mode"`
+	// Networks lists every network the container is attached to. Docker
+	// reports all of them; containerd records them in the nerdctl/networks
+	// label. NetworkMode stays the primary (first) one for compatibility.
+	Networks     []string `json:"networks,omitempty"`
+	Mounts       []Mount  `json:"mounts,omitempty"`
+	IPAddress    string   `json:"ip_address,omitempty"`
+	Namespace    string   `json:"namespace,omitempty"`
+	RestartCount int      `json:"restart_count,omitempty"`
 	// Runtime facts from inspect (cached on the agent, so they may lag the
 	// list by up to INSPECT_INTERVAL). Zero values mean "unknown".
 	StartedAt  int64  `json:"started_at,omitempty"`  // unix seconds

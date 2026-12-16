@@ -243,6 +243,101 @@ func (s *Store) ContainerSeries(ctx context.Context, agentID, containerID string
 	return bucketize(rows, fam.metrics, p.Step), nil
 }
 
+// ContainerNetSeries returns combined container network throughput per bucket:
+// each container's rate is averaged within the bucket, then the per-container
+// values are summed, so the result is the host's total container traffic
+// rather than an average per container.
+func (s *Store) ContainerNetSeries(ctx context.Context, agentID string, r tsdb.Range, p tsdb.Plan) ([]tsdb.Point, error) {
+	fam := families[0]
+	rows, err := s.fetchWindow(ctx, fam, p.Source, agentID, "", r)
+	if err != nil {
+		return nil, err
+	}
+	rxIdx, txIdx := -1, -1
+	for i, m := range fam.metrics {
+		switch m {
+		case "net_rx_rate":
+			rxIdx = i
+		case "net_tx_rate":
+			txIdx = i
+		}
+	}
+	if rxIdx < 0 || txIdx < 0 {
+		return nil, fmt.Errorf("tsdb: container net metrics missing")
+	}
+
+	secs := int64(p.Step / time.Second)
+	if secs < 1 {
+		secs = 1
+	}
+	type cacc struct {
+		sum, w []float64
+	}
+	type bacc struct {
+		byCID map[string]*cacc
+		order []string
+	}
+	buckets := make(map[int64]*bacc)
+	var keys []int64
+	for _, row := range rows {
+		key := (row.t.Unix() / secs) * secs
+		b := buckets[key]
+		if b == nil {
+			b = &bacc{byCID: map[string]*cacc{}}
+			buckets[key] = b
+			keys = append(keys, key)
+		}
+		cid := ""
+		if len(row.keys) > 1 {
+			cid = row.keys[1]
+		}
+		c := b.byCID[cid]
+		if c == nil {
+			c = &cacc{sum: make([]float64, len(fam.metrics)), w: make([]float64, len(fam.metrics))}
+			b.byCID[cid] = c
+			b.order = append(b.order, cid)
+		}
+		for i := range fam.metrics {
+			if row.avg[i] == nil {
+				continue
+			}
+			c.sum[i] += *row.avg[i] * row.w
+			c.w[i] += row.w
+		}
+	}
+	sort.Slice(keys, func(i, j int) bool { return keys[i] < keys[j] })
+
+	out := make([]tsdb.Point, 0, len(keys))
+	for _, k := range keys {
+		b := buckets[k]
+		v := make(map[string]float64, 2)
+		var sumRx, sumTx float64
+		var hasRx, hasTx bool
+		for _, cid := range b.order {
+			c := b.byCID[cid]
+			if c.w[rxIdx] > 0 {
+				sumRx += c.sum[rxIdx] / c.w[rxIdx]
+				hasRx = true
+			}
+			if c.w[txIdx] > 0 {
+				sumTx += c.sum[txIdx] / c.w[txIdx]
+				hasTx = true
+			}
+		}
+		if hasRx {
+			v["net_rx_rate"] = sumRx
+		}
+		if hasTx {
+			v["net_tx_rate"] = sumTx
+		}
+		if len(v) == 0 {
+			continue
+		}
+		out = append(out, tsdb.Point{T: time.Unix(k, 0).UTC(), V: v})
+	}
+	return out, nil
+}
+
 // ContainerSummary aggregates each container over the window: sample-weighted
 // average, plus min and max across the window.
 func (s *Store) ContainerSummary(ctx context.Context, agentID string, r tsdb.Range, p tsdb.Plan) ([]tsdb.ContainerSummaryRow, error) {

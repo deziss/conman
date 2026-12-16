@@ -26,6 +26,7 @@ import HostBadge from '../components/ui/HostBadge';
 import { BusyTable } from '../components/ui/Skeleton';
 import { Dialog, Transition } from '@headlessui/react';
 import { Fragment } from 'react';
+import { NetworkDetailPanel } from '../components/NetworkDetail';
 
 interface Network {
   id: string; // Lowercase
@@ -36,6 +37,8 @@ interface Network {
   internal: boolean;
   attachable: boolean;
   ingress: boolean;
+  containers?: number;
+  ipam?: { driver?: string; config?: { subnet?: string; gateway?: string }[] };
 }
 
 type SortField = 'name' | 'driver' | 'scope' | 'created' | 'id';
@@ -71,6 +74,9 @@ export const Networks = () => {
   // Sort State
   const [sortField, setSortField] = useState<SortField>('name');
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
+
+  // Row-click detail: connections, traffic history and topology of one network.
+  const [detailNetwork, setDetailNetwork] = useState<Network | null>(null);
 
   // Create Form State
   const [newNetworkName, setNewNetworkName] = useState('');
@@ -381,19 +387,25 @@ export const Networks = () => {
                          <th className="px-6 py-4 hidden md:table-cell cursor-pointer group hover:bg-black/5 dark:hover:bg-surface/5 transition-colors" onClick={() => handleSort('created')}>
                              <div className="flex items-center">Created <SortIcon field="created" /></div>
                         </th>
+                        <th className="px-6 py-4 text-center">Connections</th>
                         <th className="px-6 py-4 text-right">Actions</th>
                     </tr>
                 </thead>
                 <tbody className="divide-y divide-border dark:divide-white/5">
                     {loading ? (
-                        <tr><td colSpan={6} className="px-6 py-8 text-center text-ink-muted animate-pulse">Loading networks...</td></tr>
+                        <tr><td colSpan={7} className="px-6 py-8 text-center text-ink-muted animate-pulse">Loading networks...</td></tr>
                     ) : networks.length === 0 ? (
-                        <tr><td colSpan={6} className="px-6 py-8 text-center text-ink-muted">No networks found.</td></tr>
+                        <tr><td colSpan={7} className="px-6 py-8 text-center text-ink-muted">No networks found.</td></tr>
                     ) : (
                         paginatedNetworks.map((net) => {
                             const isPredefined = isPredefinedNetwork(net.name, net.driver);
                             return (
-                            <tr key={net.id} className={clsx("hover:bg-black/5 dark:hover:bg-surface/5 transition-colors group", isPredefined && "bg-ice/[0.01]")}>
+                            <tr
+                                key={net.id}
+                                onClick={() => setDetailNetwork(net)}
+                                className={clsx("hover:bg-black/5 dark:hover:bg-surface/5 transition-colors group cursor-pointer", isPredefined && "bg-ice/[0.01]")}
+                                title="Show connections, traffic history and topology"
+                            >
                                 <td className="px-6 py-4 font-medium text-ink">
                                     <div className="flex items-center space-x-3 flex-wrap">
                                         <SignalIcon className="w-5 h-5 text-copper/50 flex-shrink-0" />
@@ -425,6 +437,11 @@ export const Networks = () => {
                                 <td className="px-6 py-4 hidden md:table-cell text-xs text-ink-muted">
                                     <span title={net.created || ''}>
                                         {net.created ? new Date(net.created).toLocaleString() : '-'}
+                                    </span>
+                                </td>
+                                <td className="px-6 py-4 text-center">
+                                    <span className="inline-flex min-w-[24px] justify-center rounded-md border border-border bg-elevated px-1.5 py-0.5 font-mono text-xs text-ink">
+                                        {net.containers ?? 0}
                                     </span>
                                 </td>
                                 <td className="px-6 py-4 text-right">
@@ -497,6 +514,13 @@ export const Networks = () => {
         onClose={() => setInspectModalOpen(false)}
         title="Network Details" 
         data={inspectData} 
+      />
+
+      <NetworkDetailPanel
+        open={detailNetwork !== null}
+        onClose={() => setDetailNetwork(null)}
+        agentId={currentHost?.id}
+        network={detailNetwork}
       />
 
       {/* Create Modal */}

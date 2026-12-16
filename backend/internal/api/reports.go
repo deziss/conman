@@ -305,13 +305,22 @@ type historyHostPoint struct {
 	GPUMemoryUsed *float64 `json:"gpu_memory_used"`
 }
 
+// historyContainerNetPoint is the combined network throughput of every
+// container on the host: the per-container rates summed per bucket.
+type historyContainerNetPoint struct {
+	T         int64    `json:"t"`
+	NetRxRate *float64 `json:"net_rx_rate"`
+	NetTxRate *float64 `json:"net_tx_rate"`
+}
+
 type historySeries struct {
-	Containers []historyContainersPoint `json:"containers"`
-	Images     []historyImagesPoint     `json:"images"`
-	Volumes    []historyVolumesPoint    `json:"volumes"`
-	Networks   []historyNetworksPoint   `json:"networks"`
-	Disk       []historyDiskPoint       `json:"disk"`
-	Host       []historyHostPoint       `json:"host"`
+	Containers   []historyContainersPoint   `json:"containers"`
+	Images       []historyImagesPoint       `json:"images"`
+	Volumes      []historyVolumesPoint      `json:"volumes"`
+	Networks     []historyNetworksPoint     `json:"networks"`
+	Disk         []historyDiskPoint         `json:"disk"`
+	Host         []historyHostPoint         `json:"host"`
+	ContainerNet []historyContainerNetPoint `json:"container_net"`
 }
 
 type historyResponse struct {
@@ -338,14 +347,20 @@ func (h *AgentHandler) GetAgentHistory(w http.ResponseWriter, r *http.Request) {
 		ErrorJSON(w, http.StatusInternalServerError, "Failed to query inventory history: "+err.Error())
 		return
 	}
+	cnet, err := h.Store.ContainerNetSeries(ctx, sc.agentID, sc.rng, sc.plan)
+	if err != nil {
+		ErrorJSON(w, http.StatusInternalServerError, "Failed to query container network history: "+err.Error())
+		return
+	}
 
 	series := historySeries{
-		Containers: make([]historyContainersPoint, 0, len(inv)),
-		Images:     make([]historyImagesPoint, 0, len(inv)),
-		Volumes:    make([]historyVolumesPoint, 0, len(inv)),
-		Networks:   make([]historyNetworksPoint, 0, len(inv)),
-		Disk:       []historyDiskPoint{},
-		Host:       make([]historyHostPoint, 0, len(host)),
+		Containers:   make([]historyContainersPoint, 0, len(inv)),
+		Images:       make([]historyImagesPoint, 0, len(inv)),
+		Volumes:      make([]historyVolumesPoint, 0, len(inv)),
+		Networks:     make([]historyNetworksPoint, 0, len(inv)),
+		Disk:         []historyDiskPoint{},
+		Host:         make([]historyHostPoint, 0, len(host)),
+		ContainerNet: make([]historyContainerNetPoint, 0, len(cnet)),
 	}
 	for _, p := range inv {
 		t := p.T.Unix()
@@ -378,6 +393,14 @@ func (h *AgentHandler) GetAgentHistory(w http.ResponseWriter, r *http.Request) {
 			DiskWriteRate: optFloat(v, "disk_write_rate"),
 			GPUUtil:       optFloat(v, "gpu_util"),
 			GPUMemoryUsed: optFloat(v, "gpu_memory_used"),
+		})
+	}
+	for _, p := range cnet {
+		v := p.V
+		series.ContainerNet = append(series.ContainerNet, historyContainerNetPoint{
+			T:         p.T.Unix(),
+			NetRxRate: optFloat(v, "net_rx_rate"),
+			NetTxRate: optFloat(v, "net_tx_rate"),
 		})
 	}
 	series.Disk = buildDiskSeries(host, inv, sc.plan.Step)

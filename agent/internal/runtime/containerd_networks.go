@@ -164,19 +164,33 @@ func nextFreeSubnet(used []*net.IPNet) (string, string, error) {
 	return "", "", fmt.Errorf("no free 10.200-254.x.0/24 subnet for a new network")
 }
 
+// conflistFiles lists every conflist under dir, one level of subdirectories
+// included. nerdctl keeps the network of a container namespace it calls
+// "default" in the directory itself but writes a namespace's other networks
+// into <dir>/<namespace>/, so scanning only the top level would hide every
+// compose project network. Files are returned parents-first and sorted, so
+// when the same network name appears twice the top-level file wins.
 func conflistFiles(dir string) []string {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
 	}
 	var out []string
+	var subdirs []string
 	for _, e := range entries {
 		n := e.Name()
-		if !e.IsDir() && strings.HasSuffix(n, ".conflist") {
+		switch {
+		case e.IsDir():
+			subdirs = append(subdirs, filepath.Join(dir, n))
+		case strings.HasSuffix(n, ".conflist"):
 			out = append(out, filepath.Join(dir, n))
 		}
 	}
 	sort.Strings(out)
+	sort.Strings(subdirs)
+	for _, sub := range subdirs {
+		out = append(out, conflistFiles(sub)...)
+	}
 	return out
 }
 
@@ -195,6 +209,11 @@ func (c *ContainerdProvider) loadNetworks() map[string]networkFile {
 		}
 		cl, views, err := parseConflist(raw)
 		if err != nil {
+			continue
+		}
+		// First file for a name wins: conflistFiles returns the top-level
+		// directory before its subdirectories.
+		if _, dup := out[cl.Name]; dup {
 			continue
 		}
 		out[cl.Name] = networkFile{path: f, conflist: cl, views: views}

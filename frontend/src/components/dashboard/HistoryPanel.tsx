@@ -186,9 +186,9 @@ export const HistoryPanel = ({ agentId, refreshKey = 0 }: HistoryPanelProps) => 
             />
           </ChartPanel>
 
-          <ChartPanel title="Network" subtitle="Host throughput">
+          <ChartPanel title="Network" subtitle="Combined container throughput">
             <MultiSeriesChart
-              data={data.series.host}
+              data={data.series.container_net ?? []}
               unit="rate"
               rangeSeconds={spanSeconds}
               series={[

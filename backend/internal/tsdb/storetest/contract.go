@@ -22,6 +22,7 @@ func Run(t *testing.T, open func(t *testing.T) tsdb.Store) {
 	}{
 		{"HostSeriesAverages", testHostSeries},
 		{"ContainerSummaryAndStates", testContainerSummaryAndStates},
+		{"ContainerNetSeriesSumsPerBucket", testContainerNetSeries},
 		{"UniqueTablesIgnoreDuplicates", testUniqueDuplicates},
 		{"EventsRoundTripOrdered", testEventsRoundTrip},
 		{"RollupMatchesRaw", testRollupMatchesRaw},
@@ -85,6 +86,36 @@ func testHostSeries(t *testing.T, s tsdb.Store) {
 	}
 	if _, ok := pts[0].V["gpu_util"]; ok {
 		t.Fatalf("gpu_util should be absent when no GPU data was written")
+	}
+}
+
+func testContainerNetSeries(t *testing.T, s tsdb.Store) {
+	agent := newAgent(t)
+	start := base()
+	// Two containers in one bucket: c1 reports rx 10 and 20 (avg 15), c2 rx 5.
+	// Combined rx for the bucket must be 20, not the 11.67 average.
+	var samples []tsdb.ContainerSample
+	rx, tx := 10.0, 1.0
+	samples = append(samples, tsdb.ContainerSample{Time: start, AgentID: agent, ContainerID: "c1", ContainerName: "a", NetRxRate: &rx, NetTxRate: &tx})
+	rx2, tx2 := 20.0, 3.0
+	samples = append(samples, tsdb.ContainerSample{Time: start.Add(30 * time.Second), AgentID: agent, ContainerID: "c1", ContainerName: "a", NetRxRate: &rx2, NetTxRate: &tx2})
+	rx3, tx3 := 5.0, 2.0
+	samples = append(samples, tsdb.ContainerSample{Time: start.Add(20 * time.Second), AgentID: agent, ContainerID: "c2", ContainerName: "b", NetRxRate: &rx3, NetTxRate: &tx3})
+	mustWrite(t, s, &tsdb.Batch{AgentID: agent, ContainerSamples: samples})
+
+	r := tsdb.Range{From: start, To: start.Add(time.Hour)}
+	pts, err := s.ContainerNetSeries(ctx(), agent, r, tsdb.Plan{Source: tsdb.SourceRaw, Step: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pts) != 1 {
+		t.Fatalf("points = %d, want 1 bucket", len(pts))
+	}
+	if got := pts[0].V["net_rx_rate"]; got != 20 {
+		t.Fatalf("combined net_rx_rate = %v, want 20", got)
+	}
+	if got := pts[0].V["net_tx_rate"]; got != 4 {
+		t.Fatalf("combined net_tx_rate = %v, want 4", got)
 	}
 }
 

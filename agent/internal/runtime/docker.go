@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sort"
 	"strings"
 	"time"
 
@@ -141,13 +142,15 @@ func (d *DockerProvider) ListContainers(ctx context.Context, all bool) ([]protoc
 		}
 
 		ipAddress := ""
+		var networks []string
 		if c.NetworkSettings != nil && c.NetworkSettings.Networks != nil {
-			for _, netSettings := range c.NetworkSettings.Networks {
-				if netSettings != nil && netSettings.IPAddress != "" {
+			for netName, netSettings := range c.NetworkSettings.Networks {
+				networks = append(networks, netName)
+				if netSettings != nil && netSettings.IPAddress != "" && ipAddress == "" {
 					ipAddress = netSettings.IPAddress
-					break
 				}
 			}
+			sort.Strings(networks)
 		}
 
 		result = append(result, protocol.Container{
@@ -162,6 +165,7 @@ func (d *DockerProvider) ListContainers(ctx context.Context, all bool) ([]protoc
 			Ports:       ports,
 			Labels:      c.Labels,
 			NetworkMode: c.HostConfig.NetworkMode,
+			Networks:    networks,
 			Mounts:      mounts,
 			IPAddress:   ipAddress,
 		})
@@ -182,6 +186,20 @@ func canonicalInspectState(state *types.ContainerState) string {
 	default:
 		return "unknown"
 	}
+}
+
+// networkNames returns the sorted names of every network a Docker inspect
+// result reports for the container.
+func networkNames(c types.ContainerJSON) []string {
+	if c.NetworkSettings == nil {
+		return nil
+	}
+	var names []string
+	for n := range c.NetworkSettings.Networks {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return names
 }
 
 func (d *DockerProvider) InspectContainer(ctx context.Context, id string) (*protocol.Container, error) {
@@ -251,6 +269,7 @@ func (d *DockerProvider) InspectContainer(ctx context.Context, id string) (*prot
 		Ports:        ports,
 		Labels:       c.Config.Labels,
 		NetworkMode:  string(c.HostConfig.NetworkMode),
+		Networks:     networkNames(c),
 		Mounts:       mounts,
 		RestartCount: c.RestartCount,
 		StartedAt:    f.StartedAt,
