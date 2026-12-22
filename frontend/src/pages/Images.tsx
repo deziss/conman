@@ -510,13 +510,17 @@ export const Images = () => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-3xl font-bold tracking-tight text-ink flex items-center gap-3">
+          <h1 className="page-title text-ink flex items-center gap-3">
             <span>Images</span>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-info/10 text-info border border-info/30 dark:border-info/20">
+            <span className="sr-only">{images.length} total</span>
+            <span
+              aria-hidden="true"
+              className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-info/10 text-info border border-info/30 dark:border-info/20"
+            >
               {images.length}
             </span>
-          </h2>
-          <p className="text-sm text-ink-muted mt-1">Docker image inventory and update management</p>
+          </h1>
+          <p className="text-sm text-ink-muted mt-1">Image inventory and update management</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -634,10 +638,13 @@ export const Images = () => {
 
       {/* --- TABLE / LIST VIEW --- */}
       {!loading && viewMode === 'table' && (
-        <GlassCard className="p-0 overflow-hidden shadow-xl border border-border">
+        <GlassCard className="p-0 overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs text-ink">
-              <thead className="bg-elevated/90 text-ink border-b border-border uppercase font-semibold tracking-wider text-[11px] sticky top-0 backdrop-blur-sm z-10">
+              {/* Opaque, not /90 + blur: the header is sticky, so rows scroll under
+              it and a translucent background let the row text bleed through the
+              column labels. */}
+              <thead className="bg-elevated text-ink border-b border-border uppercase font-semibold tracking-wider text-[11px] sticky top-0 z-10">
                 <tr>
                   <th className="px-4 py-3 min-w-[220px] sticky left-0 z-20 bg-elevated shadow-[2px_0_4px_-2px_rgba(0,0,0,0.15)]">Repository & Tag</th>
                   <th className="px-4 py-3 min-w-[130px]">Image ID</th>
@@ -826,7 +833,7 @@ export const Images = () => {
                     >
                          {/* Deleting animation overlay */}
                          {isDeleting && (
-                             <div className="absolute inset-0 bg-canvas/85 backdrop-blur-[2px] z-30 flex flex-col items-center justify-center gap-2 p-3 text-center animate-fadeIn rounded-2xl">
+                             <div className="absolute inset-0 bg-canvas/85 backdrop-blur-[2px] z-30 flex flex-col items-center justify-center gap-2 p-3 text-center animate-fadeIn rounded-ui">
                                  <div className="relative flex items-center justify-center">
                                      <div className="w-9 h-9 border-2 border-critical/30 border-t-critical rounded-full animate-spin" />
                                      <TrashIcon className="w-4 h-4 text-critical absolute animate-pulse" />

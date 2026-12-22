@@ -331,9 +331,9 @@ export const Networks = () => {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h2 className="text-3xl font-bold tracking-tight text-ink">
+        <h1 className="page-title text-ink">
           Networks
-        </h2>
+        </h1>
         <div className="flex items-center gap-3">
              <HostBadge name={currentHost?.name} />
 
@@ -529,7 +529,7 @@ export const Networks = () => {
             <div className="fixed inset-0 bg-scrim/60 backdrop-blur-sm" />
             <div className="fixed inset-0 overflow-y-auto">
                 <div className="flex min-h-full items-center justify-center p-4">
-                    <Dialog.Panel className="w-full max-w-md transform overflow-hidden rounded-2xl bg-surface border border-border p-6 text-left align-middle shadow-2xl transition-all">
+                    <Dialog.Panel className="w-full max-w-md transform overflow-hidden rounded-ui bg-surface border border-border p-6 text-left align-middle shadow-2xl transition-all">
                         <Dialog.Title as="h3" className="text-lg font-semibold leading-6 text-ink mb-4">
                             Create Network
                         </Dialog.Title>
@@ -606,7 +606,7 @@ export const Networks = () => {
             <div className="fixed inset-0 bg-scrim/60 backdrop-blur-sm" />
             <div className="fixed inset-0 overflow-y-auto">
                 <div className="flex min-h-full items-center justify-center p-4">
-                    <Dialog.Panel className="w-full max-w-md transform overflow-hidden rounded-2xl bg-surface border border-border p-6 text-left align-middle shadow-2xl transition-all">
+                    <Dialog.Panel className="w-full max-w-md transform overflow-hidden rounded-ui bg-surface border border-border p-6 text-left align-middle shadow-2xl transition-all">
                         <Dialog.Title as="h3" className="text-lg font-semibold leading-6 text-ink mb-4">
                             Connect Container
                         </Dialog.Title>

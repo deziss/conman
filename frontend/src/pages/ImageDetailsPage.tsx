@@ -1,920 +1,1076 @@
-import { isConmanSystemImage } from '../utils/systemProtection';
-import { safeExternalUrl } from '../lib/url';
-import React, { useEffect, useState, useMemo } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import toast from 'react-hot-toast';
+import clsx from 'clsx';
+import {
+    ArrowLeftIcon,
+    ArrowPathIcon,
+    CheckIcon,
+    ClipboardDocumentIcon,
+    CubeIcon,
+    ShieldCheckIcon,
+    TrashIcon,
+} from '@heroicons/react/24/outline';
 import api, { getApiErrorMessage } from '../services/api';
 import { useHost } from '../contexts/HostContext';
 import { useSettings } from '../contexts/SettingsContext';
-import {
-    CubeIcon,
-    ArrowLeftIcon,
-    TrashIcon,
-    ClockIcon,
-    HashtagIcon,
-    CommandLineIcon,
-    ServerIcon,
-    CpuChipIcon,
-    TagIcon,
-    InformationCircleIcon,
-    ShieldCheckIcon,
-    ShieldExclamationIcon,
-    ExclamationTriangleIcon,
-    ArrowPathIcon,
-    MagnifyingGlassIcon,
-    ArrowTopRightOnSquareIcon,
-    ChevronDownIcon,
-    ChevronUpIcon,
-    CheckCircleIcon,
-    FunnelIcon
-} from '@heroicons/react/24/outline';
-import toast from 'react-hot-toast';
 import { useHostCapability } from '../lib/containerActions';
-import clsx from 'clsx';
+import { isConmanSystemImage } from '../utils/systemProtection';
+import { safeExternalUrl } from '../lib/url';
+import { buttonVariants, focusRing, sectionLabel } from '../lib/ui';
+import { formatFileSize } from '../utils/format';
+import { LoadingState } from '../components/ui/LoadingState';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
+import {
+    imageRowMatchesId,
+    normaliseImageRow,
+    type ImageListRow,
+} from '../lib/imageDetails';
+
+/**
+ * What the runtime actually publishes for one image.
+ *
+ * `GET /agents/{id}/images/{imageId}` proxies the agent inspect and returns a
+ * Docker-shaped document, but in a containerd deployment only Id / RepoTags /
+ * RepoDigests / Size come back non-empty: Architecture, Os and Config are empty,
+ * GraphDriver.Data is null and RootFS is `{}`. So every field below is optional and
+ * anything we cannot prove exists is reported as unavailable rather than rendered as
+ * a blank cell or an invented value.
+ */
+interface ImageInspect {
+    Id?: string;
+    RepoTags?: string[] | null;
+    RepoDigests?: string[] | null;
+    Size?: number;
+    VirtualSize?: number;
+    Created?: number | string;
+    Architecture?: string;
+    Os?: string;
+}
+
+interface ContainerRow {
+    id: string;
+    name?: string;
+    image?: string;
+    image_id?: string;
+    state?: string;
+}
 
 interface VulnerabilityItem {
     id?: string;
     vulnerability_id?: string;
     package?: string;
     pkg_name?: string;
-    installed_version: string;
-    fixed_version: string;
-    severity: string;
-    title: string;
-    description: string;
-    primary_url: string;
-    score?: number;
+    installed_version?: string;
+    fixed_version?: string;
+    severity?: string;
+    title?: string;
+    primary_url?: string;
 }
 
 interface VulnerabilityReport {
-    id: number;
-    created_at: string;
-    updated_at: string;
-    image_id: string;
-    image_tag: string;
-    scan_status: string;
-    scanner: string;
-    critical_count: number;
-    high_count: number;
-    medium_count: number;
-    low_count: number;
-    total_count: number;
-    vulnerabilities: VulnerabilityItem[];
+    scan_status?: string;
+    critical_count?: number;
+    high_count?: number;
+    medium_count?: number;
+    low_count?: number;
+    total_count?: number;
+    vulnerabilities?: VulnerabilityItem[];
     error_message?: string;
 }
 
-// Reusable Glass Card Component
-const GlassCard = ({ children, className }: { children: React.ReactNode; className?: string }) => (
-    <div className={clsx(
-        "bg-surface/70 dark:bg-surface/5 backdrop-blur-lg border border-border rounded-xl overflow-hidden shadow-xl",
-        className
-    )}>
-        {children}
+type SeverityFilter = 'ALL' | 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+
+const SEVERITIES = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'] as const;
+const SEVERITY_FILTERS: SeverityFilter[] = ['ALL', ...SEVERITIES];
+const GO_ZERO_TIME = '0001-01-01T00:00:00';
+
+/**
+ * The inventory publishes `created` in Unix *seconds* (`CreatedAt.Unix()` in
+ * agent/internal/runtime/containerd_inventory.go) while an inspect can return
+ * milliseconds or an RFC3339 string. Same rule as utils/containerMapper.ts: small
+ * numbers are seconds. A Go zero time or a 0 is "unknown", never 1970.
+ */
+const toDate = (value: unknown): Date | null => {
+    if (typeof value === 'number') {
+        if (!Number.isFinite(value) || value <= 0) return null;
+        const date = new Date(value > 1e11 ? value : value * 1000);
+        return Number.isNaN(date.getTime()) ? null : date;
+    }
+    if (typeof value === 'string' && value.trim()) {
+        if (value.startsWith(GO_ZERO_TIME)) return null;
+        const date = new Date(value);
+        return Number.isNaN(date.getTime()) || date.getTime() <= 0 ? null : date;
+    }
+    return null;
+};
+
+const text = (value: unknown): string | null => {
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    return trimmed ? trimmed : null;
+};
+
+const digestBody = (id: string): string => (id.startsWith('sha256:') ? id.slice(7) : id);
+
+/** Splits `repo[:port]/name:tag` on the tag colon only. */
+const splitReference = (reference: string): { repo: string; tag: string | null } => {
+    const slash = reference.lastIndexOf('/');
+    const colon = reference.lastIndexOf(':');
+    if (colon > slash) return { repo: reference.slice(0, colon), tag: reference.slice(colon + 1) };
+    return { repo: reference, tag: null };
+};
+
+/**
+ * Clipboard without an unhandled rejection. `navigator.clipboard.writeText` rejects
+ * with NotAllowedError whenever the document is not focused — which this page used to
+ * surface as a console error — so failures fall back to a hidden textarea.
+ */
+const copyToClipboard = async (value: string): Promise<boolean> => {
+    try {
+        if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(value);
+            return true;
+        }
+    } catch {
+        /* the document may not be focused; use the legacy path below */
+    }
+    try {
+        const scratch = document.createElement('textarea');
+        scratch.value = value;
+        scratch.setAttribute('readonly', '');
+        scratch.style.position = 'fixed';
+        scratch.style.top = '0';
+        scratch.style.opacity = '0';
+        document.body.appendChild(scratch);
+        scratch.select();
+        const copied = document.execCommand('copy');
+        document.body.removeChild(scratch);
+        return copied;
+    } catch {
+        return false;
+    }
+};
+
+const Panel = ({
+    title,
+    titleId,
+    description,
+    action,
+    children,
+}: {
+    title: string;
+    titleId: string;
+    description?: string;
+    action?: React.ReactNode;
+    children: React.ReactNode;
+}) => (
+    <section aria-labelledby={titleId} className="bg-surface border border-border rounded-ui p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+                <h2 id={titleId} className={sectionLabel}>
+                    {title}
+                </h2>
+                {description && <p className="text-xs text-ink-muted mt-1">{description}</p>}
+            </div>
+            {action}
+        </div>
+        <div className="mt-3">{children}</div>
+    </section>
+);
+
+const Field = ({ label, children }: { label: string; children: React.ReactNode }) => (
+    <div className="min-w-0">
+        <dt className={sectionLabel}>{label}</dt>
+        <dd className="mt-1 text-sm text-ink break-words">{children}</dd>
     </div>
 );
 
-// Info Item Component
-const InfoItem = ({ icon: Icon, label, value, subValue }: { icon: any, label: string, value: string, subValue?: string }) => (
-    <div className="flex items-start space-x-3 p-4 rounded-lg bg-elevated dark:bg-black/20 border border-border dark:border-white/5">
-        <div className="p-2 rounded-full bg-warning/10 text-warning">
-            <Icon className="w-5 h-5" />
-        </div>
-        <div className="min-w-0 flex-1">
-            <p className="text-xs font-medium text-ink-muted uppercase tracking-wider">{label}</p>
-            <p className="text-sm font-semibold text-ink mt-0.5 truncate" title={value}>{value}</p>
-            {subValue && <p className="text-xs text-ink-muted mt-1">{subValue}</p>}
-        </div>
-    </div>
-);
+/**
+ * One colour per meaning. HIGH and MEDIUM deliberately differ: sharing `warning` made
+ * one token carry two severities.
+ */
+const severityClasses = (severity: string): string => {
+    switch (severity.toUpperCase()) {
+        case 'CRITICAL':
+            return 'bg-critical/10 text-critical border-critical/30';
+        case 'HIGH':
+            return 'bg-warning/10 text-warning border-warning/30';
+        case 'MEDIUM':
+            return 'bg-info/10 text-info border-info/30';
+        case 'LOW':
+            return 'bg-ice/10 text-ice border-ice/30';
+        default:
+            return 'bg-elevated text-ink-muted border-border';
+    }
+};
 
-// Badge Component
-const Badge = ({ children, className }: { children: React.ReactNode, className?: string }) => (
-    <span className={clsx(
-        "px-2.5 py-0.5 rounded-full text-xs font-medium border",
-        className || "bg-elevated text-ink border-border"
-    )}>
-        {children}
-    </span>
-);
+const countOf = (report: VulnerabilityReport, severity: string): number => {
+    const value = (report as Record<string, unknown>)[`${severity.toLowerCase()}_count`];
+    return typeof value === 'number' ? value : 0;
+};
 
 export const ImageDetailsPage = () => {
-    const { id } = useParams();
+    const { id = '' } = useParams<{ id: string }>();
     const navigate = useNavigate();
     const { currentHost } = useHost();
-    const scanCap = useHostCapability(currentHost?.id, 'image.scan');
-    const removeCap = useHostCapability(currentHost?.id, 'image.remove');
-    const { trivySecurityEnabled, trivySeverityThreshold, updateSettings } = useSettings();
-    const [image, setImage] = useState<any>(null);
-    const [loading, setLoading] = useState(true);
-    const [fetchError, setFetchError] = useState<string | null>(null);
-    const [showConfirm, setShowConfirm] = useState(false);
-    const [isRemoving, setIsRemoving] = useState(false);
+    const { trivySecurityEnabled, updateSettings } = useSettings();
+    const agentId = currentHost?.id ?? null;
 
-    // Security Scanner State
+    const [detail, setDetail] = useState<ImageInspect | null>(null);
+    const [listRow, setListRow] = useState<ImageListRow | null>(null);
+    const [containers, setContainers] = useState<ContainerRow[]>([]);
     const [scanReport, setScanReport] = useState<VulnerabilityReport | null>(null);
+    const [scanMessage, setScanMessage] = useState<string | null>(null);
+    const [loading, setLoading] = useState(true);
+    const [refreshing, setRefreshing] = useState(false);
+    const [fetchError, setFetchError] = useState<string | null>(null);
+    const [notFound, setNotFound] = useState(false);
     const [isScanning, setIsScanning] = useState(false);
-    const [loadingReport, setLoadingReport] = useState(false);
-    const [severityFilter, setSeverityFilter] = useState<'ALL' | 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW'>(
-        () => trivySeverityThreshold || 'ALL'
-    );
+    const [removeOpen, setRemoveOpen] = useState(false);
+    const [removing, setRemoving] = useState(false);
+    const [severityFilter, setSeverityFilter] = useState<SeverityFilter>('ALL');
     const [searchQuery, setSearchQuery] = useState('');
-    const [expandedCves, setExpandedCves] = useState<Record<string, boolean>>({});
+    const [copiedKey, setCopiedKey] = useState<string | null>(null);
+    const copyTimer = useRef<number | null>(null);
 
-    useEffect(() => {
-        const fetchImage = async () => {
-            if (!id) {
-                // Nothing to ask; without this the early return skips the
-                // `finally` and the page spins forever.
-                setLoading(false);
-                return;
-            }
-            setLoading(true);
-            setFetchError(null);
-            try {
-                let res;
-                try {
-                    if (currentHost?.id) {
-                        res = await api.get(`/agents/${currentHost.id}/images/${encodeURIComponent(id)}`);
-                    } else {
-                        res = await api.get(`/docker/images/${encodeURIComponent(id)}`);
-                    }
-                } catch (err: any) {
-                    // A 501 is the agent saying the action is unsupported; the legacy /docker route is not a fallback for that.
-                    if (err?.isUnsupported) throw err;
-                    res = await api.get(`/docker/images/${encodeURIComponent(id)}`);
-                }
-                setImage(res.data);
+    const scanCap = useHostCapability(agentId, 'image.scan');
+    const removeCap = useHostCapability(agentId, 'image.remove');
 
-                // Check for existing vulnerability report only if Trivy scanning is enabled
-                if (trivySecurityEnabled) {
-                    const primaryTag = res.data.RepoTags && res.data.RepoTags.length > 0 ? res.data.RepoTags[0] : '';
-                    fetchVulnerabilityReport(id, primaryTag);
-                }
-            } catch (error: any) {
-                console.error("Failed to fetch image details", error);
-                const msg = error.response?.data?.error || error.message || "Failed to load image details";
-                setFetchError(msg);
-                toast.error(`Failed to load image details: ${msg}`);
-            } finally {
-                setLoading(false);
-            }
-        };
-        fetchImage();
-    }, [id, currentHost, trivySecurityEnabled]);
+    useEffect(
+        () => () => {
+            if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+        },
+        [],
+    );
 
-    const fetchVulnerabilityReport = async (imageId: string, imageTag?: string) => {
-        setLoadingReport(true);
-        try {
-            let res;
-            try {
-                if (currentHost?.id) {
-                    res = await api.get(`/agents/${currentHost.id}/images/${encodeURIComponent(imageId)}/vulnerabilities`, {
-                        params: imageTag ? { image: imageTag } : undefined
-                    });
-                } else {
-                    res = await api.get(`/docker/images/${encodeURIComponent(imageId)}/vulnerabilities`, {
-                        params: imageTag ? { image: imageTag } : undefined
-                    });
-                }
-            } catch (err: any) {
-                if (err?.isUnsupported) throw err;
-                res = await api.get(`/docker/images/${encodeURIComponent(imageId)}/vulnerabilities`, {
-                    params: imageTag ? { image: imageTag } : undefined
-                });
-            }
-            setScanReport(res.data);
-        } catch (error: any) {
-            // If 404, simply no scan has been run yet
-            if (error.response?.status !== 404) {
-                console.warn("Failed to check vulnerability report:", error);
-            }
-        } finally {
-            setLoadingReport(false);
-        }
-    };
-
-    const handleTriggerScan = async (force = false) => {
-        if (!image || !id) return;
-        if (!trivySecurityEnabled) {
-            updateSettings({ trivySecurityEnabled: true });
-            toast.success("Enabled Trivy Security Scanner in Settings");
-        }
-        if (!scanCap.supported) {
-            toast.error(scanCap.reason ?? 'Vulnerability scanning is not supported by this host');
+    const copyValue = useCallback(async (key: string, value: string, label: string) => {
+        const copied = await copyToClipboard(value);
+        if (!copied) {
+            toast.error(`Could not copy the ${label}. Select it and copy it manually.`);
             return;
         }
-        setIsScanning(true);
-        const primaryTag = image.RepoTags && image.RepoTags.length > 0 ? image.RepoTags[0] : id;
-        
-        try {
-            const url = currentHost?.id 
-                ? `/agents/${currentHost.id}/images/${encodeURIComponent(id)}/scan`
-                : `/docker/images/${encodeURIComponent(id)}/scan`;
-            
-            let data;
+        setCopiedKey(key);
+        if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+        copyTimer.current = window.setTimeout(() => setCopiedKey(null), 2000);
+    }, []);
+
+    /**
+     * Detail comes from the per-image inspect. The collection endpoint is a
+     * supplementary source (it carries nothing the inspect lacks except a fallback
+     * row when the inspect 404s) and never silently masks a hard failure.
+     */
+    const load = useCallback(
+        async (mode: 'initial' | 'refresh') => {
+            if (!agentId) {
+                setLoading(false);
+                setRefreshing(false);
+                setDetail(null);
+                setListRow(null);
+                setFetchError(
+                    'No host is selected. Image details are read from one containerd agent, so choose a host first.',
+                );
+                return;
+            }
+            if (mode === 'initial') setLoading(true);
+            else setRefreshing(true);
+            setFetchError(null);
+            setNotFound(false);
+
+            const encoded = encodeURIComponent(id);
+            let inspect: ImageInspect | null = null;
+            let failure: string | null = null;
+
             try {
-                const res = await api.post(url, null, {
-                    params: { image: primaryTag, force: force ? 'true' : 'false' },
-                    timeout: 120000 // Trivy scan can take a bit on first run
-                });
-                data = res.data;
-            } catch (e: any) {
-                if (e?.isUnsupported) throw e;
-                const res = await api.post(`/docker/images/${encodeURIComponent(id)}/scan`, null, {
-                    params: { image: primaryTag, force: force ? 'true' : 'false' },
-                    timeout: 120000
-                });
-                data = res.data;
+                const res = await api.get(`/agents/${agentId}/images/${encoded}`);
+                if (res.data && typeof res.data === 'object') inspect = res.data as ImageInspect;
+            } catch (err) {
+                const status = (err as { response?: { status?: number } })?.response?.status;
+                if (status !== 404) {
+                    failure = getApiErrorMessage(
+                        err,
+                        'The host could not return details for this image.',
+                    );
+                }
             }
-            setScanReport(data);
-            if (data.total_count === 0) {
-                toast.success("Security scan clean! Zero vulnerabilities found.");
-            } else {
-                toast.success(`Scan complete: ${data.total_count} vulnerabilities detected (${data.critical_count} critical)`);
+
+            let row: ImageListRow | null = null;
+            if (!failure) {
+                try {
+                    const res = await api.get(`/agents/${agentId}/images`);
+                    const rows: ImageListRow[] = Array.isArray(res.data) ? res.data : [];
+                    row = rows.find((candidate) => imageRowMatchesId(candidate, id)) ?? null;
+                } catch {
+                    row = null;
+                }
             }
-        } catch (error: any) {
-            const msg = getApiErrorMessage(error, "Scan failed");
-            toast.error(`Security scan failed: ${msg}`);
+
+            if (failure) {
+                setLoading(false);
+                setRefreshing(false);
+                setFetchError(failure);
+                return;
+            }
+
+            if (!inspect && !row) {
+                setLoading(false);
+                setRefreshing(false);
+                setDetail(null);
+                setListRow(null);
+                setNotFound(true);
+                return;
+            }
+
+            setDetail(inspect);
+            setListRow(row);
+
+            try {
+                const res = await api.get(`/agents/${agentId}/containers`);
+                setContainers(Array.isArray(res.data) ? (res.data as ContainerRow[]) : []);
+            } catch {
+                setContainers([]);
+            }
+
+            setLoading(false);
+            setRefreshing(false);
+        },
+        [agentId, id],
+    );
+
+    useEffect(() => {
+        void load('initial');
+    }, [load]);
+
+    const image = useMemo<ImageInspect | null>(() => {
+        if (detail) return detail;
+        return listRow ? (normaliseImageRow(listRow) as ImageInspect) : null;
+    }, [detail, listRow]);
+
+    const loadVulnerabilities = useCallback(async () => {
+        if (!agentId) return;
+        try {
+            const res = await api.get(
+                `/agents/${agentId}/images/${encodeURIComponent(id)}/vulnerabilities`,
+            );
+            const report = res.data as VulnerabilityReport | null;
+            if (report && (report.vulnerabilities || report.scan_status)) {
+                setScanReport(report);
+                setScanMessage(null);
+                return;
+            }
+            setScanReport(null);
+            setScanMessage('The scanner returned no report for this image.');
+        } catch (err) {
+            setScanReport(null);
+            setScanMessage(
+                getApiErrorMessage(
+                    err,
+                    'This runtime does not publish vulnerability reports for images, so no scan data exists.',
+                ),
+            );
+        }
+    }, [agentId, id]);
+
+    useEffect(() => {
+        if (!trivySecurityEnabled || !image) return;
+        void loadVulnerabilities();
+    }, [trivySecurityEnabled, image, loadVulnerabilities]);
+
+    const handleTriggerScan = useCallback(async () => {
+        if (!agentId) return;
+        setIsScanning(true);
+        setScanMessage(null);
+        try {
+            await api.post(`/agents/${agentId}/images/${encodeURIComponent(id)}/scan?force=true`);
+            await loadVulnerabilities();
+        } catch (err) {
+            setScanReport(null);
+            setScanMessage(
+                getApiErrorMessage(
+                    err,
+                    'This runtime does not implement image scanning, so a scan could not be started.',
+                ),
+            );
         } finally {
             setIsScanning(false);
         }
-    };
+    }, [agentId, id, loadVulnerabilities]);
 
-    const toggleCveExpansion = (cveId: string) => {
-        setExpandedCves(prev => ({ ...prev, [cveId]: !prev[cveId] }));
-    };
-
-    const handleRemove = () => {
-        setShowConfirm(true);
-    };
-
-    const executeRemove = async () => {
-        if (!id) return;
-        if (!removeCap.supported) {
-            toast.error(removeCap.reason ?? 'Image removal is not supported by this host');
-            setShowConfirm(false);
-            return;
-        }
-        setIsRemoving(true);
+    const handleRemove = useCallback(async () => {
+        if (!agentId) return;
+        setRemoving(true);
         try {
-            if (currentHost?.id) {
-                await api.delete(`/agents/${currentHost.id}/images/${encodeURIComponent(id)}`);
-            } else {
-                await api.delete(`/docker/images/${encodeURIComponent(id)}`);
-            }
-            toast.success("Image removed successfully");
+            await api.delete(`/agents/${agentId}/images/${encodeURIComponent(id)}`);
+            toast.success('Image removal requested.');
+            setRemoveOpen(false);
             navigate('/images');
-        } catch (error: any) {
-            toast.error(error.response?.data?.error || "Failed to remove image");
+        } catch (err) {
+            toast.error(getApiErrorMessage(err, 'Failed to remove the image.'));
         } finally {
-            setIsRemoving(false);
-            setShowConfirm(false);
+            setRemoving(false);
         }
-    };
+    }, [agentId, id, navigate]);
 
-    const formatSize = (bytes: number) => {
-        if (bytes === 0) return '0 B';
-        const k = 1024;
-        const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-        const i = Math.floor(Math.log(bytes) / Math.log(k));
-        return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-    };
+    const idValue = text(image?.Id);
+    const sizeValue =
+        typeof detail?.Size === 'number' && detail.Size > 0
+            ? detail.Size
+            : typeof listRow?.size === 'number' && listRow.size > 0
+                ? listRow.size
+                : null;
+    const createdDate = toDate(detail?.Created) ?? toDate(listRow?.created);
 
-    // Filtered vulnerabilities
+    const repoTags = useMemo(() => {
+        const fromDetail = (detail?.RepoTags ?? []).filter((tag): tag is string => Boolean(tag));
+        if (fromDetail.length) return fromDetail;
+        return (listRow?.repo_tags ?? []).filter((tag): tag is string => Boolean(tag));
+    }, [detail, listRow]);
+
+    const repoDigests = useMemo(() => {
+        const fromDetail = (detail?.RepoDigests ?? []).filter((d): d is string => Boolean(d));
+        if (fromDetail.length) return fromDetail;
+        return (listRow?.repo_digests ?? []).filter((d): d is string => Boolean(d));
+    }, [detail, listRow]);
+
+    const primaryTag = repoTags[0] ?? null;
+    const { repo: repoName, tag: tagName } = splitReference(primaryTag ?? id);
+    const statusText = typeof listRow?.status === 'string' ? (listRow.status as string) : null;
+
+    const usingContainers = useMemo(() => {
+        if (!image) return [];
+        const imageId = text(image.Id);
+        const tags = new Set(repoTags);
+        return containers.filter((container) => {
+            if (imageId && container.image_id) {
+                const candidate = digestBody(container.image_id);
+                if (candidate === digestBody(imageId)) return true;
+            }
+            return Boolean(container.image && tags.has(container.image));
+        });
+    }, [containers, image, repoTags]);
+
     const filteredVulnerabilities = useMemo(() => {
-        if (!scanReport?.vulnerabilities) return [];
-        return scanReport.vulnerabilities.filter(vuln => {
-            if (severityFilter !== 'ALL' && vuln.severity.toUpperCase() !== severityFilter) {
+        const items = scanReport?.vulnerabilities ?? [];
+        const query = searchQuery.trim().toLowerCase();
+        return items.filter((vuln) => {
+            if (
+                severityFilter !== 'ALL' &&
+                (vuln.severity ?? '').toUpperCase() !== severityFilter
+            ) {
                 return false;
             }
-            if (searchQuery.trim()) {
-                const q = searchQuery.toLowerCase();
-                const cveId = vuln.vulnerability_id || vuln.id || '';
-                const pkgName = vuln.pkg_name || vuln.package || '';
-                const matchId = cveId.toLowerCase().includes(q);
-                const matchPkg = pkgName.toLowerCase().includes(q);
-                const matchTitle = (vuln.title || '').toLowerCase().includes(q);
-                if (!matchId && !matchPkg && !matchTitle) return false;
-            }
-            return true;
+            if (!query) return true;
+            const cveId = (vuln.vulnerability_id || vuln.id || '').toLowerCase();
+            const pkg = (vuln.pkg_name || vuln.package || '').toLowerCase();
+            const title = (vuln.title || '').toLowerCase();
+            return cveId.includes(query) || pkg.includes(query) || title.includes(query);
         });
     }, [scanReport, severityFilter, searchQuery]);
 
+    const copyButton = (key: string, value: string, label: string) => (
+        <button
+            type="button"
+            aria-label={`Copy ${label}`}
+            title={`Copy ${label}`}
+            onClick={() => void copyValue(key, value, label)}
+            className={clsx(
+                buttonVariants({ variant: 'ghost', size: 'sm' }),
+                'shrink-0 text-ink-muted hover:text-ink',
+            )}
+        >
+            {copiedKey === key ? (
+                <CheckIcon className="w-4 h-4 text-healthy" aria-hidden="true" />
+            ) : (
+                <ClipboardDocumentIcon className="w-4 h-4" aria-hidden="true" />
+            )}
+        </button>
+    );
+
     if (loading) {
         return (
-            <div className="flex flex-col items-center justify-center min-h-[350px] text-ink-muted gap-3">
-                <div className="w-8 h-8 border-2 border-ice/20 border-t-ice rounded-full animate-spin" />
-                <span className="text-sm animate-pulse">Loading image specifications and security profile...</span>
+            <div className="max-w-7xl mx-auto">
+                <LoadingState
+                    type="images"
+                    title="Loading image details"
+                    description="Reading the image inspect and the host image inventory."
+                />
             </div>
         );
     }
 
     if (fetchError && !image) {
         return (
-            <div className="p-8 max-w-xl mx-auto text-center space-y-4 my-12">
-                <div className="p-4 rounded-2xl bg-critical/10 text-critical w-16 h-16 mx-auto flex items-center justify-center ring-1 ring-critical/20">
-                    <ExclamationTriangleIcon className="w-8 h-8" />
-                </div>
-                <h2 className="text-xl font-bold text-ink">Failed to Load Image Details</h2>
-                <p className="text-sm text-ink-muted leading-relaxed">{fetchError}</p>
-                <div className="flex items-center justify-center gap-3 pt-2">
-                    <button
-                        onClick={() => navigate('/images')}
-                        className="px-4 py-2 bg-elevated hover:bg-border rounded-xl text-sm font-medium text-ink transition-colors"
-                    >
-                        Back to Images
-                    </button>
-                    <button
-                        onClick={() => window.location.reload()}
-                        className="px-4 py-2 bg-copper hover:bg-copper-strong text-on-accent rounded-xl text-sm font-medium shadow-md shadow-copper/20 transition-all"
-                    >
-                        Retry Request
-                    </button>
+            <div className="max-w-3xl mx-auto space-y-4 py-12">
+                <h1 className="page-title text-ink">Image details unavailable</h1>
+                <div
+                    role="alert"
+                    className="bg-surface border border-critical/30 rounded-ui p-5 space-y-4"
+                >
+                    <p className="text-sm text-ink">
+                        Conman could not load{' '}
+                        <span className="font-mono break-all">{id}</span> from{' '}
+                        <span className="font-mono">{agentId ?? 'any host'}</span>.
+                    </p>
+                    <p className="text-sm text-ink-muted break-words">{fetchError}</p>
+                    <div className="flex flex-wrap gap-3">
+                        <button
+                            type="button"
+                            onClick={() => void load('initial')}
+                            className={buttonVariants({ variant: 'primary', size: 'sm' })}
+                        >
+                            <ArrowPathIcon className="w-4 h-4 mr-2" aria-hidden="true" />
+                            Try again
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => navigate('/images')}
+                            className={buttonVariants({ variant: 'secondary', size: 'sm' })}
+                        >
+                            Back to images
+                        </button>
+                    </div>
                 </div>
             </div>
         );
     }
 
-    if (!image) return null;
+    if (notFound || !image) {
+        return (
+            <div className="max-w-3xl mx-auto space-y-4 py-12">
+                <h1 className="page-title text-ink">Image not found</h1>
+                <div className="bg-surface border border-border rounded-ui p-5 space-y-4">
+                    <p className="text-sm text-ink-muted break-all">
+                        No image named <span className="font-mono text-ink">{id}</span> exists on{' '}
+                        <span className="font-mono">{agentId ?? 'any host'}</span>. It may have been
+                        removed, or it lives on a different host.
+                    </p>
+                    <div className="flex flex-wrap gap-3">
+                        <button
+                            type="button"
+                            onClick={() => void load('initial')}
+                            className={buttonVariants({ variant: 'secondary', size: 'sm' })}
+                        >
+                            <ArrowPathIcon className="w-4 h-4 mr-2" aria-hidden="true" />
+                            Check again
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => navigate('/images')}
+                            className={buttonVariants({ variant: 'primary', size: 'sm' })}
+                        >
+                            Back to images
+                        </button>
+                    </div>
+                </div>
+            </div>
+        );
+    }
 
-    // Derived Data
-    const repoTags = image.RepoTags || [];
-    const primaryTag = repoTags.length > 0 ? repoTags[0] : '<none>:<none>';
-    const shortId = image.Id.replace('sha256:', '').substring(0, 12);
-    const createdDate = new Date(image.Created).toLocaleString();
-    const envVars = image.Config?.Env || [];
-    const [repo, tag] = primaryTag.includes(':') ? primaryTag.split(':') : [primaryTag, 'latest'];
-
-    const getSeverityBadgeClass = (severity: string) => {
-        switch (severity.toUpperCase()) {
-            case 'CRITICAL':
-                return 'bg-critical/10 text-critical border-critical/30';
-            case 'HIGH':
-                return 'bg-warning/10 text-warning border-warning/30';
-            case 'MEDIUM':
-                return 'bg-warning/10 text-warning border-warning/30';
-            case 'LOW':
-                return 'bg-ice/10 text-ice border-ice/30';
-            default:
-                return 'bg-elevated/10 text-ink-muted border-border/30';
-        }
-    };
+    const isSystemImage = isConmanSystemImage(repoTags, idValue ?? '');
+    const referenceCount = repoTags.length + repoDigests.length;
 
     return (
-        <div className="max-w-7xl mx-auto space-y-6 pb-20">
-            {/* Navigation & Actions */}
-            <div className="flex items-center justify-between">
-                <button 
+        <div className="max-w-7xl mx-auto space-y-4 pb-16">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <button
+                    type="button"
                     onClick={() => navigate('/images')}
-                    className="flex items-center text-ink-muted hover:text-ink transition-colors"
+                    className={clsx(
+                        buttonVariants({ variant: 'ghost', size: 'sm' }),
+                        'text-ink-muted hover:text-ink',
+                    )}
                 >
-                    <ArrowLeftIcon className="w-5 h-5 mr-2" />
-                    Back to Images
+                    <ArrowLeftIcon className="w-4 h-4 mr-2" aria-hidden="true" />
+                    Back to images
                 </button>
-                <div className="flex items-center space-x-3">
-                     <span className="text-xs text-ink-muted font-mono">{image.Id.substring(0, 19)}...</span>
-                     <button
-                        onClick={() => handleTriggerScan(true)}
+                <div className="flex flex-wrap items-center gap-2">
+                    <button
+                        type="button"
+                        onClick={() => void load('refresh')}
+                        aria-busy={refreshing || undefined}
+                        className={buttonVariants({ variant: 'secondary', size: 'sm' })}
+                    >
+                        <ArrowPathIcon
+                            className={clsx('w-4 h-4 mr-2', refreshing && 'animate-spin')}
+                            aria-hidden="true"
+                        />
+                        Refresh
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => void handleTriggerScan()}
                         disabled={isScanning || !scanCap.supported}
-                        className={clsx(
-                            "flex items-center space-x-2 px-3 py-1.5 rounded-lg text-sm font-medium transition-all shadow-sm border",
-                            isScanning
-                                ? "bg-ice/20 text-ice border-ice/30 cursor-wait"
-                                : "bg-ice hover:bg-ice-strong text-on-accent border-ice/30 hover:shadow-ice/20"
-                        )}
-                     >
-                        <ArrowPathIcon className={clsx("w-4 h-4", isScanning && "animate-spin")} />
-                        <span>{isScanning ? "Scanning Trivy..." : scanReport ? "Re-scan Security" : "Scan Vulnerabilities"}</span>
-                     </button>
-                     <button 
-                        onClick={handleRemove}
-                        disabled={isConmanSystemImage(image.RepoTags, image.Id) || !removeCap.supported}
-                        className={clsx(
-                            "flex items-center space-x-2 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors border",
-                            isConmanSystemImage(image.RepoTags, image.Id)
-                                ? "bg-elevated dark:bg-surface/5 text-ink-muted border-border dark:border-white/5 cursor-not-allowed"
-                                : "bg-critical/10 text-critical border-critical/30 dark:border-critical/20 hover:bg-critical/20"
-                        )}
-                        title={isConmanSystemImage(image.RepoTags, image.Id) ? "Protected system image" : "Remove Image"}
-                     >
-                        <TrashIcon className="w-4 h-4" />
-                        <span>Remove</span>
-                     </button>
+                        title={
+                            scanCap.supported
+                                ? 'Scan this image for vulnerabilities'
+                                : (scanCap.reason ?? 'Scanning unavailable')
+                        }
+                        className={buttonVariants({ variant: 'secondary', size: 'sm' })}
+                    >
+                        <ShieldCheckIcon
+                            className={clsx('w-4 h-4 mr-2', isScanning && 'animate-pulse')}
+                            aria-hidden="true"
+                        />
+                        {isScanning ? 'Scanning' : scanReport ? 'Re-scan' : 'Scan'}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setRemoveOpen(true)}
+                        disabled={isSystemImage || !removeCap.supported}
+                        title={
+                            isSystemImage
+                                ? 'Protected Conman system image'
+                                : (removeCap.reason ?? 'Remove this image')
+                        }
+                        className={buttonVariants({ variant: 'danger', size: 'sm' })}
+                    >
+                        <TrashIcon className="w-4 h-4 mr-2" aria-hidden="true" />
+                        Remove
+                    </button>
                 </div>
             </div>
 
-            {/* Hero Header */}
-            <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-warning/10 via-warning/5 to-critical/10 p-8 border border-warning/20 dark:border-warning/10 backdrop-blur-xl">
-                 <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6 relative z-10">
-                    <div className="flex items-center space-x-5">
-                        <div className="p-4 rounded-xl bg-warning text-on-accent shadow-lg shadow-warning/30">
-                            <CubeIcon className="w-10 h-10" />
-                        </div>
-                        <div>
-                            <div className="flex items-center space-x-3">
-                                <h1 className="text-2xl font-bold text-ink font-mono tracking-tight">
-                                    {repo}
-                                </h1>
-                                <Badge className="bg-warning/10 text-warning border-warning/30 dark:border-warning/20">
-                                    {tag}
-                                </Badge>
-                                {scanReport && (
-                                    <Badge className={clsx(
-                                        scanReport.critical_count > 0 
-                                            ? "bg-critical/10 text-critical border-critical/30"
-                                            : scanReport.high_count > 0
-                                                ? "bg-warning/10 text-warning border-warning/30"
-                                                : "bg-healthy/10 text-healthy border-healthy/30"
-                                    )}>
-                                        {scanReport.critical_count > 0 
-                                            ? `${scanReport.critical_count} Critical CVEs`
-                                            : scanReport.total_count > 0 
-                                                ? `${scanReport.total_count} CVEs`
-                                                : "Zero CVEs"}
-                                    </Badge>
-                                )}
-                            </div>
-                            <div className="flex items-center space-x-4 mt-2 text-sm text-ink-muted">
-                                <span>ID: <code className="text-ink">{shortId}</code></span>
-                                <span>•</span>
-                                <span>Size: {formatSize(image.Size)}</span>
-                                <span>•</span>
-                                <span>Created: {createdDate}</span>
-                            </div>
-                        </div>
-                    </div>
-                 </div>
-            </div>
-
-            {/* VULNERABILITY SECURITY SCANNER CARD */}
-            <GlassCard className="p-6 border-ice/20">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-border">
-                    <div className="flex items-center space-x-3">
-                        <div className="p-2 rounded-xl bg-ice/10 text-ice">
-                            <ShieldCheckIcon className="w-6 h-6" />
-                        </div>
-                        <div>
-                            <div className="flex items-center space-x-2">
-                                <h3 className="text-lg font-semibold text-ink">Security Vulnerability Scan</h3>
-                                <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-ice/10 text-ice border border-ice/20">
-                                    Trivy Core
+            <header className="bg-surface border border-border rounded-ui p-5">
+                <div className="flex items-start gap-4 min-w-0">
+                    <span className="p-2 rounded-ui bg-elevated text-ice shrink-0">
+                        <CubeIcon className="w-6 h-6" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <h1 className="page-title font-mono text-ink break-all">{repoName}</h1>
+                            {tagName && (
+                                <span className="px-2 py-0.5 rounded-ui border border-border bg-elevated text-xs font-medium text-ink num">
+                                    {tagName}
                                 </span>
-                            </div>
-                            <p className="text-xs text-ink-muted mt-0.5">
-                                Automated CVE vulnerability discovery across OS packages and application dependencies
-                            </p>
-                        </div>
-                    </div>
-
-                    <div className="flex items-center space-x-3">
-                        {scanReport && (
-                            <div className="text-right mr-2 hidden sm:block">
-                                <p className="text-[11px] text-ink-muted uppercase tracking-wider">Last Scanned</p>
-                                <p className="text-xs font-medium text-ink">
-                                    {new Date(scanReport.updated_at).toLocaleString()}
-                                </p>
-                            </div>
-                        )}
-                        <button
-                            onClick={() => handleTriggerScan(true)}
-                            disabled={isScanning || !scanCap.supported}
-                            className={clsx(
-                                "flex items-center space-x-2 px-3.5 py-2 rounded-lg text-sm font-medium transition-all shadow-sm border",
-                                isScanning
-                                    ? "bg-elevated dark:bg-surface/5 text-ink-muted border-border cursor-wait"
-                                    : "bg-copper hover:bg-copper-strong text-on-accent border-transparent hover:shadow-copper/25"
                             )}
-                        >
-                            <ArrowPathIcon className={clsx("w-4 h-4", isScanning && "animate-spin")} />
-                            <span>{isScanning ? "Scanning with Trivy..." : scanReport ? "Run Re-Scan" : "Scan Image Now"}</span>
-                        </button>
+                            {!primaryTag && (
+                                <span className="text-xs text-ink-muted">no repository tag</span>
+                            )}
+                            {listRow && !detail && (
+                                <span className="text-xs text-ink-muted">
+                                    from the image inventory
+                                </span>
+                            )}
+                        </div>
+                        <p className="mt-2 text-xs text-ink-muted">
+                            Host <span className="font-mono text-ink">{agentId}</span>
+                            {statusText && (
+                                <>
+                                    {' · '}
+                                    <span className="num">{statusText}</span>
+                                </>
+                            )}
+                        </p>
                     </div>
                 </div>
+            </header>
 
-                {/* Body State: Scanning In Progress */}
-                {isScanning && (
-                    <div className="py-12 flex flex-col items-center justify-center text-center">
-                        <div className="relative">
-                            <div className="w-16 h-16 rounded-full border-4 border-ice/20 border-t-ice animate-spin" />
-                            <ShieldCheckIcon className="w-8 h-8 text-ice absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2" />
-                        </div>
-                        <h4 className="text-base font-medium text-ink mt-4">Analyzing Image Layers & CVE Signatures</h4>
-                        <p className="text-sm text-ink-muted mt-1 max-w-md">
-                            Running Trivy scanner against container filesystem and matching installed binaries with the Aqua Security vulnerability database.
-                        </p>
-                    </div>
+            <Panel
+                title="Image summary"
+                titleId="section-summary"
+                description="Only fields this runtime actually reports are listed."
+            >
+                <dl className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-3">
+                    <Field label="Digest">
+                        {idValue ? (
+                            <div className="flex items-start gap-2">
+                                <code className="flex-1 font-mono text-xs num break-all">
+                                    {idValue}
+                                </code>
+                                {copyButton('id', idValue, 'image digest')}
+                            </div>
+                        ) : (
+                            <span className="text-ink-muted">Not reported by this runtime</span>
+                        )}
+                    </Field>
+                    <Field label="Size">
+                        {sizeValue !== null ? (
+                            <span className="num">
+                                {formatFileSize(sizeValue)}
+                                <span className="text-ink-muted">
+                                    {' '}
+                                    ({sizeValue.toLocaleString('en-US')} bytes)
+                                </span>
+                            </span>
+                        ) : (
+                            <span className="text-ink-muted">Not reported by this runtime</span>
+                        )}
+                    </Field>
+                    <Field label="Created">
+                        {createdDate ? (
+                            <span className="num">{createdDate.toLocaleString()}</span>
+                        ) : (
+                            <span className="text-ink-muted">
+                                Not reported by this runtime — the agent publishes no image creation
+                                time.
+                            </span>
+                        )}
+                    </Field>
+                    <Field label="Containers using this image">
+                        <span className="num">{usingContainers.length}</span>
+                        {usingContainers.length > 0 && (
+                            <a
+                                href="#section-containers"
+                                className={clsx(focusRing, 'ml-2 rounded-ui text-xs text-ice hover:text-ice-strong')}
+                            >
+                                View
+                            </a>
+                        )}
+                    </Field>
+                </dl>
+            </Panel>
+
+            <Panel
+                title="Repository references"
+                titleId="section-references"
+                description="Tags and digests this image is known by on this host."
+            >
+                {referenceCount === 0 ? (
+                    <p className="text-sm text-ink-muted">
+                        This image carries no repository tags or digests, so it is addressable only by
+                        digest (a dangling image).
+                    </p>
+                ) : (
+                    <table className="w-full text-sm">
+                        <caption className="pb-2 text-left text-xs text-ink-muted">
+                            Every reference that resolves to this image.
+                        </caption>
+                        <thead>
+                            <tr className="bg-elevated">
+                                <th scope="col" className={clsx(sectionLabel, 'px-2 py-2 text-left')}>
+                                    Kind
+                                </th>
+                                <th scope="col" className={clsx(sectionLabel, 'px-2 py-2 text-left')}>
+                                    Reference
+                                </th>
+                                <th scope="col" className="px-2 py-2">
+                                    <span className="sr-only">Copy reference</span>
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {repoTags.map((tag) => (
+                                <tr key={`tag-${tag}`} className="border-t border-border">
+                                    <th
+                                        scope="row"
+                                        className="px-2 py-2 text-left text-xs font-medium text-ink-muted"
+                                    >
+                                        Tag
+                                    </th>
+                                    <td className="px-2 py-2 font-mono text-xs break-all">{tag}</td>
+                                    <td className="px-2 py-2 text-right">
+                                        {copyButton(`tag-${tag}`, tag, 'repository tag')}
+                                    </td>
+                                </tr>
+                            ))}
+                            {repoDigests.map((reference) => (
+                                <tr key={`digest-${reference}`} className="border-t border-border">
+                                    <th
+                                        scope="row"
+                                        className="px-2 py-2 text-left text-xs font-medium text-ink-muted"
+                                    >
+                                        Digest
+                                    </th>
+                                    <td className="px-2 py-2 font-mono text-xs break-all">
+                                        {reference}
+                                    </td>
+                                    <td className="px-2 py-2 text-right">
+                                        {copyButton(`digest-${reference}`, reference, 'repository digest')}
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
                 )}
+            </Panel>
 
-                {/* Body State: Trivy Disabled in Settings */}
-                {!isScanning && !trivySecurityEnabled && (
-                    <div className="py-10 flex flex-col items-center justify-center text-center px-4">
-                        <div className="p-4 rounded-2xl bg-elevated dark:bg-surface/5 text-ink-muted mb-4 ring-1 ring-border dark:ring-white/10">
-                            <ShieldCheckIcon className="w-10 h-10 text-ink-muted" />
-                        </div>
-                        <h4 className="text-base font-semibold text-ink">Trivy Security Scanning is Disabled</h4>
-                        <p className="text-sm text-ink-muted mt-1.5 max-w-lg mb-6 leading-relaxed">
-                            Image vulnerability analysis is turned off by default to minimize host memory and network overhead. You can enable it in Settings or activate it now to inspect CVEs for this image.
-                        </p>
-                        <div className="flex items-center gap-3">
-                            <button
-                                onClick={() => handleTriggerScan(false)}
-                                className="flex items-center space-x-2 px-4 py-2.5 rounded-xl text-sm font-medium bg-copper hover:bg-copper-strong text-on-accent transition-all shadow-lg shadow-copper/20"
-                            >
-                                <ShieldCheckIcon className="w-4 h-4" />
-                                <span>Enable & Run Scan</span>
-                            </button>
-                            <button
-                                onClick={() => navigate('/settings')}
-                                className="px-4 py-2.5 rounded-xl text-sm font-medium bg-elevated dark:bg-surface/5 hover:bg-border dark:hover:bg-surface/10 text-ink transition-colors border border-border"
-                            >
-                                Configure in Settings
-                            </button>
-                        </div>
-                    </div>
-                )}
-
-                {/* Body State: Reading an existing report. Distinct from
-                    "No Security Scan Found": this is a GET that can take a while
-                    on a large image, and while it runs none of the other body
-                    states render, which left the whole panel blank — indistinguishable
-                    from a scanner that is switched off. */}
-                {!isScanning && trivySecurityEnabled && !scanReport && loadingReport && (
-                    <div className="py-12 flex flex-col items-center justify-center text-center" role="status">
-                        <div className="w-12 h-12 rounded-full border-4 border-ice/20 border-t-ice animate-spin" />
-                        <h4 className="text-base font-medium text-ink mt-4">Loading Security Report</h4>
-                        <p className="text-sm text-ink-muted mt-1 max-w-md">
-                            Reading the stored Trivy results for this image.
-                        </p>
-                    </div>
-                )}
-
-                {/* Body State: No Scan Report Yet (When enabled) */}
-                {!isScanning && trivySecurityEnabled && !scanReport && !loadingReport && (
-                    <div className="py-10 flex flex-col items-center justify-center text-center">
-                        <div className="p-4 rounded-full bg-elevated dark:bg-surface/5 text-ink-muted mb-4">
-                            <ShieldExclamationIcon className="w-10 h-10" />
-                        </div>
-                        <h4 className="text-base font-semibold text-ink">No Security Scan Found</h4>
-                        <p className="text-sm text-ink-muted mt-1 max-w-md mb-6">
-                            This image hasn't been scanned for security vulnerabilities yet. Trigger a Trivy scan to audit CVEs, package versions, and security advisories.
-                        </p>
-                        <button
-                            onClick={() => handleTriggerScan(false)}
-                            className="flex items-center space-x-2 px-4 py-2 rounded-lg text-sm font-medium bg-copper hover:bg-copper-strong text-on-accent transition-all shadow-md hover:shadow-copper/25"
-                        >
-                            <ShieldCheckIcon className="w-5 h-5" />
-                            <span>Run Initial Security Scan</span>
-                        </button>
-                    </div>
-                )}
-
-                {/* Body State: Report Loaded */}
-                {!isScanning && scanReport && (
-                    <div className="space-y-6 pt-6">
-                        {/* Summary Metrics Bar */}
-                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                            <div 
-                                onClick={() => setSeverityFilter('CRITICAL')}
-                                className={clsx(
-                                    "p-4 rounded-xl border cursor-pointer transition-all flex flex-col justify-between",
-                                    severityFilter === 'CRITICAL' 
-                                        ? "bg-critical/15 border-critical shadow-md shadow-critical/10" 
-                                        : "bg-elevated/50 dark:bg-black/20 border-border dark:border-white/5 hover:border-critical/50"
-                                )}
-                            >
-                                <span className="text-xs font-bold uppercase tracking-wider text-critical">Critical</span>
-                                <span className="text-2xl font-bold font-mono text-ink mt-2">{scanReport.critical_count}</span>
-                            </div>
-
-                            <div 
-                                onClick={() => setSeverityFilter('HIGH')}
-                                className={clsx(
-                                    "p-4 rounded-xl border cursor-pointer transition-all flex flex-col justify-between",
-                                    severityFilter === 'HIGH' 
-                                        ? "bg-warning/15 border-warning shadow-md shadow-warning/30" 
-                                        : "bg-elevated/50 dark:bg-black/20 border-border dark:border-white/5 hover:border-warning/50"
-                                )}
-                            >
-                                <span className="text-xs font-bold uppercase tracking-wider text-warning">High</span>
-                                <span className="text-2xl font-bold font-mono text-ink mt-2">{scanReport.high_count}</span>
-                            </div>
-
-                            <div 
-                                onClick={() => setSeverityFilter('MEDIUM')}
-                                className={clsx(
-                                    "p-4 rounded-xl border cursor-pointer transition-all flex flex-col justify-between",
-                                    severityFilter === 'MEDIUM' 
-                                        ? "bg-warning/15 border-warning shadow-md shadow-warning/10" 
-                                        : "bg-elevated/50 dark:bg-black/20 border-border dark:border-white/5 hover:border-warning/50"
-                                )}
-                            >
-                                <span className="text-xs font-bold uppercase tracking-wider text-warning">Medium</span>
-                                <span className="text-2xl font-bold font-mono text-ink mt-2">{scanReport.medium_count}</span>
-                            </div>
-
-                            <div 
-                                onClick={() => setSeverityFilter('LOW')}
-                                className={clsx(
-                                    "p-4 rounded-xl border cursor-pointer transition-all flex flex-col justify-between",
-                                    severityFilter === 'LOW' 
-                                        ? "bg-ice/15 border-ice shadow-md shadow-ice/10" 
-                                        : "bg-elevated/50 dark:bg-black/20 border-border dark:border-white/5 hover:border-ice/50"
-                                )}
-                            >
-                                <span className="text-xs font-bold uppercase tracking-wider text-ice">Low</span>
-                                <span className="text-2xl font-bold font-mono text-ink mt-2">{scanReport.low_count}</span>
-                            </div>
-
-                            <div 
-                                onClick={() => setSeverityFilter('ALL')}
-                                className={clsx(
-                                    "p-4 rounded-xl border cursor-pointer transition-all flex flex-col justify-between col-span-2 sm:col-span-1",
-                                    severityFilter === 'ALL' 
-                                        ? "bg-info/15 border-info shadow-md shadow-info/10" 
-                                        : "bg-elevated/50 dark:bg-black/20 border-border dark:border-white/5 hover:border-info/50"
-                                )}
-                            >
-                                <span className="text-xs font-bold uppercase tracking-wider text-info">Total CVEs</span>
-                                <span className="text-2xl font-bold font-mono text-ink mt-2">{scanReport.total_count}</span>
-                            </div>
-                        </div>
-
-                        {/* Search and Filters */}
-                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-                            <div className="relative flex-1">
-                                <MagnifyingGlassIcon className="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
-                                <input
-                                    type="text"
-                                    placeholder="Search CVE ID, package name, or vulnerability title..."
-                                    value={searchQuery}
-                                    onChange={(e) => setSearchQuery(e.target.value)}
-                                    className="w-full pl-10 pr-4 py-2 text-sm rounded-lg bg-elevated dark:bg-black/20 border border-border text-ink focus:outline-none focus:ring-2 focus:ring-ice"
-                                />
-                            </div>
-
-                            <div className="flex items-center space-x-2">
-                                <FunnelIcon className="w-4 h-4 text-ink-muted" />
-                                <span className="text-xs text-ink-muted">Filter:</span>
-                                <div className="flex flex-wrap gap-1">
-                                    {(['ALL', 'CRITICAL', 'HIGH', 'MEDIUM', 'LOW'] as const).map(sev => (
+            <Panel
+                title="Containers using this image"
+                titleId="section-containers"
+                description="Derived from the host container list."
+            >
+                {usingContainers.length === 0 ? (
+                    <p className="text-sm text-ink-muted">
+                        No container on this host references this image, so it can be removed without
+                        affecting a running workload.
+                    </p>
+                ) : (
+                    <table className="w-full text-sm">
+                        <caption className="pb-2 text-left text-xs text-ink-muted">
+                            Containers whose image resolves to this image.
+                        </caption>
+                        <thead>
+                            <tr className="bg-elevated">
+                                <th scope="col" className={clsx(sectionLabel, 'px-2 py-2 text-left')}>
+                                    Container
+                                </th>
+                                <th scope="col" className={clsx(sectionLabel, 'px-2 py-2 text-left')}>
+                                    State
+                                </th>
+                                <th scope="col" className={clsx(sectionLabel, 'px-2 py-2 text-left')}>
+                                    Image reference
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {usingContainers.map((container) => (
+                                <tr key={container.id} className="border-t border-border">
+                                    <th scope="row" className="px-2 py-2 text-left font-normal">
                                         <button
-                                            key={sev}
-                                            onClick={() => setSeverityFilter(sev)}
+                                            type="button"
+                                            onClick={() =>
+                                                navigate(`/containers/${encodeURIComponent(container.id)}`)
+                                            }
                                             className={clsx(
-                                                "px-2.5 py-1 text-xs font-medium rounded-md transition-all",
-                                                severityFilter === sev
-                                                    ? "bg-ice text-on-accent shadow-sm"
-                                                    : "bg-elevated dark:bg-surface/5 text-ink-muted hover:bg-border dark:hover:bg-surface/10"
+                                                focusRing,
+                                                'rounded-ui text-ice hover:text-ice-strong',
                                             )}
                                         >
-                                            {sev}
+                                            {text(container.name) ?? container.id}
                                         </button>
-                                    ))}
-                                </div>
-                            </div>
+                                    </th>
+                                    <td className="px-2 py-2 text-ink-muted">
+                                        {text(container.state) ?? '—'}
+                                    </td>
+                                    <td className="px-2 py-2 font-mono text-xs text-ink-muted break-all">
+                                        {text(container.image) ?? '—'}
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                )}
+            </Panel>
+
+            <Panel
+                title="Vulnerabilities"
+                titleId="section-vulnerabilities"
+                description="Trivy reports are optional; this runtime may not implement them."
+                action={
+                    trivySecurityEnabled ? undefined : (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                updateSettings({ trivySecurityEnabled: true });
+                                toast('Vulnerability reporting enabled.');
+                            }}
+                            className={buttonVariants({ variant: 'secondary', size: 'sm' })}
+                        >
+                            Enable reporting
+                        </button>
+                    )
+                }
+            >
+                {!trivySecurityEnabled ? (
+                    <p className="text-sm text-ink-muted">
+                        Vulnerability reporting is disabled in settings, so Conman is not querying a
+                        scanner for this image.
+                    </p>
+                ) : scanMessage ? (
+                    <p role="status" className="text-sm text-ink-muted break-words">
+                        {scanMessage}
+                    </p>
+                ) : !scanReport ? (
+                    <p role="status" className="text-sm text-ink-muted">
+                        {isScanning
+                            ? 'Scan requested. Waiting for a report'
+                            : 'No scan report is available for this image yet.'}
+                    </p>
+                ) : (
+                    <div className="space-y-3">
+                        <div
+                            role="status"
+                            aria-live="polite"
+                            className="flex flex-wrap items-center gap-2 text-xs"
+                        >
+                            {SEVERITIES.map((severity) => (
+                                <span
+                                    key={severity}
+                                    className={clsx(
+                                        'num rounded-ui border px-2 py-0.5',
+                                        severityClasses(severity),
+                                    )}
+                                >
+                                    {severity.charAt(0) + severity.slice(1).toLowerCase()}{' '}
+                                    {countOf(scanReport, severity)}
+                                </span>
+                            ))}
+                            <span className="num rounded-ui border border-border bg-elevated px-2 py-0.5 text-ink">
+                                Total {scanReport.total_count ?? 0}
+                            </span>
                         </div>
 
-                        {/* Zero Vulnerabilities Clean State */}
-                        {scanReport.total_count === 0 && (
-                            <div className="py-8 flex flex-col items-center justify-center text-center rounded-xl bg-healthy/5 border border-healthy/20">
-                                <CheckCircleIcon className="w-12 h-12 text-healthy mb-2" />
-                                <h4 className="text-base font-semibold text-ink">Zero Vulnerabilities Detected</h4>
-                                <p className="text-sm text-ink-muted mt-1 max-w-md">
-                                    Trivy inspected this container image and found no known CVEs. Image is clean and hardened.
-                                </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <div
+                                role="group"
+                                aria-label="Filter vulnerabilities by severity"
+                                className="flex flex-wrap items-center gap-1"
+                            >
+                                {SEVERITY_FILTERS.map((severity) => (
+                                    <button
+                                        key={severity}
+                                        type="button"
+                                        aria-pressed={severityFilter === severity}
+                                        onClick={() => setSeverityFilter(severity)}
+                                        className={clsx(
+                                            buttonVariants({ variant: 'ghost', size: 'sm' }),
+                                            'border border-border',
+                                            severityFilter === severity
+                                                ? 'bg-elevated text-ink'
+                                                : 'text-ink-muted hover:text-ink',
+                                        )}
+                                    >
+                                        {severity}
+                                    </button>
+                                ))}
                             </div>
-                        )}
+                            <label className="ml-auto flex items-center gap-2">
+                                <span className={sectionLabel}>Search</span>
+                                <input
+                                    type="search"
+                                    value={searchQuery}
+                                    onChange={(event) => setSearchQuery(event.target.value)}
+                                    placeholder="CVE or package"
+                                    className={clsx(
+                                        focusRing,
+                                        'rounded-ui w-44 border border-border bg-elevated px-2 py-1 text-sm text-ink',
+                                    )}
+                                />
+                            </label>
+                        </div>
 
-                        {/* Vulnerability Items List */}
-                        {scanReport.total_count > 0 && filteredVulnerabilities.length === 0 && (
-                            <div className="py-8 text-center text-sm text-ink-muted italic">
-                                No vulnerabilities match your current filter and search query.
-                            </div>
-                        )}
-
-                        {filteredVulnerabilities.length > 0 && (
-                            <div className="space-y-3">
-                                {filteredVulnerabilities.map((vuln) => {
-                                    const cveId = vuln.vulnerability_id || vuln.id || '';
-                                    const pkgName = vuln.pkg_name || vuln.package || '';
-                                    const isExpanded = expandedCves[cveId];
-                                    // Advisory URLs come from scanner output (untrusted): only allow http(s).
-                                    const primaryUrl = vuln.primary_url ? safeExternalUrl(vuln.primary_url) : undefined;
-                                    return (
-                                        <div
-                                            key={cveId + pkgName}
-                                            className="rounded-xl border border-border bg-elevated/50 dark:bg-black/20 overflow-hidden transition-all hover:border-border-strong dark:hover:border-white/20"
-                                        >
-                                            <div
-                                                onClick={() => toggleCveExpansion(cveId)}
-                                                className="p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-3 cursor-pointer select-none"
-                                            >
-                                                <div className="flex items-center space-x-3 min-w-0">
-                                                    <span className={clsx(
-                                                        "px-2.5 py-0.5 rounded text-xs font-bold uppercase tracking-wider border",
-                                                        getSeverityBadgeClass(vuln.severity)
-                                                    )}>
-                                                        {vuln.severity}
-                                                    </span>
-
-                                                    <span className="font-mono text-sm font-semibold text-ink">
-                                                        {cveId}
-                                                    </span>
-
-                                                    <span className="text-sm text-ink-muted font-mono truncate">
-                                                        <span className="font-semibold text-ink">{pkgName}</span>
-                                                        <span className="text-ink-muted ml-1.5 text-xs">v{vuln.installed_version}</span>
-                                                    </span>
-                                                </div>
-
-                                                <div className="flex items-center space-x-4 ml-auto md:ml-0">
-                                                    {vuln.fixed_version && (
-                                                        <span className="text-xs text-healthy font-mono bg-healthy/10 px-2 py-0.5 rounded border border-healthy/20">
-                                                            Fix: {vuln.fixed_version}
-                                                        </span>
-                                                    )}
-
-                                                    {primaryUrl && (
-                                                        <a
-                                                            href={primaryUrl}
-                                                            target="_blank"
-                                                            rel="noopener noreferrer"
-                                                            onClick={(e) => e.stopPropagation()}
-                                                            className="text-ice rounded-md p-1 hover:bg-ice/10 transition-colors"
-                                                            title="Open CVE Advisory"
-                                                        >
-                                                            <ArrowTopRightOnSquareIcon className="w-4 h-4" />
-                                                        </a>
-                                                    )}
-
-                                                    <button className="text-ink-muted hover:text-ink">
-                                                        {isExpanded ? (
-                                                            <ChevronUpIcon className="w-4 h-4" />
-                                                        ) : (
-                                                            <ChevronDownIcon className="w-4 h-4" />
+                        {filteredVulnerabilities.length === 0 ? (
+                            <p className="text-sm text-ink-muted">
+                                No findings match the current filter.
+                            </p>
+                        ) : (
+                            <table className="w-full text-sm">
+                                <caption className="pb-2 text-left text-xs text-ink-muted">
+                                    Findings reported for this image.
+                                </caption>
+                                <thead>
+                                    <tr className="bg-elevated">
+                                        <th scope="col" className={clsx(sectionLabel, 'px-2 py-2 text-left')}>
+                                            Severity
+                                        </th>
+                                        <th scope="col" className={clsx(sectionLabel, 'px-2 py-2 text-left')}>
+                                            Advisory
+                                        </th>
+                                        <th scope="col" className={clsx(sectionLabel, 'px-2 py-2 text-left')}>
+                                            Package
+                                        </th>
+                                        <th scope="col" className={clsx(sectionLabel, 'px-2 py-2 text-left')}>
+                                            Installed
+                                        </th>
+                                        <th scope="col" className={clsx(sectionLabel, 'px-2 py-2 text-left')}>
+                                            Fixed in
+                                        </th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {filteredVulnerabilities.map((vuln, index) => {
+                                        const cveId =
+                                            text(vuln.vulnerability_id) ?? text(vuln.id) ?? '—';
+                                        const advisoryUrl = safeExternalUrl(vuln.primary_url ?? '');
+                                        const rowKey = `${cveId}-${vuln.pkg_name ?? 'pkg'}-${index}`;
+                                        return (
+                                            <tr key={rowKey} className="border-t border-border align-top">
+                                                <td className="px-2 py-2">
+                                                    <span
+                                                        className={clsx(
+                                                            'rounded-ui border px-2 py-0.5 text-xs',
+                                                            severityClasses(vuln.severity ?? ''),
                                                         )}
-                                                    </button>
-                                                </div>
-                                            </div>
-
-                                            {/* Expandable Advisory & Description */}
-                                            {isExpanded && (
-                                                <div className="px-4 pb-4 pt-2 border-t border-border/50 dark:border-white/5 space-y-2 bg-surface/40 dark:bg-surface/[0.02]">
-                                                    {vuln.title && (
-                                                        <p className="text-xs font-semibold text-ink">
+                                                    >
+                                                        {text(vuln.severity) ?? 'Unknown'}
+                                                    </span>
+                                                </td>
+                                                <td className="px-2 py-2">
+                                                    {advisoryUrl ? (
+                                                        <a
+                                                            href={advisoryUrl}
+                                                            target="_blank"
+                                                            rel="noreferrer noopener"
+                                                            className={clsx(
+                                                                focusRing,
+                                                                'rounded-ui text-ice hover:text-ice-strong',
+                                                            )}
+                                                        >
+                                                            <span className="font-mono text-xs">
+                                                                {cveId}
+                                                            </span>
+                                                            <span className="sr-only">
+                                                                {' '}
+                                                                (opens the advisory in a new tab)
+                                                            </span>
+                                                        </a>
+                                                    ) : (
+                                                        <span className="font-mono text-xs">{cveId}</span>
+                                                    )}
+                                                    {text(vuln.title) && (
+                                                        <p className="mt-1 text-xs text-ink-muted">
                                                             {vuln.title}
                                                         </p>
                                                     )}
-                                                    {vuln.description && (
-                                                        <p className="text-xs text-ink-muted leading-relaxed">
-                                                            {vuln.description}
-                                                        </p>
-                                                    )}
-                                                    {primaryUrl && (
-                                                        <div className="pt-1">
-                                                            <a
-                                                                href={primaryUrl}
-                                                                target="_blank"
-                                                                rel="noopener noreferrer"
-                                                                className="inline-flex items-center text-xs text-ice hover:underline font-mono"
-                                                            >
-                                                                <span>{primaryUrl}</span>
-                                                                <ArrowTopRightOnSquareIcon className="w-3 h-3 ml-1" />
-                                                            </a>
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            )}
-                                        </div>
-                                    );
-                                })}
-                            </div>
+                                                </td>
+                                                <td className="px-2 py-2 font-mono text-xs">
+                                                    {text(vuln.pkg_name) ?? text(vuln.package) ?? '—'}
+                                                </td>
+                                                <td className="num px-2 py-2 font-mono text-xs">
+                                                    {text(vuln.installed_version) ?? '—'}
+                                                </td>
+                                                <td className="num px-2 py-2 font-mono text-xs">
+                                                    {text(vuln.fixed_version) ?? 'None available'}
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
                         )}
                     </div>
                 )}
-            </GlassCard>
+            </Panel>
 
-            {/* Info Grid */}
-            <GlassCard className="p-6">
-                 <div className="flex items-center space-x-2 mb-6">
-                    <InformationCircleIcon className="w-5 h-5 text-warning" />
-                    <h3 className="text-lg font-medium text-ink">Image Details</h3>
-                 </div>
-                 
-                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    <InfoItem icon={HashtagIcon} label="Full ID" value={image.Id.replace('sha256:', '')} />
-                    <InfoItem icon={ServerIcon} label="Size" value={formatSize(image.Size)} subValue={`${image.Size.toLocaleString()} bytes`} />
-                    <InfoItem icon={ClockIcon} label="Created" value={createdDate} />
-                    <InfoItem icon={CpuChipIcon} label="Architecture" value={image.Architecture} />
-                    <InfoItem icon={CommandLineIcon} label="OS" value={image.Os} />
-                    <InfoItem icon={InformationCircleIcon} label="Docker Version" value={image.DockerVersion || 'N/A'} />
-                 </div>
-            </GlassCard>
-
-             {/* Tags Section */}
-             {repoTags.length > 0 && (
-                <GlassCard className="p-6">
-                    <div className="flex items-center space-x-2 mb-6">
-                        <TagIcon className="w-5 h-5 text-copper" />
-                        <h3 className="text-lg font-medium text-ink">Tags</h3>
-                        <span className="text-xs bg-elevated dark:bg-surface/10 text-ink-muted px-2 py-0.5 rounded-full">{repoTags.length}</span>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                        {repoTags.map((t: string) => (
-                            <span key={t} className="px-3 py-1.5 rounded-md bg-elevated text-ink border border-border font-mono text-sm">
-                                {t}
-                            </span>
-                        ))}
-                    </div>
-                </GlassCard>
-            )}
-
-            {/* Config / Working Dir */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <GlassCard className="p-6">
-                     <div className="flex items-center space-x-2 mb-6">
-                        <CommandLineIcon className="w-5 h-5 text-info" />
-                        <h3 className="text-lg font-medium text-ink">Container Config</h3>
-                    </div>
-                    <div className="space-y-4">
-                        <div className="flex justify-between p-3 rounded bg-elevated dark:bg-black/20 border border-border dark:border-white/5">
-                            <span className="text-ink-muted text-sm">Working Dir</span>
-                            <span className="text-ink font-mono text-sm">{image.Config?.WorkingDir || '/'}</span>
-                        </div>
-                        <div className="flex justify-between p-3 rounded bg-elevated dark:bg-black/20 border border-border dark:border-white/5">
-                            <span className="text-ink-muted text-sm">User</span>
-                            <span className="text-ink font-mono text-sm">{image.Config?.User || 'root (default)'}</span>
-                        </div>
-                         <div className="flex justify-between p-3 rounded bg-elevated dark:bg-black/20 border border-border dark:border-white/5">
-                            <span className="text-ink-muted text-sm">Entrypoint</span>
-                            <span className="text-ink font-mono text-sm truncate max-w-[200px]" title={String(image.Config?.Entrypoint)}>
-                                {image.Config?.Entrypoint ? JSON.stringify(image.Config.Entrypoint) : 'null'}
-                            </span>
-                        </div>
-                         <div className="flex justify-between p-3 rounded bg-elevated dark:bg-black/20 border border-border dark:border-white/5">
-                            <span className="text-ink-muted text-sm">Cmd</span>
-                            <span className="text-ink font-mono text-sm truncate max-w-[200px]" title={String(image.Config?.Cmd)}>
-                                {image.Config?.Cmd ? JSON.stringify(image.Config.Cmd) : 'null'}
-                            </span>
-                        </div>
-                    </div>
-                </GlassCard>
-
-                 {/* Exposed Ports */}
-                 <GlassCard className="p-6">
-                     <div className="flex items-center space-x-2 mb-6">
-                        <ServerIcon className="w-5 h-5 text-healthy" />
-                        <h3 className="text-lg font-medium text-ink">Exposed Ports</h3>
-                    </div>
-                    {image.Config?.ExposedPorts ? (
-                        <div className="flex flex-wrap gap-2">
-                             {Object.keys(image.Config.ExposedPorts).map(port => (
-                                <Badge key={port} className="bg-healthy/10 text-healthy border-healthy/30 dark:border-healthy/20 px-3 py-1">
-                                    {port}
-                                </Badge>
-                             ))}
-                        </div>
-                    ) : (
-                        <p className="text-ink-muted text-sm italic">No exposed ports defined.</p>
-                    )}
-                </GlassCard>
-            </div>
-
-            {/* Environment Variables */}
-            <GlassCard className="p-6">
-                <div className="flex items-center space-x-2 mb-6">
-                    <CubeIcon className="w-5 h-5 text-copper" />
-                    <h3 className="text-lg font-medium text-ink">Environment Variables</h3>
-                </div>
-                {envVars.length > 0 ? (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                        {envVars.map((env: string, i: number) => {
-                            const [key, ...rest] = env.split('=');
-                            const val = rest.join('=');
-                            return (
-                                <div key={i} className="flex flex-col p-3 rounded bg-elevated dark:bg-black/20 border border-border dark:border-white/5 overflow-hidden">
-                                    <span className="text-xs text-ink-muted font-mono mb-1">{key}</span>
-                                    <span className="text-sm text-ink font-mono truncate" title={val}>{val}</span>
-                                </div>
-                            );
-                        })}
-                    </div>
-                ) : (
-                    <p className="text-ink-muted text-sm italic">No environment variables defined.</p>
-                )}
-            </GlassCard>
+            <Panel
+                title="Not reported by this runtime"
+                titleId="section-unavailable"
+                description="The containerd inventory publishes id, tags, digests and size only."
+            >
+                <ul className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm text-ink-muted md:grid-cols-2">
+                    <li>
+                        <span className="text-ink">Architecture</span> and{' '}
+                        <span className="text-ink">operating system</span> — the inspect returns empty
+                        strings for both.
+                    </li>
+                    <li>
+                        <span className="text-ink">Configuration</span> (entrypoint, command,
+                        environment, labels) — the inspect returns a null config.
+                    </li>
+                    <li>
+                        <span className="text-ink">Layers and root filesystem</span> — no graph driver
+                        data is published.
+                    </li>
+                    <li>
+                        <span className="text-ink">Parent image, author and build version</span> — not
+                        tracked by containerd.
+                    </li>
+                </ul>
+            </Panel>
 
             <ConfirmModal
-                isOpen={showConfirm}
-                onClose={() => setShowConfirm(false)}
-                onConfirm={executeRemove}
-                title="Remove Image"
-                message="Are you sure? This image will be permanently deleted."
-                confirmText="Remove"
-                loadingText="Removing..."
-                isLoading={isRemoving}
+                isOpen={removeOpen}
+                onClose={() => setRemoveOpen(false)}
+                onConfirm={handleRemove}
+                title="Remove image"
+                message={`Remove ${primaryTag ?? id} from ${agentId}? Containers still using it will not be able to restart.`}
+                confirmText="Remove image"
+                loadingText="Removing"
                 isDestructive
+                isLoading={removing}
             />
         </div>
     );
 };
+
+export default ImageDetailsPage;

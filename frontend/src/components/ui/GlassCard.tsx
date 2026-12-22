@@ -13,8 +13,11 @@ export const GlassCard = ({ children, className, hover = false, ...props }: Glas
     <motion.div
       initial={false}
       className={twMerge(
-        "glass rounded-2xl p-6 transition-all duration-300",
-        hover && "glass-hover hover:scale-[1.01] hover:shadow-2xl hover:shadow-ice/10 cursor-pointer",
+        // Instrument: 6px radii and 16px padding instead of 16px/24px. Radii
+        // come from --radius-ui so a card and the button inside it cannot drift.
+        // Call sites that need a flush panel already pass their own p-*/rounded-*.
+        "glass rounded-ui p-4 transition-colors duration-200",
+        hover && "glass-hover hover:border-border-strong cursor-pointer",
         className
       )}
       {...props}

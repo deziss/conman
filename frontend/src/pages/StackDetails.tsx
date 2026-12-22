@@ -152,7 +152,7 @@ export const StackDetails = () => {
     if (loading) return <div className="p-6 text-center text-ink-muted">Loading...</div>;
     if (error && !stack) return (
         <div className="p-6">
-            <div className="max-w-md mx-auto mt-10 text-center rounded-2xl border border-critical/30 bg-critical/5 p-8 space-y-4">
+            <div className="max-w-md mx-auto mt-10 text-center rounded-ui border border-critical/30 bg-critical/5 p-8 space-y-4">
                 <p className="text-sm text-critical font-medium">{error}</p>
                 <button
                     onClick={() => { setError(null); setLoading(true); fetchStack(); }}
@@ -173,7 +173,7 @@ export const StackDetails = () => {
                     <ArrowLeftIcon className="w-5 h-5" />
                 </button>
                 <div>
-                     <h1 className="text-2xl font-bold text-ink flex items-center gap-2">
+                     <h1 className="page-title text-ink flex items-center gap-2">
                         <CubeIcon className="w-8 h-8 text-info" />
                         {stack.Name}
                     </h1>
@@ -248,7 +248,7 @@ export const StackDetails = () => {
 
             {/* Content */}
             {activeTab === 'containers' && (
-                <div className="bg-surface border border-border rounded-xl overflow-hidden shadow-sm">
+                <div className="bg-surface border border-border rounded-xl overflow-hidden">
                     <table className="w-full text-left text-sm">
                         <thead className="bg-elevated dark:bg-surface/5 border-b border-border">
                             <tr>
@@ -341,7 +341,7 @@ export const StackDetails = () => {
 
             {activeTab === 'gitops' && (
                 <div className="space-y-6">
-                    <div className="bg-surface border border-border rounded-2xl p-6 shadow-sm">
+                    <div className="bg-surface border border-border rounded-ui p-6">
                         <div className="flex items-center justify-between mb-4 flex-wrap gap-4">
                             <div>
                                 <h3 className="text-lg font-bold text-ink flex items-center gap-2">
@@ -395,7 +395,7 @@ export const StackDetails = () => {
 
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                         {/* cURL Example */}
-                        <div className="bg-surface border border-border rounded-2xl p-6 shadow-sm flex flex-col justify-between">
+                        <div className="bg-surface border border-border rounded-ui p-6 flex flex-col justify-between">
                             <div>
                                 <h4 className="text-sm font-bold text-ink mb-1">Trigger via cURL / CLI</h4>
                                 <p className="text-xs text-ink-muted mb-3">Execute anytime from your terminal or custom deployment script.</p>
@@ -415,7 +415,7 @@ export const StackDetails = () => {
                         </div>
 
                         {/* GitHub Actions Workflow Example */}
-                        <div className="bg-surface border border-border rounded-2xl p-6 shadow-sm flex flex-col justify-between">
+                        <div className="bg-surface border border-border rounded-ui p-6 flex flex-col justify-between">
                             <div>
                                 <h4 className="text-sm font-bold text-ink mb-1">GitHub Actions Step</h4>
                                 <p className="text-xs text-ink-muted mb-3">Add to your CI pipeline on merge to main.</p>

@@ -1,0 +1,872 @@
+/* =============================================================================
+   Design directions — candidate UI/UX systems, evaluated side by side.
+
+   Each direction is a *sealed* scope: it declares its own `--dl-*` tokens and
+   paints only elements inside `[data-dir]`. Nothing here can affect the rest of
+   the app, which is what makes it safe to compare four systems on one screen and
+   keep the loser around as a regression fixture.
+
+   A direction owns four decisions that together decide how an ops dashboard
+   feels:
+     1. surface model    — how depth is expressed (glass / border / elevation)
+     2. density          — row height and padding, i.e. rows per screen
+     3. accent economy   — how much colour is spent, and on what
+     4. typographic voice — display vs UI sizes, weights, tracking
+
+   Direction A is the shipped design, reproduced here so the comparison includes
+   a real baseline rather than a straw man.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   Shared primitives. Everything a direction must define, with defaults so a
+   half-written direction still renders instead of collapsing.
+   -------------------------------------------------------------------------- */
+
+.dl-root {
+  /* Concrete stacks rather than app variables: `--font-ui` / `--font-display`
+     are referenced by tailwind.config.js but are never defined in the CSS-first
+     theme and no webfont is loaded, so they resolve to nothing today. Keeping
+     the stacks local also means the lab renders identically offline, which a
+     self-hosted control plane has to assume. */
+  --dl-mono-stack: ui-monospace, 'SF Mono', 'JetBrains Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+  --dl-font-ui: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Cantarell, 'Helvetica Neue', sans-serif;
+  --dl-font-display: var(--dl-font-ui);
+  --dl-font-mono: var(--dl-mono-stack);
+  --dl-radius: 0.875rem;
+  --dl-radius-sm: 0.5rem;
+  --dl-row-h: 3rem;
+  --dl-pad-x: 1rem;
+  --dl-pad-y: 0.75rem;
+  --dl-gap: 1rem;
+  --dl-display-weight: 700;
+  --dl-display-size: 1.75rem;
+  --dl-display-track: -0.025em;
+  --dl-label-size: 0.75rem;
+  --dl-label-weight: 600;
+  --dl-label-track: 0.08em;
+  --dl-cell-size: 0.8125rem;
+  --dl-stripe: transparent;
+  --dl-focus: 0 0 0 2px var(--dl-canvas), 0 0 0 4px var(--dl-accent);
+
+  font-family: var(--dl-font-ui);
+  background: var(--dl-canvas);
+  color: var(--dl-ink);
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+/* --------------------------------------------------------------------------
+   Status colours are part of a direction, not inherited.
+
+   The app defines `--status-*` once on `:root` (dark) and again under `.dark`,
+   keyed to the <html> class. A scope that flips its own light/dark mode without
+   also flipping these keeps the dark palette's bright greens and ambers — which
+   measured 1.6–2.6:1 as text on light surfaces, i.e. a hard WCAG AA failure on
+   every status chip. So each mode here declares its own status set, plus a
+   separate `-text` value: bars and dots want a vivid fill, text on a tint of
+   that same hue wants a darker step or it disappears.
+   -------------------------------------------------------------------------- */
+
+.dl-root {
+  --status-healthy: #34d399;
+  --status-warning: #fbbf24;
+  --status-critical: #f87171;
+  --status-info: #818cf8;
+  --status-healthy-text: #34d399;
+  --status-warning-text: #fbbf24;
+  --status-critical-text: #f87171;
+  --status-info-text: #a5b4fc;
+}
+
+.dl-root[data-mode='light'] {
+  --status-healthy: #047857;
+  --status-warning: #8a5a00;
+  --status-critical: #dc2626;
+  --status-info: #4f46e5;
+  /* Darker than the fill by one step: AA for text sitting on a 10–14% tint. */
+  --status-healthy-text: #03634a;
+  --status-warning-text: #6b4500;
+  --status-critical-text: #b42318;
+  --status-info-text: #4338ca;
+}
+
+/* ==========================================================================
+   Direction A — "Tactical Ice & Copper" (current design, reproduced)
+   Glassmorphism, large display type, copper accents spread widely.
+   ========================================================================== */
+
+.dl-root[data-dir='a'] {
+  --dl-canvas: #0a0f14;
+  --dl-sunken: #0d1319;
+  --dl-surface: rgba(255, 255, 255, 0.035);
+  --dl-surface-strong: rgba(255, 255, 255, 0.06);
+  --dl-elev: rgba(13, 19, 25, 0.95);
+  --dl-line: #222d38;
+  --dl-line-strong: #2a3642;
+  --dl-ink: #e6edf3;
+  --dl-ink-muted: #8b9bb0;
+  --dl-ink-faint: #6d7d91;
+  --dl-accent: #f0925f;
+  --dl-accent-ink: #14100c;
+  --dl-accent-soft: rgba(240, 146, 95, 0.12);
+  --dl-secondary: #38c8de;
+  --dl-blur: 16px;
+  --dl-card-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.85);
+}
+
+.dl-root[data-dir='a'][data-mode='light'] {
+  --dl-canvas: #f8fafc;
+  --dl-sunken: #e9eef4;
+  --dl-surface: rgba(255, 255, 255, 0.72);
+  --dl-surface-strong: rgba(255, 255, 255, 0.9);
+  --dl-elev: #ffffff;
+  --dl-line: #cbd5e1;
+  --dl-line-strong: #94a3b8;
+  --dl-ink: #0f172a;
+  --dl-ink-muted: #475569;
+  --dl-ink-faint: #64748b;
+  --dl-accent: #c75d24;
+  --dl-accent-ink: #ffffff;
+  --dl-accent-soft: rgba(199, 93, 36, 0.1);
+  --dl-secondary: #1e6f88;
+  --dl-blur: 14px;
+  --dl-card-shadow: 0 12px 32px -18px rgba(15, 23, 42, 0.35);
+}
+
+/* Direction A keeps its signature: every panel is frosted and rounded at 2xl. */
+.dl-root[data-dir='a'] .dl-card {
+  background: var(--dl-surface);
+  backdrop-filter: blur(var(--dl-blur));
+  border: 1px solid var(--dl-line);
+  border-radius: 1rem;
+  box-shadow: var(--dl-card-shadow);
+}
+
+/* ==========================================================================
+   Direction B — "Instrument" (border-first, high density, restrained accent)
+   Model: trading terminal meets Linear. No glass, no glow. Depth comes from
+   hairline borders and a two-step surface ramp, so panels stay legible over any
+   backdrop and text never sits on a blurred gradient. Colour is rationed to
+   state: the accent appears only on the primary action and the active nav item,
+   which means colour always means something.
+   ========================================================================== */
+
+.dl-root[data-dir='b'] {
+  --dl-canvas: #0b0e13;
+  --dl-sunken: #07090d;
+  --dl-surface: #10141a;
+  --dl-surface-strong: #161b23;
+  --dl-elev: #1a2029;
+  --dl-line: #1f262f;
+  --dl-line-strong: #2c3542;
+  --dl-ink: #e8edf4;
+  --dl-ink-muted: #98a4b5;
+  --dl-ink-faint: #6c7789;
+  --dl-accent: #4c9dfd;
+  --dl-accent-ink: #051020;
+  --dl-accent-soft: rgba(76, 157, 253, 0.14);
+  --dl-secondary: #98a4b5;
+  --dl-blur: 0px;
+  --dl-card-shadow: none;
+  --dl-radius: 0.5rem;
+  --dl-radius-sm: 0.375rem;
+  --dl-row-h: 2.25rem;
+  --dl-pad-x: 0.75rem;
+  --dl-pad-y: 0.5rem;
+  --dl-gap: 0.75rem;
+  --dl-display-size: 1.125rem;
+  --dl-display-weight: 600;
+  --dl-display-track: -0.01em;
+  --dl-label-size: 0.6875rem;
+  --dl-label-weight: 500;
+  --dl-label-track: 0.06em;
+  --dl-cell-size: 0.8125rem;
+  --dl-stripe: rgba(255, 255, 255, 0.018);
+}
+
+.dl-root[data-dir='b'][data-mode='light'] {
+  --dl-canvas: #ffffff;
+  --dl-sunken: #f4f6f9;
+  --dl-surface: #ffffff;
+  --dl-surface-strong: #f7f9fc;
+  --dl-elev: #ffffff;
+  --dl-line: #e3e8ef;
+  --dl-line-strong: #ccd5e0;
+  --dl-ink: #10161f;
+  --dl-ink-muted: #5a6675;
+  --dl-ink-faint: #7d8896;
+  --dl-accent: #1560d8;
+  --dl-accent-ink: #ffffff;
+  --dl-accent-soft: rgba(21, 96, 216, 0.08);
+  --dl-secondary: #5a6675;
+  --dl-card-shadow: 0 1px 2px rgba(16, 22, 31, 0.06);
+  --dl-stripe: rgba(16, 22, 31, 0.02);
+}
+
+.dl-root[data-dir='b'] .dl-card {
+  background: var(--dl-surface);
+  border: 1px solid var(--dl-line);
+  border-radius: var(--dl-radius);
+  box-shadow: var(--dl-card-shadow);
+}
+
+/* ==========================================================================
+   Direction C — "Signal Depth" (ambient elevation, comfortable density)
+   Model: Vercel / Raycast. Depth via layered shadow plus a subtle top highlight
+   rather than borders, a softly graded canvas, and one accent hue held to a
+   narrow band. Reads as the most "designed" of the four, at the cost of a
+   slightly lower data ceiling than B.
+   ========================================================================== */
+
+.dl-root[data-dir='c'] {
+  --dl-canvas: #09090b;
+  --dl-sunken: #060608;
+  --dl-surface: #121216;
+  --dl-surface-strong: #17171c;
+  --dl-elev: #1c1c22;
+  --dl-line: #232329;
+  --dl-line-strong: #35353e;
+  --dl-ink: #ededf0;
+  --dl-ink-muted: #9d9daa;
+  --dl-ink-faint: #71717d;
+  --dl-accent: #a78bfa;
+  --dl-accent-ink: #12081f;
+  --dl-accent-soft: rgba(167, 139, 250, 0.14);
+  --dl-secondary: #5eead4;
+  --dl-blur: 0px;
+  --dl-radius: 0.75rem;
+  --dl-radius-sm: 0.5rem;
+  --dl-row-h: 2.75rem;
+  --dl-pad-x: 1rem;
+  --dl-pad-y: 0.625rem;
+  --dl-gap: 1rem;
+  --dl-display-size: 1.375rem;
+  --dl-display-weight: 600;
+  --dl-display-track: -0.02em;
+  --dl-card-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 1px 2px rgba(0, 0, 0, 0.6),
+    0 12px 32px -12px rgba(0, 0, 0, 0.7);
+}
+
+.dl-root[data-dir='c'][data-mode='light'] {
+  --dl-canvas: #fafafa;
+  --dl-sunken: #f0f0f2;
+  --dl-surface: #ffffff;
+  --dl-surface-strong: #fafafa;
+  --dl-elev: #ffffff;
+  --dl-line: #e7e7ea;
+  --dl-line-strong: #d3d3d9;
+  --dl-ink: #101014;
+  --dl-ink-muted: #606068;
+  --dl-ink-faint: #83838c;
+  --dl-accent: #6d28d9;
+  --dl-accent-ink: #ffffff;
+  --dl-accent-soft: rgba(109, 40, 217, 0.08);
+  --dl-secondary: #0f766e;
+  --dl-card-shadow:
+    0 1px 2px rgba(16, 16, 20, 0.05),
+    0 8px 24px -12px rgba(16, 16, 20, 0.12);
+}
+
+.dl-root[data-dir='c'] .dl-card {
+  background: var(--dl-surface);
+  border: 1px solid var(--dl-line);
+  border-radius: var(--dl-radius);
+  box-shadow: var(--dl-card-shadow);
+}
+
+/* Ambient canvas wash — the signature of C, and its main risk (see critique). */
+.dl-root[data-dir='c'] .dl-surface {
+  background-image:
+    radial-gradient(90rem 32rem at 8% -12%, rgba(167, 139, 250, 0.07), transparent 65%),
+    radial-gradient(70rem 28rem at 98% 4%, rgba(94, 234, 212, 0.045), transparent 60%);
+}
+
+/* ==========================================================================
+   Direction D — "Ledger" (max density, monospace-first, minimal chrome)
+   Model: htop / Datadog table mode / git UI. Optimised purely for rows per
+   screen and for scanning aligned numbers: tabular monospace in the data grid,
+   28px rows, no card chrome at all (sections delimited by rules only), and zero
+   decorative colour.
+   ========================================================================== */
+
+.dl-root[data-dir='d'] {
+  --dl-canvas: #0c0d0f;
+  --dl-sunken: #08090a;
+  --dl-surface: #0f1113;
+  --dl-surface-strong: #14171a;
+  --dl-elev: #17191c;
+  --dl-line: #1c1f22;
+  --dl-line-strong: #2a2e33;
+  --dl-ink: #e4e6e8;
+  --dl-ink-muted: #9aa1a9;
+  --dl-ink-faint: #6e757d;
+  --dl-accent: #2dd4bf;
+  --dl-accent-ink: #04211d;
+  --dl-accent-soft: rgba(45, 212, 191, 0.13);
+  --dl-secondary: #8ea3b8;
+  --dl-blur: 0px;
+  --dl-radius: 0.25rem;
+  --dl-radius-sm: 0.1875rem;
+  --dl-row-h: 1.75rem;
+  --dl-pad-x: 0.5rem;
+  --dl-pad-y: 0.25rem;
+  --dl-gap: 0.5rem;
+  --dl-font-ui: var(--dl-mono-stack);
+  --dl-font-display: var(--dl-mono-stack);
+  --dl-font-mono: var(--dl-mono-stack);
+  --dl-display-size: 0.9375rem;
+  --dl-display-weight: 600;
+  --dl-display-track: 0.01em;
+  --dl-label-size: 0.6875rem;
+  --dl-label-weight: 500;
+  --dl-label-track: 0.1em;
+  --dl-cell-size: 0.75rem;
+  --dl-card-shadow: none;
+  --dl-stripe: rgba(255, 255, 255, 0.022);
+}
+
+.dl-root[data-dir='d'][data-mode='light'] {
+  --dl-canvas: #fbfbfa;
+  --dl-sunken: #f2f2f0;
+  --dl-surface: #ffffff;
+  --dl-surface-strong: #f7f7f6;
+  --dl-elev: #ffffff;
+  --dl-line: #e4e4e1;
+  --dl-line-strong: #cbcbc6;
+  --dl-ink: #141517;
+  --dl-ink-muted: #5c6166;
+  --dl-ink-faint: #7c8288;
+  --dl-accent: #0f766e;
+  --dl-accent-ink: #ffffff;
+  --dl-accent-soft: rgba(15, 118, 110, 0.09);
+  --dl-secondary: #5c6166;
+  --dl-card-shadow: none;
+  --dl-stripe: rgba(20, 21, 23, 0.025);
+}
+
+.dl-root[data-dir='d'] .dl-card {
+  background: var(--dl-surface);
+  border: 1px solid var(--dl-line);
+  border-radius: var(--dl-radius);
+}
+
+/* ==========================================================================
+   Components — direction-agnostic, driven entirely by --dl-* tokens.
+   ========================================================================== */
+
+.dl-surface {
+  background: var(--dl-canvas);
+  background-clip: padding-box;
+}
+
+.dl-panel {
+  padding: var(--dl-gap);
+  display: flex;
+  flex-direction: column;
+  gap: var(--dl-gap);
+}
+
+/* ---- cards / sections ---- */
+.dl-card { padding: calc(var(--dl-pad-y) * 1.6) calc(var(--dl-pad-x) * 1.25); }
+.dl-card--flush { padding: 0; overflow: hidden; }
+
+.dl-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+.dl-card-title {
+  font-size: calc(var(--dl-cell-size) + 0.125rem);
+  font-weight: 600;
+  color: var(--dl-ink);
+  letter-spacing: -0.005em;
+}
+.dl-card-sub { font-size: 0.75rem; color: var(--dl-ink-faint); }
+
+/* ---- headings ---- */
+.dl-h1 {
+  font-family: var(--dl-font-display);
+  font-size: var(--dl-display-size);
+  font-weight: var(--dl-display-weight);
+  letter-spacing: var(--dl-display-track);
+  line-height: 1.15;
+  color: var(--dl-ink);
+}
+.dl-h2 {
+  font-family: var(--dl-font-display);
+  font-size: calc(var(--dl-display-size) * 0.7);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.dl-label {
+  font-size: var(--dl-label-size);
+  font-weight: var(--dl-label-weight);
+  letter-spacing: var(--dl-label-track);
+  text-transform: uppercase;
+  color: var(--dl-ink-faint);
+}
+.dl-mono {
+  font-family: var(--dl-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- KPI ---- */
+.dl-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+.dl-kpi-value {
+  font-family: var(--dl-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: calc(var(--dl-display-size) * 1.15);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: var(--dl-ink);
+}
+.dl-kpi-unit { font-size: 0.65em; color: var(--dl-ink-faint); margin-left: 0.15em; }
+.dl-kpi-delta {
+  font-family: var(--dl-font-mono);
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+/* ---- status dots: colour PLUS shape, so state survives greyscale ---- */
+.dl-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 9999px;
+  flex: none;
+  display: inline-block;
+}
+.dl-dot--running { background: var(--status-healthy); }
+.dl-dot--exited { background: var(--status-critical); border-radius: 0.0938rem; }
+.dl-dot--paused { background: var(--status-info); clip-path: polygon(0 0, 100% 50%, 0 100%); border-radius: 0; }
+.dl-dot--restarting {
+  background: var(--status-warning);
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+  border-radius: 0;
+}
+.dl-dot--unhealthy {
+  background: var(--status-critical);
+  box-shadow: 0 0 0 2px var(--dl-canvas), 0 0 0 3px var(--status-critical);
+}
+.dl-dot--stopped { background: var(--dl-ink-faint); border-radius: 0.0938rem; }
+.dl-dot--pulsing { animation: dl-pulse 1.8s ease-in-out infinite; }
+
+@keyframes dl-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+/* ---- chips / badges ---- */
+.dl-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  height: 1.5rem;
+  padding: 0 0.5rem;
+  border-radius: var(--dl-radius-sm);
+  border: 1px solid transparent;
+  font-size: 0.6875rem;
+  font-weight: var(--dl-label-weight);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  font-family: var(--dl-font-ui);
+}
+.dl-chip--running {
+  color: var(--status-healthy-text);
+  background: color-mix(in oklab, var(--status-healthy) 13%, transparent);
+  border-color: color-mix(in oklab, var(--status-healthy) 30%, transparent);
+}
+.dl-chip--exited,
+.dl-chip--unhealthy {
+  color: var(--status-critical-text);
+  background: color-mix(in oklab, var(--status-critical) 13%, transparent);
+  border-color: color-mix(in oklab, var(--status-critical) 30%, transparent);
+}
+.dl-chip--paused {
+  color: var(--status-info-text);
+  background: color-mix(in oklab, var(--status-info) 13%, transparent);
+  border-color: color-mix(in oklab, var(--status-info) 30%, transparent);
+}
+.dl-chip--restarting {
+  color: var(--status-warning-text);
+  background: color-mix(in oklab, var(--status-warning) 14%, transparent);
+  border-color: color-mix(in oklab, var(--status-warning) 32%, transparent);
+}
+.dl-chip--stopped,
+.dl-chip--neutral {
+  color: var(--dl-ink-muted);
+  background: var(--dl-surface-strong);
+  border-color: var(--dl-line);
+}
+.dl-chip--accent {
+  color: var(--dl-accent);
+  background: var(--dl-accent-soft);
+  border-color: color-mix(in oklab, var(--dl-accent) 30%, transparent);
+}
+
+/* ---- buttons ---- */
+.dl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  height: 2rem;
+  padding: 0 0.75rem;
+  border-radius: var(--dl-radius-sm);
+  border: 1px solid var(--dl-line-strong);
+  background: var(--dl-surface-strong);
+  color: var(--dl-ink);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  font-family: var(--dl-font-ui);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.dl-btn:hover { background: var(--dl-elev); border-color: var(--dl-ink-faint); }
+.dl-btn--primary {
+  background: var(--dl-accent);
+  border-color: var(--dl-accent);
+  color: var(--dl-accent-ink);
+  font-weight: 600;
+}
+.dl-btn--primary:hover {
+  background: color-mix(in oklab, var(--dl-accent) 86%, white);
+  border-color: color-mix(in oklab, var(--dl-accent) 86%, white);
+}
+.dl-btn--ghost { background: transparent; border-color: transparent; color: var(--dl-ink-muted); }
+.dl-btn--ghost:hover { background: var(--dl-surface-strong); color: var(--dl-ink); }
+.dl-btn--danger {
+  color: var(--status-critical);
+  border-color: color-mix(in oklab, var(--status-critical) 45%, transparent);
+  background: color-mix(in oklab, var(--status-critical) 10%, transparent);
+}
+.dl-btn--danger:hover { background: color-mix(in oklab, var(--status-critical) 20%, transparent); }
+.dl-btn--sm { height: 1.625rem; padding: 0 0.5rem; font-size: 0.75rem; }
+.dl-btn--icon { width: 2rem; padding: 0; }
+.dl-btn--icon.dl-btn--sm { width: 1.625rem; }
+
+/* ---- segmented control ---- */
+.dl-seg {
+  display: inline-flex;
+  padding: 0.125rem;
+  gap: 0.0625rem;
+  background: var(--dl-sunken);
+  border: 1px solid var(--dl-line);
+  border-radius: var(--dl-radius-sm);
+}
+.dl-seg > button {
+  height: 1.625rem;
+  padding: 0 0.5rem;
+  border: 0;
+  border-radius: calc(var(--dl-radius-sm) - 0.0625rem);
+  background: transparent;
+  color: var(--dl-ink-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  font-family: var(--dl-font-ui);
+  cursor: pointer;
+}
+.dl-seg > button[aria-pressed='true'] {
+  background: var(--dl-surface-strong);
+  color: var(--dl-ink);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+/* ---- fields ---- */
+.dl-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+.dl-input {
+  height: 2rem;
+  padding: 0 0.625rem;
+  border-radius: var(--dl-radius-sm);
+  border: 1px solid var(--dl-line-strong);
+  background: var(--dl-sunken);
+  color: var(--dl-ink);
+  font-size: 0.8125rem;
+  font-family: var(--dl-font-ui);
+  min-width: 0;
+}
+.dl-input::placeholder { color: var(--dl-ink-faint); }
+
+/* ---- table ---- */
+.dl-table-wrap {
+  overflow: auto;
+  border-radius: var(--dl-radius);
+  border: 1px solid var(--dl-line);
+  background: var(--dl-surface);
+}
+.dl-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--dl-cell-size);
+}
+.dl-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--dl-surface-strong);
+  border-bottom: 1px solid var(--dl-line);
+  color: var(--dl-ink-faint);
+  font-size: var(--dl-label-size);
+  font-weight: var(--dl-label-weight);
+  letter-spacing: var(--dl-label-track);
+  text-transform: uppercase;
+  text-align: left;
+  padding: 0 calc(var(--dl-pad-x) * 0.875);
+  height: 2rem;
+  white-space: nowrap;
+}
+.dl-table tbody td {
+  padding: 0 calc(var(--dl-pad-x) * 0.875);
+  height: var(--dl-row-h);
+  border-bottom: 1px solid var(--dl-line);
+  color: var(--dl-ink);
+  vertical-align: middle;
+}
+.dl-table tbody tr:last-child td { border-bottom: 0; }
+.dl-table tbody tr:nth-child(even) { background: var(--dl-stripe); }
+.dl-table tbody tr:hover { background: var(--dl-accent-soft); }
+.dl-table tbody tr[data-selected='true'] {
+  background: color-mix(in oklab, var(--dl-accent) 14%, transparent);
+  box-shadow: inset 2px 0 0 var(--dl-accent);
+}
+.dl-table .dl-num {
+  font-family: var(--dl-font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--dl-ink-muted);
+  /* Two-line cells would break the row rhythm the whole direction is built on. */
+  white-space: nowrap;
+}
+.dl-table .dl-id {
+  font-weight: 600;
+  color: var(--dl-ink);
+  max-width: 15rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dl-table .dl-sub {
+  font-family: var(--dl-font-mono);
+  font-size: 0.6875rem;
+  color: var(--dl-ink-faint);
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* resource meter: bar + numeric, so state is never colour alone */
+.dl-meter {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 7rem;
+}
+.dl-meter-track {
+  position: relative;
+  flex: 1;
+  height: 0.25rem;
+  border-radius: 9999px;
+  background: var(--dl-line);
+  overflow: hidden;
+}
+.dl-meter-fill {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  border-radius: inherit;
+  background: var(--status-healthy);
+}
+.dl-meter[data-tone='warn'] .dl-meter-fill { background: var(--status-warning); }
+.dl-meter[data-tone='crit'] .dl-meter-fill { background: var(--status-critical); }
+.dl-meter-value {
+  font-family: var(--dl-font-mono);
+  font-variant-numeric: tabular-nums;
+  min-width: 3rem;
+  text-align: right;
+  color: var(--dl-ink-muted);
+  font-size: 0.75rem;
+}
+
+/* ---- nav ---- */
+.dl-nav { display: flex; flex-direction: column; gap: 0.125rem; }
+.dl-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  height: 2.125rem;
+  padding: 0 0.625rem;
+  border-radius: var(--dl-radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--dl-ink-muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  font-family: var(--dl-font-ui);
+  text-align: left;
+  cursor: pointer;
+  position: relative;
+}
+.dl-nav-item:hover { background: var(--dl-surface-strong); color: var(--dl-ink); }
+.dl-nav-item[aria-current='page'] {
+  background: var(--dl-accent-soft);
+  color: var(--dl-accent);
+  font-weight: 600;
+}
+.dl-nav-count {
+  margin-left: auto;
+  font-family: var(--dl-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.6875rem;
+  color: var(--dl-ink-faint);
+}
+
+/* ---- log block ---- */
+.dl-log {
+  font-family: var(--dl-font-mono);
+  font-size: 0.75rem;
+  line-height: 1.6;
+  background: var(--dl-sunken);
+  border: 1px solid var(--dl-line);
+  border-radius: var(--dl-radius-sm);
+  padding: 0.625rem 0.75rem;
+  overflow: auto;
+  white-space: pre;
+  tab-size: 4;
+}
+.dl-log-line { display: block; }
+.dl-log-ts { color: var(--dl-ink-faint); }
+.dl-log-level { font-weight: 700; }
+.dl-log-line[data-level='error'] { background: color-mix(in oklab, var(--status-critical) 12%, transparent); }
+.dl-log-line[data-level='error'] .dl-log-level { color: var(--status-critical); }
+.dl-log-line[data-level='warn'] { background: color-mix(in oklab, var(--status-warning) 10%, transparent); }
+.dl-log-line[data-level='warn'] .dl-log-level { color: var(--status-warning); }
+.dl-log-line[data-level='info'] .dl-log-level { color: var(--dl-secondary); }
+
+/* ---- key/value ---- */
+.dl-kv {
+  display: grid;
+  grid-template-columns: minmax(6rem, max-content) 1fr;
+  gap: 0.25rem 1rem;
+  font-size: 0.75rem;
+}
+.dl-kv dt { color: var(--dl-ink-faint); }
+.dl-kv dd {
+  font-family: var(--dl-font-mono);
+  color: var(--dl-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---- skeleton ---- */
+.dl-skel {
+  border-radius: var(--dl-radius-sm);
+  background: linear-gradient(
+    100deg,
+    var(--dl-surface-strong) 30%,
+    var(--dl-line-strong) 50%,
+    var(--dl-surface-strong) 70%
+  );
+  background-size: 200% 100%;
+  animation: dl-shimmer 1.4s linear infinite;
+  height: 0.625rem;
+}
+@keyframes dl-shimmer {
+  to { background-position: -200% 0; }
+}
+
+/* ---- empty / error state ---- */
+.dl-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  padding: calc(var(--dl-pad-y) * 3) 1rem;
+  text-align: center;
+}
+.dl-state-title { font-size: 0.875rem; font-weight: 600; color: var(--dl-ink); }
+.dl-state-body { font-size: 0.75rem; color: var(--dl-ink-faint); max-width: 34ch; }
+.dl-state-icon {
+  width: 2rem;
+  height: 2rem;
+  display: grid;
+  place-items: center;
+  border-radius: var(--dl-radius-sm);
+  border: 1px solid var(--dl-line);
+  background: var(--dl-surface-strong);
+  color: var(--dl-ink-faint);
+}
+
+/* ---- focus: one visible ring system, keyboard only ---- */
+.dl-root :where(button, a, input, select, [tabindex]):focus-visible {
+  outline: none;
+  box-shadow: var(--dl-focus);
+  border-radius: var(--dl-radius-sm);
+}
+
+/* ==========================================================================
+   Accessibility floor (applies to every direction)
+   ========================================================================== */
+
+/*
+ * Muted ink carries labels, sub-text and empty-state copy — all body-size text,
+ * so all of it needs 4.5:1. The per-direction light values land near 3.6–3.9:1,
+ * so they are nudged here rather than re-tuned at each usage.
+ *
+ * Specificity has to beat `.dl-root[data-dir=x][data-mode=light]` (0,3,0), so
+ * the generic rule keeps an attribute selector on both axes and the whole block
+ * sits after the direction definitions.
+ */
+.dl-root[data-dir][data-mode='light'] {
+  --dl-ink-faint: #5f6b7a;
+}
+.dl-root[data-dir='c'][data-mode='light'] {
+  --dl-ink-faint: #5f5f68;
+}
+.dl-root[data-dir='d'][data-mode='light'] {
+  --dl-ink-faint: #575c61;
+}
+
+/* Same problem in dark: B, C and D all tuned their muted ink for a light canvas
+   feel and measured 3.7–4.1:1 as table-header and sub-text. A's value clears
+   4.5:1, so it is left alone and the others are lifted to match. */
+.dl-root[data-dir='b'][data-mode='dark'],
+.dl-root[data-dir='c'][data-mode='dark'],
+.dl-root[data-dir='d'][data-mode='dark'] {
+  --dl-ink-faint: #808d9f;
+}
+.dl-root[data-dir='c'][data-mode='dark'] {
+  --dl-ink-faint: #8a8a96;
+}
+.dl-root[data-dir='d'][data-mode='dark'] {
+  --dl-ink-faint: #828991;
+}
+
+/* ---- reduced motion ---- */
+@media (prefers-reduced-motion: reduce) {
+  .dl-root *,
+  .dl-root *::before,
+  .dl-root *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

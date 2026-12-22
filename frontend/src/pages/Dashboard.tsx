@@ -42,7 +42,7 @@ export const Dashboard = () => {
     // multi-second load and looked like an empty fleet.
     const [loading, setLoading] = useState(true);
     const [, setSystemInfo] = useState<any>(null);
-    const [, setSystemStats] = useState<any>(null); 
+    const [systemStats, setSystemStats] = useState<any>(null);
     
     // View state
     const [containers, setContainers] = useState<any[]>([]);
@@ -103,6 +103,45 @@ export const Dashboard = () => {
         return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
     };
 
+    // KPI strip. A cell is pushed only when its source field actually arrived:
+    // an absent `stats` or an agent that reports no healthcheck must drop the
+    // cell, not render 0, because a confident zero on a fleet dashboard reads as
+    // "nothing is wrong" — which is the opposite of what an unknown means.
+    const stateCount = (states: string[]) =>
+        containers.filter((c) => states.includes(String(c.state || '').toLowerCase())).length;
+    const healthCount = (wanted: string) =>
+        containers.filter((c) => String(c.health || '').toLowerCase() === wanted).length;
+
+    const running = stateCount(['running']);
+    const stopped = stateCount(['exited', 'dead']);
+    const restarting = stateCount(['restarting']);
+    const unhealthy = healthCount('unhealthy');
+
+    const cpuPercent =
+        typeof systemStats?.cpu_percent === 'number' && !Number.isNaN(systemStats.cpu_percent)
+            ? Math.round(systemStats.cpu_percent)
+            : null;
+    const memUsed = systemStats?.memory_used > 0 ? systemStats.memory_used : null;
+    const memTotal = systemStats?.memory_total > 0 ? systemStats.memory_total : null;
+
+    const kpis: { label: string; value: string; unit?: string; tone?: string }[] = [];
+    if (containers.length > 0) {
+        kpis.push({ label: 'Running', value: String(running), unit: `/ ${containers.length}`, tone: 'text-healthy' });
+        if (unhealthy > 0) kpis.push({ label: 'Unhealthy', value: String(unhealthy), tone: 'text-critical' });
+        if (restarting > 0) kpis.push({ label: 'Restarting', value: String(restarting), tone: 'text-warning' });
+        if (stopped > 0) kpis.push({ label: 'Exited', value: String(stopped), tone: 'text-critical' });
+    }
+    if (cpuPercent !== null) kpis.push({ label: 'CPU', value: String(cpuPercent), unit: '%' });
+    if (memUsed !== null) {
+        kpis.push({ label: 'Memory', value: formatSize(memUsed), unit: memTotal ? `/ ${formatSize(memTotal)}` : undefined });
+    }
+
+    const problemParts = [
+        unhealthy > 0 ? `${unhealthy} unhealthy` : null,
+        restarting > 0 ? `${restarting} restarting` : null,
+        stopped > 0 ? `${stopped} exited` : null,
+    ].filter(Boolean).join(' · ');
+
     const [confirmPrune, setConfirmPrune] = useState(false);
     const [isPruning, setIsPruning] = useState(false);
     const [historyKey, setHistoryKey] = useState(0);
@@ -136,7 +175,7 @@ export const Dashboard = () => {
             {/* Header */}
             <div className="flex items-center justify-between">
                 <div>
-                     <h1 className="text-3xl font-bold tracking-tight text-ink mb-1">
+                     <h1 className="page-title text-ink mb-1">
                         Dashboard
                     </h1>
                      <p className="text-ink-muted">
@@ -159,6 +198,51 @@ export const Dashboard = () => {
                 hosting a second copy here meant two implementations of the same
                 card drifting, and this one showed "NaN undefined" for any host
                 that had not reported stats yet. */}
+
+            {/* Problem banner: whatever is on fire is the first thing on the page.
+                Absent when nothing is failing — an "all good" banner would train
+                the eye to skip the slot that exists to be noticed. */}
+            {problemParts && (
+                /* Plain utilities rather than GlassCard: `.glass` is declared after
+                   the border utilities inside @layer utilities, so a border-* class
+                   on a .glass element loses the cascade and never paints. */
+                <div
+                    role="status"
+                    className="flex items-center gap-3 rounded-ui border border-critical/40 bg-critical/10 p-4"
+                >
+                    <span className="h-2.5 w-2.5 flex-none rounded-full bg-critical" aria-hidden="true" />
+                    <div className="min-w-0 flex-1">
+                        <p className="num text-sm font-semibold text-ink">{problemParts}</p>
+                        <p className="text-xs text-ink-muted">On {currentHost?.name || 'this host'}</p>
+                    </div>
+                    <button
+                        onClick={() => navigate('/containers')}
+                        className={clsx('text-xs font-medium', inlineAction())}
+                    >
+                        Review
+                    </button>
+                </div>
+            )}
+
+            {/* KPI strip. One panel, hairline-separated cells; the gaps are painted
+                by the container so the divider weight matches the panel border. */}
+            {kpis.length > 0 && (
+                <GlassCard className="p-0 overflow-hidden" role="group" aria-label="Key metrics">
+                    <div className="grid grid-cols-2 gap-px bg-border sm:grid-cols-3 lg:grid-cols-3 xl:grid-cols-6">
+                        {kpis.map((kpi) => (
+                            <div key={kpi.label} className="bg-surface px-4 py-3">
+                                <div className="flex flex-col gap-1 min-w-0">
+                                    <span className="text-xs uppercase tracking-wide text-ink-muted">{kpi.label}</span>
+                                    <span className="num font-mono text-xl font-semibold leading-none tracking-tight text-ink">
+                                        <span className={kpi.tone}>{kpi.value}</span>
+                                        {kpi.unit && <span className="text-sm text-ink-muted"> {kpi.unit}</span>}
+                                    </span>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </GlassCard>
+            )}
 
             {/* History (all tiers) */}
             <HistoryPanel agentId={currentHost?.id} refreshKey={historyKey} />

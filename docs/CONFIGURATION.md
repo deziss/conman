@@ -295,6 +295,7 @@ downloaded, verified and written, and for what Windows can and cannot run.
 | `CONMAN_CONTAINERD_BOOTSTRAP` | `false` | Required for the agent to install anything. Off by default because it is new egress and a new root-level write path |
 | `CONMAN_OCI_ENGINE` | `auto` | OCI runtime engine to install when the host has none: `auto` (crun), `crun`, or `runc`. An unrecognised value is an error, not a silent fallback. Ignored on Windows, where no OCI engine has a Windows build |
 | `CONMAN_BASE_IS_METAL` | *(unset)* | Forces the bare-metal verdict on a host conman cannot decide for itself. Needed on some Windows hosts, where no user-mode API answers the question. Unknown fails closed, so leaving it unset refuses the install |
+| `CONMAN_SMOKE_IMAGE` | `docker.io/library/busybox:latest` on Linux, *(unset)* on Windows | Image used by the final `smoke` step, which proves a container actually starts. **Required on Windows**: a Windows container's base image must match the host OS build, so there is no safe default and the probe reports *not verified* rather than guessing. On Linux it also lets an air-gapped host point at an image in its own registry |
 
 An engine already on `PATH` (from Docker, Podman, k3s or a distro package) is
 reused rather than replaced, and a host whose `config.toml` already names a

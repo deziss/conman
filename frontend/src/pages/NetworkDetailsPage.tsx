@@ -107,7 +107,7 @@ export const NetworkDetailsPage = () => {
         return (
             <div className="max-w-7xl mx-auto space-y-6 pb-20 animate-pulse" aria-busy="true">
                 <div className="h-8 w-48 rounded-lg bg-elevated" />
-                <div className="h-32 rounded-2xl bg-elevated" />
+                <div className="h-32 rounded-ui bg-elevated" />
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     {Array.from({ length: 6 }).map((_, i) => (
                         <div key={i} className="h-20 rounded-lg bg-elevated" />
@@ -150,7 +150,7 @@ export const NetworkDetailsPage = () => {
             </div>
 
             {/* Header Card */}
-            <div className="relative overflow-hidden rounded-2xl bg-surface border border-border p-8 shadow-2xl">
+            <div className="relative overflow-hidden rounded-ui bg-surface border border-border p-8">
                  <div className="absolute top-0 right-0 p-32 bg-info/5 blur-3xl rounded-full pointer-events-none transform translate-x-1/2 -translate-y-1/2" />
                  
                  <div className="relative z-10">
@@ -158,7 +158,7 @@ export const NetworkDetailsPage = () => {
                         <div>
                             <div className="flex items-center space-x-3 mb-2">
                                 <SignalIcon className="w-10 h-10 text-info" />
-                                <h1 className="text-3xl font-bold text-ink tracking-tight break-all">
+                                <h1 className="page-title text-ink tracking-tight break-all">
                                     {network.Name}
                                 </h1>
                             </div>

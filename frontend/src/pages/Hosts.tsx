@@ -1,19 +1,14 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { GlassCard } from '../components/ui/GlassCard';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { AddHostModal } from '../components/AddHostModal';
 import { HostStatCard } from '../components/HostStatCard';
-import { HealthDot, HostRings } from '../components/RingGauge';
+import { HealthDot } from '../components/RingGauge';
 import { useHost } from '../contexts/HostContext';
 import { PlusIcon } from '@heroicons/react/24/outline';
 import {
-    ServerStackIcon,
     ArrowPathIcon,
     TrashIcon,
-    Square3Stack3DIcon,
-    CircleStackIcon,
-    CubeIcon,
     Bars3Icon,
     Squares2X2Icon
 } from '@heroicons/react/24/outline';
@@ -24,8 +19,60 @@ import {
     hostCounts,
     hostGauges,
     hostRuntime,
+    loadColor,
     runtimeBadge,
+    type Gauge,
 } from '../lib/hostStats';
+
+/** loadColor returns palette names; the arc needs the CSS variable behind them. */
+const arcColor: Record<string, string> = {
+    indigo: 'var(--status-info)',
+    amber: 'var(--status-warning)',
+    rose: 'var(--status-critical)',
+};
+
+const R = 8.5;
+const CIRC = 2 * Math.PI * R;
+
+/**
+ * Specimen's radial gauge shrunk to fit one table row. The arc is decoration,
+ * so it is aria-hidden and the numeric readout beside it carries the value -
+ * colour is never the only signal, and no text has to shrink below 11px.
+ */
+const MiniGauge = ({ percent }: { percent: number | null }) => (
+    <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true" focusable="false" className="shrink-0">
+        <circle cx="11" cy="11" r={R} fill="none" stroke="var(--border-subtle)" strokeWidth="2.5" />
+        <circle
+            cx="11"
+            cy="11"
+            r={R}
+            fill="none"
+            stroke={arcColor[loadColor(percent)] || 'var(--status-info)'}
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeDasharray={`${((percent ?? 0) / 100) * CIRC} ${CIRC}`}
+            transform="rotate(-90 11 11)"
+        />
+    </svg>
+);
+
+const MetricCell = ({ gauge }: { gauge: Gauge }) => (
+    <div className="flex items-center gap-2 min-w-0">
+        <MiniGauge percent={gauge.percent} />
+        <div className="min-w-0 flex-1 text-right leading-tight">
+            <div className="num text-xs text-ink">{gauge.percent === null ? '—' : `${gauge.percent}%`}</div>
+            <div className="num text-[11px] text-ink-muted truncate">{gauge.value}</div>
+        </div>
+    </div>
+);
+
+/**
+ * One grid template drives the header and every row, so the columns line up
+ * without a real table. The list scrolls horizontally instead of wrapping,
+ * because a wrapped row loses the alignment that makes it scannable.
+ */
+const COLS =
+    'grid items-center gap-x-3 grid-cols-[minmax(180px,1.3fr)_repeat(3,minmax(104px,1fr))_minmax(66px,0.6fr)_minmax(52px,0.5fr)_minmax(52px,0.5fr)_74px_26px]';
 
 export const Hosts = () => {
     // Single source of truth: HostContext owns the host list; this page just renders it
@@ -75,15 +122,15 @@ export const Hosts = () => {
     };
 
     return (
-        <div className="space-y-6">
+        <div className="space-y-3">
              <div className="flex items-center justify-between">
-                <h2 className="text-3xl font-bold tracking-tight text-ink">
+                <h1 className="page-title text-ink">
                     Hosts
-                </h2>
-                <div className="flex items-center gap-3">
+                </h1>
+                <div className="flex items-center gap-2">
                     <button
                         onClick={() => setShowAddHost(true)}
-                        className="inline-flex h-8 items-center gap-2 bg-copper hover:bg-copper-strong text-copper-on text-xs font-medium px-3.5 rounded-lg transition-colors shadow-lg shadow-copper/20"
+                        className="inline-flex h-8 items-center gap-2 bg-copper hover:bg-copper-strong text-copper-on text-xs font-medium px-3.5 rounded-lg transition-colors"
                     >
                         <PlusIcon className="w-4 h-4" />
                         Add Host
@@ -123,26 +170,11 @@ export const Hosts = () => {
                 </div>
             </div>
 
-            {/* Info Card */}
-            <GlassCard className="p-4 bg-info/5 border-info/20">
-                <div className="flex items-start space-x-3">
-                    <ServerStackIcon className="w-5 h-5 text-info mt-0.5" />
-                    <div>
-                        <p className="text-sm text-ink-muted">
-                            Hosts are machines running the Conman agent. They automatically register and push container data to this server.
-                        </p>
-                        <p className="text-xs text-ink-muted mt-1">
-                            Click a host to open its details: system information, containers and resource history.
-                        </p>
-                    </div>
-                </div>
-            </GlassCard>
-
             {/* Hosts. Grid = the card with three CPU/Memory/Disk gauges; list =
-                the compact row carrying the same three numbers as rings in the
-                free space in the middle. Both open the host detail page. */}
+                one hairline-divided table whose rows carry the same three
+                numbers as mini gauges. Both open the host detail page. */}
             {view === 'grid' && !loading && hosts.length > 0 ? (
-                <div className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-5">
+                <div className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-3">
                     {hosts.map((host) => (
                         <HostStatCard
                             key={host.id}
@@ -157,81 +189,85 @@ export const Hosts = () => {
                     ))}
                 </div>
             ) : (
-            <div className="space-y-4">
+            <div className="glass rounded-ui overflow-x-auto">
                 {loading ? (
-                    <GlassCard className="p-8 text-center animate-pulse text-ink-muted">Loading...</GlassCard>
+                    <div className="p-6 text-center animate-pulse text-ink-muted">Loading...</div>
                 ) : hosts.length === 0 ? (
-                    <GlassCard className="p-8 text-center text-ink-muted">
+                    <div className="p-6 text-center text-ink-muted">
                         No hosts connected. Deploy the agent to register hosts.
-                    </GlassCard>
+                    </div>
                 ) : (
-                    hosts.map((host) => {
-                        const gauges = hostGauges(host.stats, host.host_info?.cpus || 0);
-                        const counts = hostCounts(host);
-                        const runtime = hostRuntime(host);
-                        return (
-                        <GlassCard key={host.id} className="p-0 overflow-hidden">
-                            {/* Row: identity on the left, usage rings in the
-                                middle, counts and actions on the right. No
-                                expander - the whole row opens the detail page. */}
-                            <div
-                                className="p-4 hover:bg-surface/5 cursor-pointer transition-colors"
-                                onClick={() => navigate(`/hosts/${host.id}`)}
-                                role="link"
-                                tabIndex={0}
-                                onKeyDown={(e) => {
-                                    if (e.key === 'Enter' || e.key === ' ') {
-                                        e.preventDefault();
-                                        navigate(`/hosts/${host.id}`);
-                                    }
-                                }}
-                            >
-                                <div className="flex items-center justify-between gap-6 flex-wrap">
-                                    <div className="flex items-center gap-2.5 min-w-[190px]">
+                    <>
+                        {/* Labels live in the header instead of repeating in every row. */}
+                        <div className={`${COLS} border-b border-border px-3 py-1.5 text-[11px] uppercase tracking-wide text-ink-muted`}>
+                            <span>Host</span>
+                            <span className="text-right">CPU</span>
+                            <span className="text-right">Memory</span>
+                            <span className="text-right">Disk</span>
+                            <span className="text-right" title="Running / total containers">Containers</span>
+                            <span className="text-right" title="Images">Images</span>
+                            <span className="text-right" title="Volumes">Volumes</span>
+                            <span className="text-right">Last seen</span>
+                            <span className="sr-only">Actions</span>
+                        </div>
+                        <div className="divide-y divide-border">
+                            {hosts.map((host) => {
+                                const gauges = hostGauges(host.stats, host.host_info?.cpus || 0);
+                                const counts = hostCounts(host);
+                                const runtime = hostRuntime(host);
+                                return (
+                                <div
+                                    key={host.id}
+                                    onClick={() => navigate(`/hosts/${host.id}`)}
+                                    role="link"
+                                    tabIndex={0}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter' || e.key === ' ') {
+                                            e.preventDefault();
+                                            navigate(`/hosts/${host.id}`);
+                                        }
+                                    }}
+                                    className={`${COLS} px-3 py-1.5 cursor-pointer transition-colors hover:bg-surface/5 ${currentHost?.id === host.id ? 'bg-elevated' : ''}`}
+                                >
+                                    <div className="flex items-center gap-2 min-w-0">
                                         <HealthDot status={host.status} />
                                         <div className="min-w-0">
-                                            <p className="font-semibold text-ink truncate">{host.name}</p>
-                                            <p className="text-xs text-ink-muted font-mono truncate">
+                                            <p className="text-sm font-medium text-ink truncate">{host.name}</p>
+                                            <p className="text-[11px] text-ink-muted font-mono truncate">
                                                 {host.host_info?.hostname || host.id.substring(0, 12)}
                                             </p>
                                         </div>
-                                        <span className={`shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border ${runtimeBadge(runtime)}`}>
+                                        <span className={`shrink-0 inline-flex items-center px-1.5 py-0.5 rounded-full text-[11px] font-medium border ${runtimeBadge(runtime)}`}>
                                             {runtime}
                                         </span>
                                     </div>
 
-                                    <HostRings gauges={gauges} className="flex-1 justify-center min-w-fit" />
+                                    <MetricCell gauge={gauges.cpu} />
+                                    <MetricCell gauge={gauges.memory} />
+                                    <MetricCell gauge={gauges.disk} />
 
-                                    <div className="flex items-center gap-5 shrink-0">
-                                        <div className="flex items-center gap-2 text-sm" title="Running / total containers">
-                                            <Square3Stack3DIcon className="w-4 h-4 text-healthy" />
-                                            <span className="text-healthy font-semibold">{counts.running}</span>
-                                            <span className="text-ink-muted">/ {counts.total}</span>
-                                        </div>
-                                        <div className="flex items-center gap-2 text-sm" title="Images">
-                                            <CircleStackIcon className="w-4 h-4 text-info" />
-                                            <span className="text-ink-muted">{counts.images}</span>
-                                        </div>
-                                        <div className="flex items-center gap-2 text-sm" title="Volumes">
-                                            <CubeIcon className="w-4 h-4 text-copper" />
-                                            <span className="text-ink-muted">{host.volumes?.length || 0}</span>
-                                        </div>
-                                        <div className="text-xs text-ink-muted w-20 text-right">
-                                            {formatTimeAgo(host.last_report || host.last_heartbeat || '')}
-                                        </div>
-                                        <button
-                                            onClick={(e) => { e.stopPropagation(); handleDelete(host.id); }}
-                                            className="text-ink-muted hover:text-critical/85 transition-colors p-1"
-                                            aria-label="Remove host"
-                                        >
-                                            <TrashIcon className="w-5 h-5" />
-                                        </button>
+                                    <div className="num text-xs text-right whitespace-nowrap" title="Running / total containers">
+                                        <span className="text-healthy font-semibold">{counts.running}</span>
+                                        <span className="text-ink-muted">/{counts.total}</span>
                                     </div>
+                                    <div className="num text-xs text-right text-ink-muted" title="Images">{counts.images}</div>
+                                    <div className="num text-xs text-right text-ink-muted" title="Volumes">{host.volumes?.length || 0}</div>
+                                    <div className="num text-[11px] text-ink-muted text-right whitespace-nowrap">
+                                        {formatTimeAgo(host.last_report || host.last_heartbeat || '')}
+                                    </div>
+                                    <button
+                                        onClick={(e) => { e.stopPropagation(); handleDelete(host.id); }}
+                                        className="text-ink-muted hover:text-critical/85 transition-colors p-1"
+                                        aria-label="Remove host"
+                                        title="Remove host"
+                                    >
+                                        <TrashIcon className="w-4 h-4" />
+                                    </button>
                                 </div>
-                            </div>
-                        </GlassCard>
-                        );
-                    })
+                                );
+                            })}
+                        </div>
+                    </>
                 )}
             </div>
             )}

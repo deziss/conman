@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import clsx from 'clsx';
 import { ArrowLeftIcon } from '@heroicons/react/24/outline';
@@ -52,6 +52,31 @@ export const NamespaceDetails = () => {
     setOpenPodKey(null);
     setTab('logs');
   }, []);
+
+  /**
+   * Arrow/Home/End move the selection within the tablist, and focus follows it —
+   * the keyboard contract `role="tablist"` implies. The panel is a separate stop
+   * (Down moves there), so it stays reachable with the tab key.
+   */
+  const handleTabKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const keys: Record<string, number> = {
+      ArrowRight: 1,
+      ArrowLeft: -1,
+      Home: -99,
+      End: 99,
+    };
+    const step = keys[event.key];
+    if (step === undefined) return;
+    event.preventDefault();
+    const current = TABS.findIndex((t) => t.id === tab);
+    const next =
+      event.key === 'Home' ? 0
+        : event.key === 'End' ? TABS.length - 1
+          : (current + step + TABS.length) % TABS.length;
+    const id = TABS[next].id;
+    setTab(id);
+    document.getElementById(`ns-tab-${id}`)?.focus();
+  };
 
   // Swarm scopes (`swarm/<clusterID>/<stack>`) also need the cluster list: it carries the service ids and manager health.
   const swarmScope = key.startsWith('swarm/');
@@ -129,13 +154,21 @@ export const NamespaceDetails = () => {
     return null;
   }, [detail, openPodKey]);
 
+  // Every branch below is a full page render, so each one carries the page's
+  // single <h1>; otherwise a licence, empty or failed load has no heading at all.
   if (!entitled) {
-    return <p className="py-16 text-center text-sm text-ink-muted">Namespaces are not included in this licence.</p>;
+    return (
+      <section className="space-y-3 py-16 text-center">
+        <h1 className="page-title text-ink">Namespace</h1>
+        <p className="text-sm text-ink-muted">Namespaces are not included in this licence.</p>
+      </section>
+    );
   }
 
   if (!key) {
     return (
       <section className="space-y-3 py-16 text-center">
+        <h1 className="page-title text-ink">Namespace</h1>
         <p className="text-sm text-ink-muted">No namespace selected.</p>
         <Link to="/namespaces" className={inlineAction()}>
           Back to Namespaces
@@ -147,6 +180,7 @@ export const NamespaceDetails = () => {
   if (!detail) {
     return error ? (
       <section className="space-y-3 py-16 text-center">
+        <h1 className="page-title text-ink">Namespace</h1>
         <p role="alert" className="text-sm text-critical">{error}</p>
         <Link to="/namespaces" className={inlineAction()}>
           Back to Namespaces
@@ -206,7 +240,12 @@ export const NamespaceDetails = () => {
         </p>
       )}
 
-      <div role="tablist" aria-label="Namespace sections" className="flex gap-1 border-b border-border">
+      <div
+        role="tablist"
+        aria-label="Namespace sections"
+        onKeyDown={handleTabKeyDown}
+        className="flex gap-1 border-b border-border"
+      >
         {TABS.map((t) => (
           <button
             key={t.id}
@@ -214,7 +253,10 @@ export const NamespaceDetails = () => {
             role="tab"
             type="button"
             aria-selected={tab === t.id}
-            aria-controls={`ns-panel-${t.id}`}
+            aria-controls={`ns-panel-${tab}`}
+            // Roving tabindex: the tablist is one stop in the tab order, and the
+            // selected tab is that stop. Arrow keys move the selection.
+            tabIndex={tab === t.id ? 0 : -1}
             onClick={() => setTab(t.id)}
             className={clsx(
               '-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors',
@@ -227,7 +269,13 @@ export const NamespaceDetails = () => {
         ))}
       </div>
 
-      <div role="tabpanel" id={`ns-panel-${tab}`} aria-labelledby={`ns-tab-${tab}`}>
+      <div
+        role="tabpanel"
+        id={`ns-panel-${tab}`}
+        aria-labelledby={`ns-tab-${tab}`}
+        tabIndex={0}
+        className="focus:outline-none focus-visible:ring-2 focus-visible:ring-ice rounded-ui"
+      >
         {tab === 'overview' && <Overview scope={scope} workloads={workloads} hosts={hosts} />}
         {tab === 'workloads' && (
           <>

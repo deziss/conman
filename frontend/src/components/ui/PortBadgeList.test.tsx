@@ -84,3 +84,46 @@ describe('PortBadgeList href safety', () => {
         expect(link).toHaveAttribute('href', url);
     });
 });
+
+// The ports overlay is hand-rolled (a portal, not Headless UI's <Dialog>), so
+// none of its dialog semantics are free. These pin the parts that were missing:
+// without them a screen-reader user is moved into an unlabelled box they cannot
+// leave, and Escape is the only exit nobody mentions.
+describe('PortBadgeList ports modal accessibility', () => {
+    beforeEach(() => {
+        parsedPorts = [mappedPort('http://10.0.0.5:8080')];
+        document.body.style.overflow = '';
+    });
+
+    const openModal = () => {
+        render(<PortBadgeList ports={parsedPorts} maxVisible={0} />);
+        fireEvent.click(screen.getByRole('button', { name: /more/i }));
+    };
+
+    it('is a named modal dialog', () => {
+        openModal();
+        const dialog = screen.getByRole('dialog');
+        expect(dialog).toHaveAttribute('aria-modal', 'true');
+        // Named from the heading, so the announcement says what the box is
+        // rather than just "dialog".
+        expect(dialog).toHaveAccessibleName(/All Exposed Ports/);
+    });
+
+    it('moves focus inside the dialog on open', () => {
+        openModal();
+        const dialog = screen.getByRole('dialog');
+        expect(dialog.contains(document.activeElement)).toBe(true);
+    });
+
+    it('Escape closes it and restores background scrolling', () => {
+        openModal();
+        expect(screen.getByRole('dialog')).toBeInTheDocument();
+        // The hook locks the background; if this were false the lock never ran.
+        expect(document.body.style.overflow).toBe('hidden');
+
+        fireEvent.keyDown(document.documentElement, { key: 'Escape' });
+
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(document.body.style.overflow).toBe('');
+    });
+});

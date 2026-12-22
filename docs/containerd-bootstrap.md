@@ -34,8 +34,37 @@ absent, the platform is supported, the agent is elevated, and on Windows the SKU
 and container features are right. A host whose verdict is **unknown** is refused:
 conman fails closed rather than guessing.
 
-Progress streams as NDJSON (`download` → `verify` → `extract` → `engine` →
-`service` → `verify`), so an operator watches it rather than waiting blind.
+Progress streams as NDJSON (`plan` → `download` → `verify` → `extract` → `engine`
+→ `service` → `verify` → `smoke` → `complete`), so an operator watches it rather
+than waiting blind.
+
+## The install ends by running a container
+
+The last step, `smoke`, is not a formality. containerd will serve its endpoint
+happily while being unable to start anything: the shim `exec`s an engine binary it
+does not contain, so a host can have a healthy-looking daemon and fail every
+container start. Reporting "installed and serving" on the strength of a listening
+socket is how that host gets declared working.
+
+So the agent pulls a small image, creates its own `conman-smoke` namespace, runs
+`true`, waits for exit status 0, and then deletes the namespace, the container and
+the snapshot. Three outcomes, each reported differently:
+
+| Outcome | What the stream says |
+|---|---|
+| Exit status 0 observed | *verified by running `<image>` to exit 0* |
+| Task could not start | installed and serving, **but a container could NOT start**, plus the reason. A missing engine is named as such and answered with what to install |
+| Image unreachable, or no image is safe to pick | installed and serving, **container start NOT verified**, plus why |
+
+The third case is deliberately not called a failure. Pulling needs outbound
+registry access, which is a property of the network rather than of containerd, and
+a host that was merely unreachable is not a broken host. It is also not called
+verified.
+
+On Windows the probe refuses to guess an image: a Windows container's base image
+must match the host's OS build revision, so any default would fail on a perfectly
+healthy host. Set `CONMAN_SMOKE_IMAGE` to an image matching the host to get a real
+verdict there; without it the Windows install reports *not verified*.
 
 ## What actually gets installed on Linux
 

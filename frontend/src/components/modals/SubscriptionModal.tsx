@@ -213,7 +213,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                             leaveFrom="opacity-100 scale-100"
                             leaveTo="opacity-0 scale-95"
                         >
-                            <Dialog.Panel className="w-full max-w-5xl transform overflow-hidden rounded-3xl bg-surface border border-border p-6 sm:p-8 text-left align-middle shadow-2xl transition-all">
+                            <Dialog.Panel className="w-full max-w-5xl transform overflow-hidden rounded-ui bg-surface border border-border p-6 sm:p-8 text-left align-middle shadow-2xl transition-all">
                                 {/* Header */}
                                 <div className="flex items-start justify-between pb-6 border-b border-border dark:border-white/5">
                                     <div>
@@ -233,6 +233,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                                     </div>
                                     <button
                                         onClick={onClose}
+                                        aria-label="Close"
                                         className="p-2 text-ink-muted hover:text-ink rounded-xl hover:bg-elevated dark:hover:bg-elevated transition-colors"
                                     >
                                         <XMarkIcon className="w-5 h-5" />

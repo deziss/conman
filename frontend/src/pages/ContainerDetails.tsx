@@ -53,9 +53,24 @@ interface ContainerDetails {
         Paused: boolean;
         StartedAt: string;
         Pid: number;
+        // Present on every inspect response; the overview block reads them.
+        Restarting?: boolean;
+        OOMKilled?: boolean;
+        Dead?: boolean;
+        ExitCode?: number;
+        Error?: string;
+        FinishedAt?: string;
     };
     Created: string;
     Image: string;
+    // OCI entrypoint the runtime actually exec'd, plus its argv.
+    Path?: string;
+    Args?: string[];
+    RestartCount?: number;
+    LogPath?: string;
+    ResolvConfPath?: string;
+    HostnamePath?: string;
+    HostsPath?: string;
     Config?: {
         Cmd?: string[];
         Entrypoint?: string[];
@@ -68,6 +83,10 @@ interface ContainerDetails {
         AttachStdin?: boolean;
         AttachStdout?: boolean;
         AttachStderr?: boolean;
+        Hostname?: string;
+        Domainname?: string;
+        Image?: string;
+        Volumes?: Record<string, Record<string, never>>;
     };
     NetworkSettings?: {
         IPAddress?: string;
@@ -75,6 +94,10 @@ interface ContainerDetails {
         MacAddress?: string;
         Networks?: Record<string, any>; // Relaxed type for now or fix strict structure
         Ports?: Record<string, Array<{ HostIp: string; HostPort: string }> | null>;
+        SandboxID?: string;
+        SandboxKey?: string;
+        Bridge?: string;
+        IPPrefixLen?: number;
     };
     Mounts?: Array<{ 
         Type: string; 
@@ -111,6 +134,17 @@ interface ContainerDetails {
         Ulimits?: Array<{ Name: string; Soft: number; Hard: number }>;
         OomScoreAdj?: number;
         ShmSize?: number;
+        // Present on the inspect payload; block-IO scheduling weight.
+        BlkioWeight?: number;
+        PidsLimit?: number;
+        LogConfig?: { Type?: string; Config?: Record<string, string> | null };
+        Dns?: string[];
+        DnsSearch?: string[];
+        ExtraHosts?: string[];
+        AutoRemove?: boolean;
+        PublishAllPorts?: boolean;
+        CgroupnsMode?: string;
+        CgroupParent?: string;
     };
     Platform?: string;
     Driver?: string;
@@ -165,6 +199,52 @@ const formatBytes = (bytes: number) => {
     const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
     const i = Math.floor(Math.log(bytes) / Math.log(k));
     return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+};
+
+// The agent answers with the full Docker-shaped inspect object, but containerd
+// leaves many of those fields empty (Platform, the sandbox key, StartedAt on a
+// runtime that does not record it). Painting them as "-" invents nothing but it
+// does read as data, so an absent value drops the row instead.
+const isEmptyValue = (value: React.ReactNode) =>
+    value === undefined || value === null || value === '' ||
+    (Array.isArray(value) && value.length === 0);
+
+// A timestamp the runtime never set arrives as "" or as Go's zero time.
+const formatTimestamp = (value?: string) => {
+    if (!value || value.startsWith('0001-01-01')) return undefined;
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? undefined : date.toLocaleString();
+};
+
+const yesNo = (value?: boolean) => (typeof value === 'boolean' ? (value ? 'Yes' : 'No') : undefined);
+
+// Compact single-purpose field: unlike InfoCard it renders nothing when the
+// runtime did not report the value.
+const DetailField = ({ label, value, mono = false, className = '' }: {
+    label: string;
+    value?: React.ReactNode;
+    mono?: boolean;
+    className?: string;
+}) => {
+    if (isEmptyValue(value)) return null;
+    return (
+        <div className={clsx('rounded-ui border border-border dark:border-white/5 bg-elevated/50 px-3 py-2.5', className)}>
+            <div className="text-xs text-ink-muted uppercase tracking-wider mb-1">{label}</div>
+            <div className={clsx('text-sm text-ink break-all', mono && 'font-mono text-xs')}>{value}</div>
+        </div>
+    );
+};
+
+// Small label/value pair used by the read-only overview tables, where a full
+// InfoCard per row would be far too heavy.
+const SpecRow = ({ label, value }: { label: string; value?: React.ReactNode }) => {
+    if (isEmptyValue(value)) return null;
+    return (
+        <div className="flex items-baseline justify-between gap-4 py-2">
+            <dt className="text-xs text-ink-muted uppercase tracking-wider shrink-0">{label}</dt>
+            <dd className="text-sm text-ink text-right break-all min-w-0">{value}</dd>
+        </div>
+    );
 };
 
 // Info Card Component
@@ -542,11 +622,11 @@ export const ContainerDetails = () => {
         return (
             <div className="max-w-7xl mx-auto space-y-6 pb-20 animate-pulse" aria-busy="true">
                 <div className="h-9 w-72 rounded-lg bg-elevated" />
-                <div className="h-24 rounded-2xl bg-elevated" />
+                <div className="h-24 rounded-ui bg-elevated" />
                 <div className="h-10 w-96 rounded-lg bg-elevated" />
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                     {Array.from({ length: 6 }).map((_, i) => (
-                        <div key={i} className="h-28 rounded-2xl bg-elevated" />
+                        <div key={i} className="h-28 rounded-ui bg-elevated" />
                     ))}
                 </div>
                 <span className="sr-only">Loading container details…</span>
@@ -562,7 +642,7 @@ export const ContainerDetails = () => {
             return (
                 <div className="max-w-7xl mx-auto space-y-6 pb-20 animate-pulse" aria-busy="true">
                     <div className="h-9 w-72 rounded-lg bg-elevated" />
-                    <div className="h-24 rounded-2xl bg-elevated" />
+                    <div className="h-24 rounded-ui bg-elevated" />
                     <span className="sr-only">Waiting for host selection…</span>
                 </div>
             );
@@ -571,6 +651,34 @@ export const ContainerDetails = () => {
     }
 
     const isRunning = container.State.Running;
+
+    const networkEntries = Object.entries(container.NetworkSettings?.Networks || {});
+    const netSettings = container.NetworkSettings;
+    const hasAddressing = [
+        netSettings?.IPAddress, netSettings?.Gateway, netSettings?.MacAddress,
+        netSettings?.Bridge, netSettings?.SandboxID, netSettings?.SandboxKey,
+    ].some((v) => !isEmptyValue(v));
+    // containerd sends `Ports: null` when nothing is published, so an empty list
+    // here means "no published ports", not "unknown".
+    const hasPublishedPorts = Object.values(container.NetworkSettings?.Ports || {})
+        .some((bindings) => Array.isArray(bindings) && bindings.length > 0);
+    const restartPolicy = container.HostConfig?.RestartPolicy;
+    const restartPolicyLabel = restartPolicy?.Name
+        ? (restartPolicy.Name === 'on-failure' ? `${restartPolicy.Name} (${restartPolicy.MaximumRetryCount})` : restartPolicy.Name)
+        : undefined;
+    // The CRI/containerd inspect leaves HostConfig.RestartPolicy, Platform and
+    // the namespace blank; the runtime records the real values as labels, so
+    // read them there and let each row drop when its label is absent.
+    const runtimeMeta: { label: string; value?: string }[] = [
+        { label: 'Runtime namespace', value: labels['nerdctl/namespace'] },
+        { label: 'Platform', value: labels['nerdctl/platform'] },
+        // Only when HostConfig didn't carry it, so it never prints twice.
+        { label: 'Restart policy', value: restartPolicyLabel ? undefined : labels['containerd.io/restart.policy'] },
+        { label: 'Compose project', value: labels['com.docker.compose.project'] },
+        { label: 'Compose service', value: labels['com.docker.compose.service'] },
+        { label: 'Image digest', value: labels['nerdctl/image-digest'] },
+    ];
+    const runtimeMetaRows = runtimeMeta.filter((row) => !isEmptyValue(row.value));
 
     return (
         <div className="flex flex-col h-full overflow-hidden"  style={{ gap: '1.5rem' }}>
@@ -584,8 +692,12 @@ export const ContainerDetails = () => {
                         <ArrowLeftIcon className="w-5 h-5" />
                     </button>
                     <div>
-                        <h1 className="text-2xl font-bold text-ink flex items-center flex-wrap gap-2.5">
-                            <span>{container.Name}</span>
+                        {/* The heading is the container name and nothing else. Badges
+                            used to live inside it, which made the accessible name read
+                            "meet-admin-rabbitmq running" and the visible text run
+                            together as "meet-admin-rabbitmqrunning". */}
+                        <h1 className="page-title text-ink truncate">{container.Name}</h1>
+                        <div className="flex items-center flex-wrap gap-2 mt-1">
                             <span className={clsx(
                                 "px-2 py-0.5 text-xs font-medium rounded uppercase",
                                 isRunning ? "bg-healthy/10 text-healthy border border-healthy/20" : "bg-elevated text-ink-muted border border-border"
@@ -611,7 +723,7 @@ export const ContainerDetails = () => {
                                     Protected System Container
                                 </span>
                             )}
-                        </h1>
+                        </div>
                         <div className="flex items-center space-x-4 text-xs text-ink-muted mt-1">
                             <span className="font-mono">{container.Id.substring(0, 12)}</span>
                             <span>•</span>
@@ -784,55 +896,175 @@ export const ContainerDetails = () => {
 
                          {/* Details Column */}
                          <div className="lg:col-span-2 space-y-6">
-                             <GlassCard className="p-6">
-                                 <h3 className="text-lg font-semibold text-ink mb-6">Container Details</h3>
-                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                     <InfoCard label="ID" value={container.Id} mono />
-                                     <InfoCard label="Name" value={container.Name} />
-                                     <InfoCard label="Image" value={container.Image} mono />
-                                     <InfoCard label="Command" value={container.Config?.Cmd?.join(' ') || '-'} mono />
-                                     <InfoCard label="State" value={container.State.Status} />
-                                     <InfoCard label="Created" value={new Date(container.Created).toLocaleString()} />
-                                     <div className="md:col-span-2">
-                                         <InfoCard
-                                             label="Port Mappings"
-                                             value={
-                                                 <PortBadgeList
-                                                     ports={container.NetworkSettings?.Ports || []}
-                                                     host={currentHost}
-                                                     maxVisible={8}
-                                                 />
-                                             }
-                                         />
-                                     </div>
+                             <GlassCard className="p-4">
+                                 <h3 className="text-sm font-semibold text-ink uppercase tracking-wider mb-4">Identity</h3>
+                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                     <DetailField label="ID" value={container.Id} mono className="md:col-span-2" />
+                                     <DetailField label="Image" value={container.Image} mono />
+                                     <DetailField label="Snapshot driver" value={container.Driver} />
+                                     <DetailField label="Created" value={new Date(container.Created).toLocaleString()} />
+                                     <DetailField label="Entrypoint" value={container.Path} mono />
+                                     <DetailField label="Arguments" value={container.Args?.join(' ')} mono />
                                  </div>
                              </GlassCard>
 
+                             {/* Everything the runtime says about this task's current
+                                 state. Rows the agent left empty are dropped rather
+                                 than rendered as "-", which would read as a real
+                                 value (see isEmptyValue). */}
+                             <GlassCard className="p-4">
+                                 <h3 className="text-sm font-semibold text-ink uppercase tracking-wider mb-4">Runtime state</h3>
+                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                     <DetailField label="Status" value={container.State.Status} />
+                                     <DetailField label="PID" value={container.State.Pid ? <span className="num">{container.State.Pid}</span> : undefined} />
+                                     <DetailField label="Exit code" value={container.State.ExitCode} />
+                                     <DetailField label="Restart count" value={container.RestartCount} />
+                                     <DetailField label="OOM killed" value={yesNo(container.State.OOMKilled)} />
+                                     <DetailField label="Paused" value={yesNo(container.State.Paused)} />
+                                     <DetailField label="Restarting" value={yesNo(container.State.Restarting)} />
+                                     <DetailField label="Dead" value={yesNo(container.State.Dead)} />
+                                     <DetailField label="Started" value={formatTimestamp(container.State.StartedAt)} />
+                                     <DetailField label="Finished" value={formatTimestamp(container.State.FinishedAt)} />
+                                     <DetailField label="State error" value={container.State.Error} className="md:col-span-2" />
+                                 </div>
+                             </GlassCard>
+
+                             <GlassCard className="p-4">
+                                 <div className="flex items-center justify-between mb-4">
+                                     <h3 className="text-sm font-semibold text-ink uppercase tracking-wider">Ports</h3>
+                                     {networkEntries.length > 0 && (
+                                         <span className="text-xs text-ink-muted">
+                                             Attached to {networkEntries.map(([name]) => name).join(', ')}
+                                         </span>
+                                     )}
+                                 </div>
+                                 {hasPublishedPorts ? (
+                                     <PortBadgeList
+                                         ports={container.NetworkSettings?.Ports || []}
+                                         host={currentHost}
+                                         maxVisible={8}
+                                     />
+                                 ) : (
+                                     // containerd reports Ports: null when nothing is
+                                     // published, which is a fact worth stating rather
+                                     // than an empty slot.
+                                     <p className="text-sm text-ink-muted">No published ports</p>
+                                 )}
+                             </GlassCard>
+
+                             {/* Spec and filesystem in one row so the overview is not
+                                 a single vertical stack. */}
+                             <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+                                 <GlassCard className="p-4">
+                                     <h3 className="text-sm font-semibold text-ink uppercase tracking-wider mb-2">Process spec</h3>
+                                     <dl className="divide-y divide-border dark:divide-white/5">
+                                         <SpecRow label="Command" value={container.Config?.Cmd?.join(' ')} />
+                                         <SpecRow label="Entrypoint" value={container.Config?.Entrypoint?.join(' ')} />
+                                         <SpecRow label="Working dir" value={container.Config?.WorkingDir} />
+                                         <SpecRow label="User" value={container.Config?.User} />
+                                         <SpecRow label="Hostname" value={container.Config?.Hostname} />
+                                         <SpecRow label="TTY" value={yesNo(container.Config?.Tty)} />
+                                         <SpecRow label="Stdin open" value={yesNo(container.Config?.OpenStdin)} />
+                                         <SpecRow label="Network mode" value={container.HostConfig?.NetworkMode} />
+                                         <SpecRow label="IPC mode" value={container.HostConfig?.IpcMode} />
+                                         <SpecRow label="PID namespace" value={container.HostConfig?.PidMode} />
+                                         <SpecRow label="Privileged" value={yesNo(container.HostConfig?.Privileged)} />
+                                         <SpecRow label="Read-only rootfs" value={yesNo(container.HostConfig?.ReadonlyRootfs)} />
+                                     </dl>
+                                 </GlassCard>
+
+                                 <GlassCard className="p-4">
+                                     <h3 className="text-sm font-semibold text-ink uppercase tracking-wider mb-2">Limits</h3>
+                                     <dl className="divide-y divide-border dark:divide-white/5">
+                                         <SpecRow label="Restart policy" value={restartPolicyLabel} />
+                                         <SpecRow label="CPU quota" value={container.HostConfig?.CpuQuota || 'Unlimited'} />
+                                         <SpecRow label="CPU period" value={container.HostConfig?.CpuPeriod || undefined} />
+                                         <SpecRow label="CPU set" value={container.HostConfig?.CpusetCpus} />
+                                        <SpecRow label="PID limit" value={container.HostConfig?.PidsLimit} />
+                                         <SpecRow label="Memory" value={container.HostConfig?.Memory ? formatBytes(container.HostConfig.Memory) : 'Unlimited'} />
+                                         <SpecRow label="Memory swap" value={container.HostConfig?.MemorySwap ? formatBytes(container.HostConfig.MemorySwap) : undefined} />
+                                         <SpecRow label="Shared memory" value={container.HostConfig?.ShmSize ? formatBytes(container.HostConfig.ShmSize) : undefined} />
+                                         <SpecRow label="Blkio weight" value={container.HostConfig?.BlkioWeight || undefined} />
+                                         <SpecRow label="OOM score adj" value={container.HostConfig?.OomScoreAdj} />
+                                         <SpecRow label="Auto-remove" value={yesNo(container.HostConfig?.AutoRemove)} />
+                                         <SpecRow label="Log driver" value={container.HostConfig?.LogConfig?.Type} />
+                                         <SpecRow label="Cgroup namespace" value={container.HostConfig?.CgroupnsMode} />
+                                         <SpecRow label="Cgroup parent" value={container.HostConfig?.CgroupParent} />
+                                     </dl>
+                                 </GlassCard>
+                             </div>
+
+                             {/* containerd leaves platform, namespace and the effective
+                                 restart policy unset in the inspect body but records them
+                                 as labels; only rows with a value are rendered. */}
+                             {runtimeMetaRows.length > 0 && (
+                             <GlassCard className="p-4">
+                                 <h3 className="text-sm font-semibold text-ink uppercase tracking-wider mb-4">Runtime metadata</h3>
+                                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+                                     {runtimeMetaRows.map((row) => (
+                                         <DetailField key={row.label} label={row.label} value={row.value} mono />
+                                     ))}
+                                 </div>
+                             </GlassCard>
+                             )}
+
+                             {/* Addressing is the part containerd leaves empty most
+                                 often, so the whole card is conditional rather than
+                                 showing five blanks. */}
+                             {hasAddressing && (
+                             <GlassCard className="p-4">
+                                 <h3 className="text-sm font-semibold text-ink uppercase tracking-wider mb-4">Addressing</h3>
+                                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+                                     <DetailField label="IP address" value={container.NetworkSettings?.IPAddress} mono />
+                                     <DetailField label="Gateway" value={container.NetworkSettings?.Gateway} mono />
+                                     <DetailField label="MAC address" value={container.NetworkSettings?.MacAddress} mono />
+                                     <DetailField label="Bridge" value={container.NetworkSettings?.Bridge} mono />
+                                     <DetailField label="Sandbox ID" value={container.NetworkSettings?.SandboxID} mono className="md:col-span-2" />
+                                     <DetailField label="Sandbox key" value={container.NetworkSettings?.SandboxKey} mono className="md:col-span-2" />
+                                 </div>
+                             </GlassCard>
+                             )}
+
                              {/* Mounts */}
-                             <GlassCard className="p-6">
-                                 <h3 className="text-lg font-semibold text-ink mb-6 flex items-center space-x-2">
-                                     <FolderIcon className="w-5 h-5 text-warning" />
-                                     <span>Mounts</span>
-                                 </h3>
+                             <GlassCard className="p-4">
+                                 <div className="flex items-center justify-between mb-4">
+                                     <h3 className="text-sm font-semibold text-ink uppercase tracking-wider flex items-center space-x-2">
+                                         <FolderIcon className="w-4 h-4 text-warning" />
+                                         <span>Mounts</span>
+                                     </h3>
+                                     <span className="text-xs text-ink-muted num">{container.Mounts?.length || 0}</span>
+                                 </div>
                                  {container.Mounts && container.Mounts.length > 0 ? (
-                                    <div className="space-y-3">
-                                        {container.Mounts.map((mount, i) => (
-                                            <div key={i} className="flex items-center space-x-4 p-3 bg-elevated/50 rounded-lg border border-border dark:border-white/5">
-                                                <div className="flex-1">
-                                                    <div className="text-xs text-ink-muted uppercase mb-1">Source</div>
-                                                    <div className="text-sm text-ink-muted font-mono truncate">{mount.Source}</div>
-                                                </div>
-                                                <div className="text-ink-muted">→</div>
-                                                <div className="flex-1">
-                                                     <div className="text-xs text-ink-muted uppercase mb-1">Target</div>
-                                                     <div className="text-sm text-healthy font-mono truncate">{mount.Destination}</div>
-                                                </div>
-                                                <div className="px-2 py-1 rounded bg-elevated text-xs text-ink font-medium uppercase">
-                                                    {mount.Type}
-                                                </div>
-                                            </div>
-                                        ))}
-                                    </div>
+                                    <table className="w-full text-left text-sm">
+                                        <thead>
+                                            {/* Opaque: rows scroll underneath a sticky header. */}
+                                            <tr className="border-b border-border dark:border-white/10 bg-surface">
+                                                <th scope="col" className="px-3 py-2 text-xs font-semibold text-ink-muted uppercase tracking-wider">Type</th>
+                                                <th scope="col" className="px-3 py-2 text-xs font-semibold text-ink-muted uppercase tracking-wider">Source</th>
+                                                <th scope="col" className="px-3 py-2 text-xs font-semibold text-ink-muted uppercase tracking-wider">Destination</th>
+                                                <th scope="col" className="px-3 py-2 text-xs font-semibold text-ink-muted uppercase tracking-wider">Mode</th>
+                                                <th scope="col" className="px-3 py-2 text-xs font-semibold text-ink-muted uppercase tracking-wider">Access</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {container.Mounts.map((mount, i) => (
+                                                <tr key={i} className="border-b border-border dark:border-white/5 last:border-b-0">
+                                                    <td className="px-3 py-2 text-ink-muted font-mono text-xs">{mount.Type}</td>
+                                                    <td className="px-3 py-2 text-ink-muted font-mono text-xs break-all">{mount.Source}</td>
+                                                    <td className="px-3 py-2 text-healthy font-mono text-xs break-all">{mount.Destination}</td>
+                                                    <td className="px-3 py-2 text-ink-muted font-mono text-xs">{mount.Mode || '-'}</td>
+                                                    <td className="px-3 py-2">
+                                                        <span className={clsx(
+                                                            'px-2 py-0.5 rounded text-xs font-medium uppercase',
+                                                            mount.RW ? 'bg-warning/10 text-warning border border-warning/20' : 'bg-elevated text-ink-muted border border-border'
+                                                        )}>
+                                                            {mount.RW ? 'RW' : 'RO'}
+                                                        </span>
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
                                  ) : (
                                      <div className="text-ink-muted">No mounts configured</div>
                                  )}

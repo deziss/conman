@@ -97,7 +97,7 @@ export const LoadingState = ({
     const displayDesc = description || config.description;
 
     return (
-        <div className="space-y-6 w-full animate-fade-in py-2">
+        <div role="status" aria-live="polite" className="space-y-6 w-full animate-fade-in py-2">
             {/* Situational Ambient Header Card */}
             <div className="relative overflow-hidden rounded-2xl bg-surface/70 border border-border p-6 backdrop-blur-md shadow-sm">
                 <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4">

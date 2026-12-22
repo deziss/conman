@@ -78,7 +78,7 @@ export const ConfirmModal = ({
               leaveFrom="opacity-100 translate-y-0 sm:scale-100"
               leaveTo="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"
             >
-              <Dialog.Panel className="relative transform overflow-hidden rounded-2xl text-left shadow-2xl transition-all sm:my-8 sm:w-full sm:max-w-lg border border-border/60 bg-surface">
+              <Dialog.Panel className="relative transform overflow-hidden rounded-ui text-left shadow-2xl transition-all sm:my-8 sm:w-full sm:max-w-lg border border-border/60 bg-surface">
                 <div className="p-6">
                   <div className="sm:flex sm:items-start">
                     {isDestructive ? (
@@ -103,7 +103,7 @@ export const ConfirmModal = ({
                   </div>
 
                   {effectiveLoading && (
-                    <div className="mt-4 p-3 rounded-xl bg-elevated/60 border border-border/50 flex items-center space-x-3">
+                    <div role="status" aria-live="polite" className="mt-4 p-3 rounded-xl bg-elevated/60 border border-border/50 flex items-center space-x-3">
                       <div className="w-5 h-5 rounded-full border-2 border-border border-t-ice animate-spin flex-shrink-0" />
                       <div className="text-xs text-ink-muted font-medium">
                         Backend task running on agent host... Please wait.

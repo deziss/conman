@@ -108,7 +108,7 @@ export class ErrorBoundary extends Component<Props, State> {
       // Generic elegant error screen for application errors
       return (
         <div className="min-h-screen bg-canvas text-ink flex items-center justify-center p-6">
-          <div className="max-w-lg w-full glass p-8 rounded-2xl border border-critical/20 shadow-2xl space-y-6">
+          <div role="alert" className="max-w-lg w-full glass p-8 rounded-2xl border border-critical/20 shadow-2xl space-y-6">
             <div className="flex items-center space-x-4">
               <div className="w-12 h-12 rounded-xl bg-critical/10 border border-critical/30 flex items-center justify-center text-critical shrink-0">
                 <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">

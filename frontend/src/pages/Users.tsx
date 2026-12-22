@@ -71,9 +71,9 @@ export const Users = () => {
         <div className="space-y-6 animate-fade-in">
              {/* Same header pattern as Hosts: plain title left, actions right. */}
              <div className="flex items-center justify-between">
-                <h2 className="text-3xl font-bold tracking-tight text-ink">
+                <h1 className="page-title text-ink">
                     User Management
-                </h2>
+                </h1>
                 <button
                   onClick={openCreateModal}
                   className="inline-flex h-8 items-center gap-2 bg-copper hover:bg-copper-strong text-copper-on text-xs font-medium px-3.5 rounded-lg transition-colors shadow-lg shadow-copper/20"
@@ -83,7 +83,7 @@ export const Users = () => {
                 </button>
             </div>
 
-            <div className="bg-surface/50 rounded-2xl border border-border/50 dark:border-white/5 backdrop-blur-xl overflow-hidden shadow-sm">
+            <div className="bg-surface rounded-ui border border-border/50 dark:border-white/5 overflow-hidden">
                 <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse">
                         <thead>
@@ -137,7 +137,7 @@ export const Users = () => {
              {/* Modal */}
             {isModalOpen && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-                    <div className="bg-surface rounded-2xl border border-border shadow-2xl w-full max-w-md p-6">
+                    <div className="bg-surface rounded-ui border border-border shadow-2xl w-full max-w-md p-6">
                         <h2 className="text-xl font-bold mb-4 text-ink">
                             {editingUser ? 'Edit User' : 'Create New User'}
                         </h2>

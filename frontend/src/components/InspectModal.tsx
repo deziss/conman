@@ -37,7 +37,7 @@ export const InspectModal = ({ isOpen, onClose, title, data }: InspectModalProps
               leaveTo="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"
             >
               <Dialog.Panel className="relative transform overflow-hidden rounded-lg text-left shadow-xl transition-all sm:my-8 sm:w-full sm:max-w-4xl h-[80vh] flex flex-col">
-                <div className="h-full flex flex-col p-0 rounded-2xl bg-surface border border-border/50 shadow-2xl overflow-hidden">
+                <div className="h-full flex flex-col p-0 rounded-ui bg-surface border border-border/50 shadow-2xl overflow-hidden">
                     <div className="flex items-center justify-between px-6 py-4 border-b border-border bg-elevated/50">
                         <Dialog.Title as="h3" className="text-xl font-bold leading-6 text-ink flex items-center">
                             <CodeBracketIcon className="w-5 h-5 mr-2 text-ice" />
@@ -45,6 +45,7 @@ export const InspectModal = ({ isOpen, onClose, title, data }: InspectModalProps
                         </Dialog.Title>
                         <button
                             type="button"
+                            aria-label="Close"
                             className="text-ink-muted p-1 rounded-lg hover:bg-elevated dark:hover:bg-surface/5 transition-colors"
                             onClick={onClose}
                         >

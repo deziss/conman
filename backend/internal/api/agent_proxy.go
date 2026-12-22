@@ -596,6 +596,43 @@ func cleanImageIDParam(r *http.Request) string {
 	return strings.TrimSpace(imageID)
 }
 
+// imageInventoryRef translates an image reference that the Images list
+// publishes but the agent cannot look up itself - the digest - back into a
+// reference the agent can resolve, using the inventory the agent last pushed.
+//
+// containerd resolves images by name only (agent's findImage calls
+// client.GetImage), yet the list publishes img.Target().Digest as the image id
+// and the UI links detail pages with it, so a digest-keyed detail request can
+// never be served as-is. ok is false when the reference is not a digest the
+// inventory knows about, and the caller must then pass it through untouched so
+// a genuinely absent image still reports as absent.
+func (h *AgentHandler) imageInventoryRef(agentID, requested string) (string, bool) {
+	if requested == "" {
+		return "", false
+	}
+	// ReceiveReport replaces these slices wholesale under the write lock, so
+	// the references read here stay immutable once the lock is released.
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	agent, exists := h.agents[agentID]
+	if !exists {
+		return "", false
+	}
+	for _, img := range agent.Images {
+		if img.ID != requested {
+			continue
+		}
+		if len(img.RepoTags) > 0 && img.RepoTags[0] != "" {
+			return img.RepoTags[0], true
+		}
+		if len(img.RepoDigests) > 0 && img.RepoDigests[0] != "" {
+			return img.RepoDigests[0], true
+		}
+		return "", false
+	}
+	return "", false
+}
+
 func (h *AgentHandler) ProxyRemoveImage(w http.ResponseWriter, r *http.Request) {
 	agentID := chi.URLParam(r, "id")
 	imageID := cleanImageIDParam(r)
@@ -857,8 +894,18 @@ func (h *AgentHandler) ProxyInspectContainer(w http.ResponseWriter, r *http.Requ
 	h.proxyRequest(w, r, "GET", path)
 }
 
+// ProxyInspectImage proxies image detail to the agent.
+//
+// The Images list publishes each image's digest as its id and the UI links the
+// detail page with it, but containerd resolves images by name only, so a
+// digest-keyed lookup always misses. Translate the digest back to a name from
+// the agent's own inventory first; anything the inventory does not know about
+// is passed through untouched so a genuinely absent image still reports missing.
 func (h *AgentHandler) ProxyInspectImage(w http.ResponseWriter, r *http.Request) {
 	imageID := cleanImageIDParam(r)
+	if ref, ok := h.imageInventoryRef(chi.URLParam(r, "id"), imageID); ok {
+		imageID = ref
+	}
 	path := fmt.Sprintf("/api/images/inspect?id=%s", url.QueryEscape(imageID))
 	h.proxyRequest(w, r, "GET", path)
 }

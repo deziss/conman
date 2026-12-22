@@ -25,7 +25,7 @@ export const Settings = () => {
                         <Cog6ToothIcon className="w-8 h-8 text-copper" />
                     </div>
                     <div>
-                        <h1 className="text-3xl font-bold text-ink tracking-tight">Settings</h1>
+                        <h1 className="page-title text-ink tracking-tight">Settings</h1>
                         <p className="text-ink-muted mt-1">Configure Conman preferences and manage connections</p>
                     </div>
                 </div>

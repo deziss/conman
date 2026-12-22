@@ -74,7 +74,11 @@ export const SituationalBanner = ({
     const Icon = config.icon;
 
     return (
-        <div className="fixed bottom-6 right-6 z-50 animate-bounce-short max-w-md w-full shadow-2xl">
+        <div
+            role="status"
+            aria-live="polite"
+            className="fixed bottom-6 right-6 z-50 animate-bounce-short max-w-md w-full shadow-2xl"
+        >
             <div className={clsx(
                 "rounded-2xl border p-4 backdrop-blur-xl shadow-lg transition-all flex items-start space-x-3.5",
                 config.bg,

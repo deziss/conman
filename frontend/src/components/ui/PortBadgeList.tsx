@@ -1,10 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { parseContainerPorts, groupPortRanges, type FormattedPort, type PortRangeGroup } from '../../utils/ports';
 import { ArrowTopRightOnSquareIcon, ClipboardDocumentIcon, CheckIcon, MagnifyingGlassIcon } from '@heroicons/react/24/outline';
 import { clsx } from 'clsx';
 import { toast } from 'react-hot-toast';
 import { safeExternalUrl } from '../../lib/url';
+import { useDialogA11y } from './useDialogA11y';
 
 interface PortBadgeListProps {
   ports: any;
@@ -34,17 +35,18 @@ export const PortBadgeList: React.FC<PortBadgeListProps> = ({
   const [searchTerm, setSearchTerm] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Close modal on Escape
-  useEffect(() => {
-    if (!activeModalInfo) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setActiveModalInfo(null);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeModalInfo]);
+  // Portals escape the React tree's focus order, so a hand-rolled modal like
+  // this one needs the same plumbing <Dialog> would give it for free: trap Tab,
+  // Escape to dismiss, move focus in on open and back out on close. The hook
+  // also locks background scrolling, which this overlay previously did not.
+  const modalRef = useRef<HTMLDivElement>(null);
+  const closeModal = () => setActiveModalInfo(null);
+  useDialogA11y({
+    open: !!activeModalInfo,
+    containerRef: modalRef,
+    onClose: closeModal,
+    closeOnOutsideClick: true,
+  });
 
   if (groups.length === 0) {
     return <span className="text-ink-muted font-mono text-xs">-</span>;
@@ -175,18 +177,19 @@ export const PortBadgeList: React.FC<PortBadgeListProps> = ({
 
       {/* Professional Centered Modal: Never blocks table rows or covers adjacent ports */}
       {activeModalInfo && typeof document !== 'undefined' && createPortal(
-        <div
-          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-scrim/60 backdrop-blur-sm animate-fade-in"
-          onClick={() => setActiveModalInfo(null)}
-        >
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-scrim/60 backdrop-blur-sm animate-fade-in">
           <div
-            className="bg-surface border border-border rounded-2xl shadow-2xl w-full max-w-md max-h-[80vh] flex flex-col overflow-hidden animate-scale-up"
-            onClick={(e) => e.stopPropagation()}
+            ref={modalRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="port-modal-title"
+            tabIndex={-1}
+            className="bg-surface border border-border rounded-ui shadow-2xl w-full max-w-md max-h-[80vh] flex flex-col overflow-hidden animate-scale-up focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ice"
           >
             {/* Header */}
             <div className="p-4 border-b border-border flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-bold text-ink">
+                <h3 id="port-modal-title" className="text-sm font-bold text-ink">
                   {activeModalInfo.title}
                 </h3>
                 {activeModalInfo.subtitle && (

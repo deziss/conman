@@ -63,6 +63,7 @@ export const GeneralSettings = () => {
                         <p className="text-xs text-ink-muted">Enable transitions and glass motion effects</p>
                     </div>
                     <Switch
+                        aria-label="Animation effects"
                         checked={animationEnabled}
                         onChange={(val) => updateSettings({ animationEnabled: val })}
                         className={`${animationEnabled ? 'bg-ice' : 'bg-elevated'} relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ice`}
@@ -77,6 +78,7 @@ export const GeneralSettings = () => {
                         <p className="text-xs text-ink-muted">Reduce spacing for denser data display</p>
                     </div>
                     <Switch
+                        aria-label="Compact density"
                         checked={density === 'compact'}
                         onChange={(val) => updateSettings({ density: val ? 'compact' : 'comfortable' })}
                         className={`${density === 'compact' ? 'bg-ice' : 'bg-elevated'} relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ice`}
@@ -136,6 +138,7 @@ export const GeneralSettings = () => {
                         <p className="text-xs text-ink-muted">Display last updated timestamps on dashboards</p>
                     </div>
                     <Switch
+                        aria-label="Show timestamps"
                         checked={showTimestamps}
                         onChange={(val) => updateSettings({ showTimestamps: val })}
                         className={`${showTimestamps ? 'bg-ice' : 'bg-elevated'} relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ice`}

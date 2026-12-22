@@ -80,7 +80,7 @@ export const Namespaces = () => {
   if (!entitled) {
     return (
       <section className="mx-auto max-w-2xl space-y-3 py-16">
-        <h1 className="text-2xl font-semibold tracking-tight text-ink">Namespaces</h1>
+        <h1 className="page-title text-ink">Namespaces</h1>
         <p className="text-sm text-ink-muted">
           Namespaces are not included in this licence. Check the plan under Settings, then reload this page.
         </p>
@@ -99,7 +99,7 @@ export const Namespaces = () => {
     <div className="space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-ink">Namespaces</h1>
+          <h1 className="page-title text-ink">Namespaces</h1>
           <p className="mt-1 text-sm text-ink-muted">
             {scopes?.length ?? 0} scopes across {hostCount} {hostCount === 1 ? 'host' : 'hosts'}
             {updatedAt !== null && <> · updated {formatAgo(new Date(updatedAt).toISOString())}</>} · refreshes every 10 s

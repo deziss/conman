@@ -51,14 +51,14 @@ export const Profile = () => {
         <div className="space-y-6 animate-fade-in">
              {/* Same header pattern as Hosts: plain title left, actions right. */}
              <div className="flex items-center justify-between">
-                <h2 className="text-3xl font-bold tracking-tight text-ink">
+                <h1 className="page-title text-ink">
                     My Profile &amp; API Keys
-                </h2>
+                </h1>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 {/* Create Key */}
-                <div className="bg-surface/50 p-6 rounded-2xl border border-border/50 dark:border-white/5 backdrop-blur-xl shadow-sm h-fit">
+                <div className="bg-surface p-6 rounded-ui border border-border/50 dark:border-white/5 h-fit">
                     <h2 className="text-lg font-bold text-ink mb-4">Generate New API Key</h2>
                     <form onSubmit={handleCreateKey} className="space-y-4">
                         <div>
@@ -77,7 +77,7 @@ export const Profile = () => {
                 </div>
 
                 {/* List Keys */}
-                <div className="lg:col-span-2 bg-surface/50 rounded-2xl border border-border/50 dark:border-white/5 backdrop-blur-xl overflow-hidden shadow-sm">
+                <div className="lg:col-span-2 bg-surface rounded-ui border border-border/50 dark:border-white/5 overflow-hidden">
                      <div className="p-6 border-b border-border/50 dark:border-white/5">
                         <h2 className="text-lg font-semibold text-ink">Active API Keys</h2>
                      </div>

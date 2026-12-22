@@ -4,19 +4,19 @@ import { useState, useEffect } from 'react';
 import { GlassCard } from '../components/ui/GlassCard';
 import { ContainerdInstallPanel } from '../components/ContainerdInstallPanel';
 import { HealthDot, HostRings } from '../components/RingGauge';
-import { HostStatCard } from '../components/HostStatCard';
-import {
-    ArrowLeftIcon,
-    Bars3Icon,
-    Squares2X2Icon,
-    CursorArrowRaysIcon,
-    CubeIcon,
-} from '@heroicons/react/24/outline';
+import { ArrowLeftIcon, CursorArrowRaysIcon, CubeIcon } from '@heroicons/react/24/outline';
 import api from '../services/api';
 import { Loading } from '../components/ui/Loading';
 import { inlineTargetIce } from '../lib/ui';
 import type { ContainerMetric, Host } from '../types/host';
-import { formatBytes, formatTimeAgo, hostGauges, hostRuntime, runtimeBadge } from '../lib/hostStats';
+import {
+    formatBytes,
+    formatTimeAgo,
+    hostCounts,
+    hostGauges,
+    hostRuntime,
+    runtimeBadge,
+} from '../lib/hostStats';
 
 /** The fields this page reads off a container in a host report. */
 interface HostContainer {
@@ -26,6 +26,18 @@ interface HostContainer {
     image?: string;
     state?: string;
 }
+
+/** Cumulative counters are optional; an agent that hasn't reported has no rate. */
+const formatBytesOrDash = (bytes: number | undefined) =>
+    typeof bytes === 'number' ? formatBytes(bytes) : '—';
+
+/** Label/value pair used by the compact cards on this page. */
+const Fact = ({ label, value, mono }: { label: string; value: string; mono?: boolean }) => (
+    <div className="min-w-0">
+        <dt className="text-xs text-ink-muted">{label}</dt>
+        <dd className={`mt-1 text-ink truncate ${mono ? 'num' : ''}`}>{value}</dd>
+    </div>
+);
 
 /**
  * One host: what it is (system information), how loaded it is (the same
@@ -40,15 +52,6 @@ export const HostDetails = () => {
     const navigate = useNavigate();
     const [agent, setAgent] = useState<Host | null>(null);
     const [loading, setLoading] = useState(true);
-    // The card layout is the Hosts page's grid card, so "the same page as grid
-    // view" holds whichever entry point you came from. Shares that page's key.
-    const [layout, setLayout] = useState<'list' | 'grid'>(
-        () => (localStorage.getItem('conman_hosts_view') === 'grid' ? 'grid' : 'list')
-    );
-    const changeLayout = (next: 'list' | 'grid') => {
-        setLayout(next);
-        localStorage.setItem('conman_hosts_view', next);
-    };
 
     const fetchAgent = async () => {
         try {
@@ -72,6 +75,7 @@ export const HostDetails = () => {
 
     const systemInfo = agent.host_info || {};
     const metrics = agent.metrics || {}; // detail response only
+    const hostname = systemInfo.hostname || agent.id;
 
     const containers: HostContainer[] = (agent.containers as HostContainer[] | undefined || []).map((c) => ({
         ...c,
@@ -81,14 +85,21 @@ export const HostDetails = () => {
     const gauges = hostGauges(agent.stats, systemInfo.cpus || 0);
     const runtime = hostRuntime(agent);
     const running = containers.filter((c) => c.state === 'running').length;
+    const counts = hostCounts(agent);
+    // Only counts the detail report actually carries; the table below owns the
+    // container counts, so these stay to the objects it does not list.
+    const inventory = [
+        { label: 'Images', value: counts.images },
+        { label: 'Volumes', value: agent.volumes?.length },
+        { label: 'Networks', value: agent.networks?.length },
+        { label: 'Runtime namespaces', value: systemInfo.namespaces?.length },
+    ].filter((i) => typeof i.value === 'number');
 
-    /** Fields the agent may not have answered; "Unknown" beats a blank cell. */
+    /** Fields the agent may not have answered; "Unknown" beats a blank cell.
+     *  OS is not here — the header already states it. */
     const facts: { label: string; value: string }[] = [
-        { label: 'OS', value: systemInfo.os || 'Unknown' },
-        { label: 'Runtime', value: systemInfo.runtime_version || systemInfo.docker_version || 'Unknown' },
+        { label: 'Runtime version', value: systemInfo.runtime_version || systemInfo.docker_version || 'Unknown' },
         { label: 'Kernel', value: systemInfo.kernel_version || 'Unknown' },
-        { label: 'Memory', value: systemInfo.memory_total ? formatBytes(systemInfo.memory_total) : 'Unknown' },
-        { label: 'CPUs', value: systemInfo.cpus ? String(systemInfo.cpus) : 'Unknown' },
         { label: 'Architecture', value: systemInfo.architecture || 'Unknown' },
         { label: 'Mode', value: agent.mode || 'hybrid' },
         { label: 'Agent version', value: agent.agent_version || 'unknown' },
@@ -109,60 +120,58 @@ export const HostDetails = () => {
                     <ArrowLeftIcon className="w-4 h-4 shrink-0" />
                     Back to Hosts
                 </button>
-                <div className="inline-flex items-center rounded-lg border border-border p-0.5" role="group" aria-label="Layout">
-                    <button
-                        onClick={() => changeLayout('list')}
-                        aria-pressed={layout === 'list'}
-                        title="Ring gauges"
-                        className={`inline-flex h-7 items-center gap-1.5 px-2.5 rounded-md text-xs font-medium transition-colors ${
-                            layout === 'list' ? 'bg-elevated text-ink' : 'text-ink-muted hover:text-ink'
-                        }`}
-                    >
-                        <Bars3Icon className="w-4 h-4" />
-                        Gauges
-                    </button>
-                    <button
-                        onClick={() => changeLayout('grid')}
-                        aria-pressed={layout === 'grid'}
-                        title="Card layout (the Hosts grid card)"
-                        className={`inline-flex h-7 items-center gap-1.5 px-2.5 rounded-md text-xs font-medium transition-colors ${
-                            layout === 'grid' ? 'bg-elevated text-ink' : 'text-ink-muted hover:text-ink'
-                        }`}
-                    >
-                        <Squares2X2Icon className="w-4 h-4" />
-                        Card
-                    </button>
-                </div>
             </div>
 
-            {/* Header. No leading icon; the dot carries health. */}
+            {/* Header states identity once: name, hostname + OS, runtime. Nothing
+                below repeats any of it. */}
             <div className="flex items-start justify-between gap-4 flex-wrap">
                 <div className="flex items-center gap-2.5 min-w-0">
                     <HealthDot status={agent.status} className="mt-1.5" />
                     <div className="min-w-0">
-                        <h1 className="text-3xl font-bold tracking-tight text-ink mb-1">{agent.name}</h1>
+                        <h1 className="page-title text-ink mb-1">{agent.name}</h1>
                         <p className="text-ink-muted font-mono text-sm">
-                            {systemInfo.hostname || agent.id}
+                            {hostname}
                             {systemInfo.os ? ` • ${systemInfo.os}` : ''}
                         </p>
                     </div>
                 </div>
-                <span className={`shrink-0 px-2 py-1 rounded text-xs font-medium border ${runtimeBadge(runtime)}`}>
-                    {runtime}
-                </span>
+                <div className="flex shrink-0 items-center gap-2">
+                    <span className={`px-2 py-1 rounded text-xs font-medium border ${runtimeBadge(runtime)}`}>
+                        {runtime}
+                    </span>
+                    <span className="text-xs text-ink-muted capitalize">{agent.status}</span>
+                </div>
             </div>
 
-            {/* Card layout reuses the Hosts grid card so the two cannot disagree. */}
-            {layout === 'grid' ? (
-                <div className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-5">
-                    <HostStatCard host={agent} isActive />
-                </div>
-            ) : (
-                <GlassCard className="p-6">
+            {/* Utilisation fills the row: the rings the Hosts list uses, plus the
+                I/O and inventory numbers that card used to crowd out. */}
+            <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+                <GlassCard className="p-6 xl:col-span-2">
                     <h3 className="text-lg font-medium text-ink mb-4">System Resources</h3>
                     <HostRings gauges={gauges} className="flex-wrap gap-x-10 gap-y-4" />
                 </GlassCard>
-            )}
+                <GlassCard className="p-6">
+                    {/* Cumulative counters since boot, not rates — the agent
+                        reports totals, so the card says totals. */}
+                    <h3 className="text-lg font-medium text-ink mb-4">I/O since boot</h3>
+                    <dl className="grid grid-cols-2 gap-4 text-sm">
+                        <Fact label="Network in" value={formatBytesOrDash(agent.stats?.network_rx)} mono />
+                        <Fact label="Network out" value={formatBytesOrDash(agent.stats?.network_tx)} mono />
+                        <Fact label="Disk read" value={formatBytesOrDash(agent.stats?.disk_read)} mono />
+                        <Fact label="Disk write" value={formatBytesOrDash(agent.stats?.disk_write)} mono />
+                    </dl>
+                    {inventory.length > 0 && (
+                        <dl className="mt-4 space-y-2 border-t border-border pt-4 text-sm">
+                            {inventory.map((i) => (
+                                <div key={i.label} className="flex items-center justify-between gap-4">
+                                    <dt className="text-xs text-ink-muted">{i.label}</dt>
+                                    <dd className="num text-ink">{i.value}</dd>
+                                </div>
+                            ))}
+                        </dl>
+                    )}
+                </GlassCard>
+            </div>
 
             <GlassCard className="p-6">
                 <h3 className="text-lg font-medium text-ink mb-4">System Information</h3>

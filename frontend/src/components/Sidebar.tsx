@@ -247,7 +247,12 @@ export const Sidebar = ({ isCollapsed, toggle }: { isCollapsed: boolean; toggle:
                 'mt-0.5 transition-colors duration-[120ms]',
                 RAIL_BLOCK,
                 railLabelClass(isCollapsed),
-                'text-ink-muted/70 hover:text-ink-muted',
+                // Full --text-secondary, not /70. At 10px this is the smallest
+                // text in the app, and a 70% alpha on top of the muted colour put
+                // it at 3.98:1 dark / 3.45:1 light — under AA. It is also the one
+                // string a support conversation depends on ("what version are you
+                // on?"), so it cannot be the faintest thing on screen.
+                'text-ink-muted hover:text-ink',
                 focusRing,
               )}
             >
@@ -257,7 +262,7 @@ export const Sidebar = ({ isCollapsed, toggle }: { isCollapsed: boolean; toggle:
               <span className="font-mono text-[10px] tracking-wider whitespace-nowrap">
                 v{APP_CONFIG.VERSION}
               </span>
-              <span aria-hidden className="text-[10px] text-ink-muted/40">
+              <span aria-hidden className="text-[10px]">
                 ·
               </span>
               <span

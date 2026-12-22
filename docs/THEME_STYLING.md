@@ -211,6 +211,49 @@ Note that many consumers can use the variable directly and skip the JS —
   survive review precisely because they are invisible in a screenshot, so
   [frontend/src/gradients.test.ts](../frontend/src/gradients.test.ts) fails on
   them. If you want one colour, write `bg-warning`, not a two-stop gradient.
+- **A sticky table header is opaque.** `sticky top-0` rows scroll *underneath*
+  the header, so `bg-elevated/90` lets a line of cell text bleed through the
+  column labels. `backdrop-blur` cannot rescue it either — the backdrop is a
+  moving table, not a static surface. Write `bg-elevated`, full stop. Five
+  headers shipped translucent before this was pinned down.
+- **Sortable headers are keyboard-operable and announce their state.** A `<th>`
+  with an `onClick` is unreachable from the keyboard. Pair the click with
+  `tabIndex={0}` plus Enter/Space, and set `aria-sort` to `ascending`,
+  `descending`, or `none` — `none` is the correct value for "sortable, currently
+  unsorted", so declare it on every sortable column, not just the active one. If
+  the column cycles asc → desc → off, a bare "sorted" announcement is wrong;
+  only these three values can express it.
+- **Every page has exactly one `<h1>`, and it is the page title.** The title
+  element carries `.page-title`; the section heading underneath it is an `h2`.
+  Most list pages shipped an `h2` for the title, so the page had no first
+  heading at all and a screen-reader user got "heading level 2" as the top of
+  the document. Keep identity values *out* of the heading: `<h1>{name}{status}</h1>`
+  announces "meet-admin-rabbitmqrunning" as one run-on word, so the status badge
+  belongs in a sibling element, not inside the `h1`.
+- **A count badge inside a heading gets a spoken label.** A bare `{n}` inside the
+  `h1` is announced as part of the title, so "Containers" becomes "Containers12".
+  Render the number twice: an `.sr-only` phrase that says what is being counted
+  (`{n} total`) and the visual chip marked `aria-hidden="true"`.
+- **A page's title is set by its route, not by the page.**
+  [frontend/src/lib/usePageTitle.ts](../frontend/src/lib/usePageTitle.ts) maps
+  the location to a document title and `DashboardLayout` calls it, so all
+  authenticated routes are covered and none can forget to clean up. `Landing`
+  and `Login` render outside the layout, so they call `formatTitle()` directly.
+  Do not assign `document.title` from a page component.
+- **A utility class must exist as a token.** Tailwind v4 generates a class only
+  if a matching `--color-*` exists in `@theme inline`, so a plausible-looking
+  invention like `bg-field`, `text-text` or `text-status-healthy` compiles and
+  renders *nothing*. The build stays green and the element silently inherits.
+  Check `tokens.css` before using a colour utility, and remember the real names:
+  `text-ink` (not `text-text`), `bg-elevated` (not `bg-field`), `text-critical`
+  / `text-healthy` (not `text-status-*`), `text-on-accent` (not `text-canvas`).
+- **Forms use real semantics, not painted ones.** `<label>` needs `htmlFor`
+  pointing at the input's `id` — a `<label>` merely placed above a field gives
+  assistive tech an unnamed control, which is exactly what the sign-in form
+  shipped with. Use `useId()` for the pairing. Error text is referenced by
+  `aria-describedby` and marked with `aria-invalid`; submission state goes in an
+  `aria-live` region. Never write `autoComplete="off"` on a login form: it blocks
+  password managers, which is the opposite of what a security product should do.
 - **Gradients obey the dual-accent rule like any other fill.** A primary CTA is
   copper however it is painted: `bg-copper hover:bg-copper-strong`, never
   `bg-gradient-to-r from-ice to-info`. Keep gradients where the second colour
@@ -234,6 +277,16 @@ is a colour other than ice.
 non-text UI (≥ 3:1), hue separation ≥ 15° between accents/status/runtime badges,
 that both themes define the same tokens, and that `@theme inline` maps all of
 them. It runs in `npm run test`.
+
+[frontend/src/lib/density.test.ts](../frontend/src/lib/density.test.ts) exists
+because the Compact Density switch was a silent no-op. It asserts that
+`html.density-compact` rules reach the table *and* `main`, that the stylesheet
+contains no selector matching nothing in the tree (three did: `.glass-card`,
+`.compact-table-cell`, `.compact-dense-py` — invented class names that no
+component ever rendered), and that no ungated `!important` leaks into
+comfortable mode. When you add a preference, add its selector here; a setting
+whose CSS never applies is worse than no setting, because the operator has
+already been told it is on.
 
 That suite exists because a hand-written palette spec shipped with four colours
 that failed: a light-mode copper that could not carry a white label (4.04:1), a

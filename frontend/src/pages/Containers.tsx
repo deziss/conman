@@ -42,6 +42,7 @@ import { Pagination } from '../components/ui/Pagination';
 import HostBadge from '../components/ui/HostBadge';
 import clsx from 'clsx';
 import { blockTargetIce } from '../lib/ui';
+import { formatUptime, formatStartedAt } from '../utils/uptime';
 
 interface Container {
   id: string;
@@ -95,7 +96,7 @@ const parseDiskIOTotal = (s: string): number => {
   return s.split('/').reduce((sum, part) => sum + parseByteValue(part.trim()), 0);
 };
 
-type ContainerSortField = 'uptime' | 'cpu' | 'memory' | 'net_io' | 'disk_io';
+type ContainerSortField = 'created' | 'cpu' | 'memory' | 'net_io' | 'disk_io';
 interface ColumnSort { field: ContainerSortField; direction: 'asc' | 'desc'; }
 
 export const Containers = () => {
@@ -120,6 +121,39 @@ export const Containers = () => {
     if (columnSort?.field !== field) return null;
     return columnSort.direction === 'asc' ? ' ▲' : ' ▼';
   };
+  // The triangle alone is silent to a screen reader, and these columns cycle
+  // asc -> desc -> unsorted, which "sorted" does not describe. `aria-sort`
+  // reports all three states, and `none` is the value for "sortable, currently
+  // not sorted" — so every sortable header declares itself, sorted or not.
+  const ariaSort = (field: ContainerSortField): 'ascending' | 'descending' | 'none' =>
+    columnSort?.field !== field ? 'none' : columnSort.direction === 'asc' ? 'ascending' : 'descending';
+  // A plain function (not a component) so React keeps the same <th> identity
+  // across renders — a nested component would remount the cell and steal focus
+  // from whoever is keyboard-navigating the header row.
+  //
+  // These headers were already clickable but only responded to the mouse.
+  // `tabIndex` + Enter/Space makes the same action reachable from the keyboard.
+  const sortableTh = (
+    field: ContainerSortField,
+    label: string,
+    opts: { className?: string; title?: string } = {},
+  ) => (
+    <th
+      aria-sort={ariaSort(field)}
+      tabIndex={0}
+      title={opts.title}
+      className={`px-4 py-3 cursor-pointer select-none hover:bg-ice/10 focus-visible:bg-ice/10 focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ice transition-colors ${opts.className ?? ''}`}
+      onClick={() => toggleColumnSort(field)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          toggleColumnSort(field);
+        }
+      }}
+    >
+      {label}{sortIndicator(field)}
+    </th>
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<'table' | 'grid'>(() => {
     return (localStorage.getItem('conman_containers_view') as 'table' | 'grid') || 'table';
@@ -360,8 +394,9 @@ export const Containers = () => {
       return [...list].sort((a, b) => {
         let av = 0, bv = 0;
         switch (field) {
-          case 'uptime':
-            // Lower `created` timestamp = existed longer = more uptime.
+          case 'created':
+            // Lower `created` timestamp = existed longer, so negate to sort
+            // oldest-first when direction is ascending.
             av = -a.created; bv = -b.created;
             break;
           case 'cpu':
@@ -410,9 +445,13 @@ export const Containers = () => {
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-           <h1 className="text-3xl font-bold tracking-tight text-ink flex items-center gap-3">
+           <h1 className="page-title text-ink flex items-center gap-3">
               <span>Containers</span>
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-ice/10 text-ice border border-ice/30 dark:border-ice/20">
+              <span className="sr-only">{containers.length} total</span>
+              <span
+                aria-hidden="true"
+                className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-ice/10 text-ice border border-ice/30 dark:border-ice/20"
+              >
                 {containers.length}
               </span>
            </h1>
@@ -528,19 +567,30 @@ export const Containers = () => {
 
       {/* --- TABLE / LIST VIEW (Dockhand Style) --- */}
       {!loading && viewMode === 'table' && (
-        <GlassCard className="p-0 overflow-hidden shadow-xl border border-border">
+        <GlassCard className="p-0 overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs text-ink">
-              <thead className="bg-elevated/90 text-ink border-b border-border uppercase font-semibold tracking-wider text-[11px] sticky top-0 backdrop-blur-sm z-10">
+              {/* Opaque, not /90 + backdrop-blur. This header is `sticky`, so rows
+                  scroll *underneath* it; a translucent one lets half a row of
+                  container names bleed through the column titles. Blur also cannot
+                  recover it here — the backdrop is a moving table, not a static
+                  surface. */}
+              <thead className="bg-elevated text-ink border-b border-border uppercase font-semibold tracking-wider text-[11px] sticky top-0 z-10">
                 <tr>
                   <th className="px-4 py-3 min-w-[200px] sticky left-0 z-20 bg-elevated shadow-[2px_0_4px_-2px_rgba(0,0,0,0.15)]">Name</th>
                   <th className="px-4 py-3 min-w-[160px]">Image</th>
                   <th className="px-4 py-3">State</th>
-                  <th className="px-4 py-3 min-w-[110px] cursor-pointer select-none hover:bg-ice/10 transition-colors" onClick={() => toggleColumnSort('uptime')}>Uptime{sortIndicator('uptime')}</th>
-                  <th className="px-4 py-3 cursor-pointer select-none hover:bg-ice/10 transition-colors" onClick={() => toggleColumnSort('cpu')}>CPU{sortIndicator('cpu')}</th>
-                  <th className="px-4 py-3 cursor-pointer select-none hover:bg-ice/10 transition-colors" onClick={() => toggleColumnSort('memory')}>Memory{sortIndicator('memory')}</th>
-                  <th className="px-4 py-3 cursor-pointer select-none hover:bg-ice/10 transition-colors" onClick={() => toggleColumnSort('net_io')}>Net I/O{sortIndicator('net_io')}</th>
-                  <th className="px-4 py-3 cursor-pointer select-none hover:bg-ice/10 transition-colors" onClick={() => toggleColumnSort('disk_io')}>Disk I/O{sortIndicator('disk_io')}</th>
+                  {/* "Created", not "Uptime". The payload carries `created` only —
+                      there is no started_at on either the Docker model or the agent
+                      payload — so for a container that has restarted this number is
+                      its age, not how long it has been up. Labelling it Uptime would
+                      be the same species of lie as the `status` text it replaced.
+                      Matches `docker ps`'s own CREATED column. */}
+                  {sortableTh('created', 'Created', { className: 'min-w-[110px]', title: 'Age since the container was created' })}
+                  {sortableTh('cpu', 'CPU', { title: 'Percent of one core (100% = 1 core)' })}
+                  {sortableTh('memory', 'Memory', { title: 'Percent of the host\'s total memory' })}
+                  {sortableTh('net_io', 'Net I/O')}
+                  {sortableTh('disk_io', 'Disk I/O')}
                   <th className="px-4 py-3 min-w-[140px]">Ports</th>
                   <th className="px-4 py-3">Stack</th>
                   <th className="px-4 py-3 text-right sticky right-0 z-20 bg-elevated shadow-[-2px_0_4px_-2px_rgba(0,0,0,0.15)]">Actions</th>
@@ -618,9 +668,15 @@ export const Containers = () => {
                           </span>
                         </td>
 
-                        {/* Uptime / Status */}
-                        <td className="px-4 py-3 align-middle whitespace-nowrap text-ink-muted text-[11px]">
-                          {container.status}
+                        {/* Created (time since the container object was created),
+                            NOT uptime. The payload has no started_at, so labelling
+                            this "Uptime" would read as "long-lived" for a container
+                            that is in a crash loop. See the Created <th> above. */}
+                        <td
+                          className="px-4 py-3 align-middle whitespace-nowrap text-ink-muted text-[11px] font-mono"
+                          title={formatStartedAt(container.created) ?? undefined}
+                        >
+                          {formatUptime(container.created)}
                         </td>
 
                         {/* CPU */}
@@ -825,7 +881,9 @@ export const Containers = () => {
                               </div>
                               <div className="flex items-center gap-1.5 mt-1 flex-wrap">
                                   <p className="text-[11px] font-mono text-ink-muted bg-elevated/80 px-1.5 py-0.5 rounded truncate max-w-[140px]" title={container.image}>{container.image}</p>
-                                  <p className="text-[11px] text-ink-muted truncate max-w-[120px]" title={container.status}>{container.status}</p>
+                                  <p className="text-[11px] font-mono text-ink-muted truncate max-w-[120px]" title={formatStartedAt(container.created) ?? container.status}>
+                                    {formatUptime(container.created)}
+                                  </p>
                               </div>
                           </div>
                       </div>

@@ -6,7 +6,20 @@
     <link rel="alternate icon" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Conman - Docker Container Manager</title>
+    <!-- Describes the product accurately; the previous title called this a
+         Docker manager, which it is not - it drives containerd directly. -->
+    <meta
+      name="description"
+      content="Conman is a self-hosted control plane for a fleet of containerd hosts: live inventory, resource pressure, namespaces, images, networks, volumes, stacks, logs and exec."
+    />
+    <meta name="color-scheme" content="dark light" />
+    <meta property="og:title" content="Conman · containerd control plane" />
+    <meta
+      property="og:description"
+      content="One console for every containerd host you run. Self-hosted, no Docker daemon in the path."
+    />
+    <meta property="og:type" content="website" />
+    <title>Conman · containerd control plane</title>
   </head>
   <body class="h-full bg-body text-ink font-sans antialiased overflow-hidden transition-colors duration-300">
     <div id="root"></div>

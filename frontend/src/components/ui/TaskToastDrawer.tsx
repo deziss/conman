@@ -229,6 +229,25 @@ const TaskCard = ({ task }: { task: BackgroundTask }) => {
 export const TaskToastDrawer = () => {
     const { tasks, clearCompletedTasks } = useTask();
     const [isMinimized, setIsMinimized] = useState(false);
+    const [announcement, setAnnouncement] = useState('');
+    const prevStatusesRef = useRef<Record<string, string>>({});
+
+    // Announce async completion once per task, in a polite live region. The visible cards
+    // update 10x/second (elapsed timers, log previews), so they must not be the live region.
+    useEffect(() => {
+        const prev = prevStatusesRef.current;
+        const finished = tasks.filter(t => t.status !== 'running' && prev[t.id] === 'running');
+
+        const next: Record<string, string> = {};
+        tasks.forEach(t => { next[t.id] = t.status; });
+        prevStatusesRef.current = next;
+
+        if (finished.length > 0) {
+            setAnnouncement(finished
+                .map(t => `${t.title} ${t.status === 'success' ? 'completed' : 'failed'}${t.error ? `: ${t.error}` : ''}`)
+                .join('. '));
+        }
+    }, [tasks]);
 
     if (tasks.length === 0) return null;
 
@@ -280,6 +299,10 @@ export const TaskToastDrawer = () => {
                     ))}
                 </div>
             )}
+
+            <div role="status" aria-live="polite" className="sr-only">
+                {announcement}
+            </div>
         </aside>
     );
 };

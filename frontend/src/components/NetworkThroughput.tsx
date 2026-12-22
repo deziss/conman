@@ -127,7 +127,7 @@ export const NetworkThroughputSection = ({
     : null;
 
   return (
-    <GlassCard className="p-0 overflow-hidden shadow-xl border border-border">
+    <GlassCard className="p-0 overflow-hidden">
       <button
         type="button"
         onClick={toggleOpen}
@@ -204,7 +204,7 @@ export const NetworkThroughputSection = ({
 
           {/* Per-container rows */}
           <div className="border-t xl:border-t-0 xl:border-l border-border max-h-[300px] overflow-y-auto">
-            <div className="px-3 py-2 sticky top-0 bg-elevated/90 backdrop-blur-sm border-b border-border text-[10px] uppercase tracking-wider font-semibold text-ink-muted flex items-center justify-between">
+            <div className="px-3 py-2 sticky top-0 bg-elevated border-b border-border text-[10px] uppercase tracking-wider font-semibold text-ink-muted flex items-center justify-between">
               <span>Container</span>
               <span>↓ / ↑ · 30s avg</span>
             </div>

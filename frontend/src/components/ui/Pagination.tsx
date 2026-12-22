@@ -43,6 +43,7 @@ export const Pagination = ({
         <span>{start}–{end} of {totalItems}</span>
         {onPageSizeChange && (
           <select
+            aria-label="Items per page"
             value={pageSize}
             onChange={(e) => onPageSizeChange(Number(e.target.value))}
             className="bg-transparent border border-border rounded px-1.5 py-0.5 text-xs text-ink-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-ice"
@@ -53,9 +54,10 @@ export const Pagination = ({
           </select>
         )}
       </div>
-      <div className="flex items-center gap-1">
+      <nav aria-label="Pagination" className="flex items-center gap-1">
         <button
           onClick={() => onPageChange(currentPage - 1)}
+          aria-label="Previous page"
           disabled={currentPage <= 1}
           className="p-1 rounded hover:bg-elevated dark:hover:bg-surface/5 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
         >
@@ -68,6 +70,8 @@ export const Pagination = ({
             <button
               key={p}
               onClick={() => onPageChange(p)}
+              aria-label={`Page ${p}`}
+              aria-current={p === currentPage ? 'page' : undefined}
               className={clsx(
                 "min-w-[28px] h-7 rounded text-xs font-medium transition-colors",
                 p === currentPage
@@ -81,12 +85,13 @@ export const Pagination = ({
         )}
         <button
           onClick={() => onPageChange(currentPage + 1)}
+          aria-label="Next page"
           disabled={currentPage >= totalPages}
           className="p-1 rounded hover:bg-elevated dark:hover:bg-surface/5 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
         >
           <ChevronRightIcon className="w-4 h-4 text-ink-muted" />
         </button>
-      </div>
+      </nav>
     </div>
   );
 };

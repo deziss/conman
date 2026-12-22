@@ -48,6 +48,48 @@ const formatTimestamp = (iso: string) => {
 };
 
 // ANSI Colors
+/**
+ * xterm 5.3 crash guard.
+ *
+ * `Viewport.syncScrollArea()` (xterm.js:817) queues a `requestAnimationFrame`
+ * that reads `this._renderService.dimensions`, and `Terminal.dispose()` clears
+ * the render service's renderer before that frame runs. Any output followed by
+ * a cleanup in the same frame — which is exactly what React StrictMode's
+ * mount → unmount → mount does — therefore dies with
+ * `TypeError: Cannot read properties of undefined (reading 'dimensions')`.
+ *
+ * Pinning the last computed dimensions on the instance makes every reader that
+ * still holds a reference tolerate the disposed state. Best-effort: if a future
+ * xterm reshapes these internals the cast misses and behaviour is unchanged.
+ */
+type DimensionsHolder = { dimensions?: unknown } | undefined;
+
+function stabilizeRenderService(term: XTerm): void {
+    try {
+        const core = (term as unknown as { _core?: { _renderService?: DimensionsHolder } })._core;
+        const renderService = core?._renderService;
+        if (!renderService) return;
+        const proto = Object.getPrototypeOf(renderService) as object;
+        const descriptor = Object.getOwnPropertyDescriptor(proto, 'dimensions');
+        const originalGet = descriptor?.get as (() => unknown) | undefined;
+        if (!originalGet) return;
+        let last: unknown;
+        try { last = originalGet.call(renderService); } catch { /* not opened yet */ }
+        Object.defineProperty(renderService, 'dimensions', {
+            configurable: true,
+            get() {
+                try {
+                    const value = originalGet.call(renderService);
+                    if (value) last = value;
+                } catch { /* renderer was disposed */ }
+                return last;
+            },
+        });
+    } catch {
+        // Never let a defensive patch be the thing that breaks the terminal.
+    }
+}
+
 const ANSI = {
     RESET: '\x1b[0m',
     GREEN: '\x1b[32m',
@@ -343,7 +385,12 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
 
   // Initialize XTerm
   useEffect(() => {
-    if (!terminalRef.current) return;
+    const host = terminalRef.current;
+    if (!host) return;
+
+    // StrictMode runs this effect twice. A previous instance that is still on
+    // its way out must never be written to from here.
+    let disposed = false;
 
     const term = new XTerm({
       theme: terminalTheme(),
@@ -362,28 +409,58 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
     term.loadAddon(fitAddon);
     term.loadAddon(searchAddon);
 
-    term.open(terminalRef.current);
-    fitAddon.fit();
-
+    term.open(host);
     xtermRef.current = term;
     fitAddonRef.current = fitAddon;
     searchAddonRef.current = searchAddon;
     termReadyRef.current = true;
+
+    // `fit()` divides the host box by a measured cell size. On the very first
+    // paint the host can still be 0x0 (the tab/panel is laid out a frame later),
+    // and an early fit produces a bogus 1x1 grid. Fit now if there is geometry,
+    // otherwise defer a frame; the ResizeObserver covers the rest.
+    const fitWhenSized = () => {
+      if (disposed) return;
+      if (host.clientWidth > 0 && host.clientHeight > 0) {
+        try { fitAddon.fit(); } catch { /* disposed between checks */ }
+      } else {
+        requestAnimationFrame(fitWhenSized);
+      }
+    };
+    fitWhenSized();
+
     connectLogs();
 
-    const handleResize = () => fitAddon.fit();
+    // A plain `window.resize` misses the case that matters most here: the log
+    // panel changing size without the window doing anything (view switch,
+    // sidebar collapse, the terminal's own host growing).
+    const handleResize = () => fitWhenSized();
+    const resizeObserver = typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(handleResize)
+      : null;
+    resizeObserver?.observe(host);
     window.addEventListener('resize', handleResize);
 
     return () => {
+      disposed = true;
       termReadyRef.current = false;
       if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
       if (socketRef.current) {
         socketRef.current.onclose = null;
+        socketRef.current.onmessage = null;
+        socketRef.current.onerror = null;
         socketRef.current.close();
         socketRef.current = null;
       }
-      term.dispose();
+      resizeObserver?.disconnect();
       window.removeEventListener('resize', handleResize);
+      // Order matters: pin the dimensions *before* dispose so the render frame
+      // xterm still has queued can read them safely.
+      stabilizeRenderService(term);
+      if (xtermRef.current === term) xtermRef.current = null;
+      if (fitAddonRef.current === fitAddon) fitAddonRef.current = null;
+      if (searchAddonRef.current === searchAddon) searchAddonRef.current = null;
+      try { term.dispose(); } catch { /* xterm 5.3 dispose is not idempotent-safe */ }
     };
   }, [connectLogs]);
 
@@ -453,6 +530,7 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
              <select 
                  value={tailCount}
                  onChange={(e) => setTailCount(e.target.value)}
+                 aria-label="Number of lines to fetch"
                  className="bg-elevated border border-border rounded text-xs text-ink px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-ice"
              >
                  {TAIL_OPTIONS.map(opt => (
@@ -464,6 +542,7 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
              <select 
                  value={timeRange}
                  onChange={(e) => setTimeRange(e.target.value)}
+                 aria-label="Time range"
                  className="bg-elevated border border-border rounded text-xs text-ink px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-ice"
              >
                  {TIME_RANGES.map(opt => (
@@ -534,7 +613,13 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
                  {visibleLines.toLocaleString()} / {totalLines.toLocaleString()} lines
              </div>
              {/* WebSocket status dot */}
-             <span title={wsStatus} className="flex items-center gap-1 text-xs font-mono">
+             <span
+                 role="status"
+                 aria-live="polite"
+                 title={`Log stream ${wsStatus}`}
+                 aria-label={`Log stream ${wsStatus}`}
+                 className="flex items-center gap-1 text-xs font-mono"
+             >
                  <span className={`w-2 h-2 rounded-full ${
                      wsStatus === 'connected' ? 'bg-healthy' :
                      wsStatus === 'connecting' ? 'bg-warning animate-pulse' :
@@ -543,6 +628,8 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
              </span>
              <button
                  onClick={togglePause}
+                 aria-label={isPlaying ? 'Pause log stream' : 'Resume log stream'}
+                 aria-pressed={!isPlaying}
                  className={`flex items-center px-3 py-1.5 text-xs rounded transition-colors font-medium border ${
                      !isPlaying
                      ? 'bg-warning/10 dark:bg-warning/20 text-warning border-warning/30'
@@ -564,6 +651,7 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
                  <input 
                     type="text" 
                     placeholder="Filter logs (grep)..." 
+                    aria-label="Filter logs by text"
                     value={grepTerm}
                     onChange={(e) => { setGrepTerm(e.target.value); grepTermRef.current = e.target.value; reRenderLogs(); }}
                     className="w-full bg-elevated border border-border/50 rounded text-xs text-ink pl-9 pr-2 py-1.5 focus:outline-none focus:border-ice transition-colors placeholder:text-ink-muted dark:placeholder:text-ink-muted"
@@ -576,14 +664,15 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
                  <input 
                     type="text" 
                     placeholder="Find in view..." 
+                    aria-label="Find in current view"
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
                     className="w-full bg-elevated border border-border/50 rounded text-xs text-ink pl-9 pr-2 py-1.5 focus:outline-none focus:border-ice transition-colors placeholder:text-ink-muted dark:placeholder:text-ink-muted"
                  />
             </div>
             <div className="flex space-x-1">
-                <button onClick={handleSearchPrev} className="p-1 hover:bg-elevated dark:hover:bg-elevated rounded text-ink-muted"><ChevronUpIcon className="w-4 h-4" /></button>
-                <button onClick={handleSearchNext} className="p-1 hover:bg-elevated dark:hover:bg-elevated rounded text-ink-muted"><ChevronDownIcon className="w-4 h-4" /></button>
+                <button onClick={handleSearchPrev} aria-label="Find previous match" title="Find previous match" className="p-1 hover:bg-elevated dark:hover:bg-elevated rounded text-ink-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-ice"><ChevronUpIcon className="w-4 h-4" /></button>
+                <button onClick={handleSearchNext} aria-label="Find next match" title="Find next match" className="p-1 hover:bg-elevated dark:hover:bg-elevated rounded text-ink-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-ice"><ChevronDownIcon className="w-4 h-4" /></button>
             </div>
          </div>
 
@@ -594,6 +683,8 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
             <div className="flex bg-elevated/70 rounded p-0.5 border border-border">
                 <button
                     onClick={() => { viewModeRef.current = 'raw'; setViewMode('raw'); }}
+                    aria-label="Terminal view"
+                    aria-pressed={viewMode === 'raw'}
                     className={`p-1 rounded text-xs font-medium transition-all ${viewMode === 'raw' ? 'bg-surface text-ink shadow-sm' : 'text-ink-muted hover:text-ink'}`}
                     title="Terminal View"
                 >
@@ -601,6 +692,8 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
                 </button>
                 <button
                     onClick={() => { viewModeRef.current = 'table'; setViewMode('table'); reRenderLogs(); }}
+                    aria-label="Structured table view"
+                    aria-pressed={viewMode === 'table'}
                     className={`p-1 rounded text-xs font-medium transition-all ${viewMode === 'table' ? 'bg-ice text-on-accent shadow-sm' : 'text-ink-muted hover:text-ink'}`}
                     title="Structured Table View"
                 >
@@ -611,6 +704,8 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
             {/* Toggles */}
             <button
                 onClick={() => { const next = !showTimestamps; setShowTimestamps(next); showTimestampsRef.current = next; reRenderLogs(); }}
+                aria-label="Show timestamps"
+                aria-pressed={showTimestamps}
                 className={`p-1.5 rounded transition-colors border ${showTimestamps ? 'bg-ice/10 text-ice border-ice/30 dark:border-ice/20' : 'text-ink-muted border-transparent hover:text-ink'}`}
                 title="Toggle Timestamps"
             >
@@ -619,6 +714,8 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
 
              <button
                 onClick={() => { const next = !dedup; setDedup(next); dedupRef.current = next; reRenderLogs(); }}
+                aria-label="Show only unique lines"
+                aria-pressed={dedup}
                 className={`p-1.5 rounded transition-colors border ${dedup ? 'bg-ice/10 text-ice border-ice/30 dark:border-ice/20' : 'text-ink-muted border-transparent hover:text-ink'}`}
                 title="Toggle Deduplication (Unique)"
             >
@@ -630,6 +727,7 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
             {/* Scroll buttons */}
             <button 
                 onClick={scrollToTop} 
+                aria-label="Scroll to oldest log line"
                 className="p-1.5 text-ink-muted hover:bg-elevated dark:hover:bg-ice/10 rounded transition-colors"
                 title="Scroll to Top"
             >
@@ -637,6 +735,7 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
             </button>
             <button 
                 onClick={scrollToBottom} 
+                aria-label="Scroll to newest log line"
                 className="p-1.5 text-ink-muted hover:bg-elevated dark:hover:bg-ice/10 rounded transition-colors"
                 title="Scroll to Bottom"
             >
@@ -646,6 +745,7 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
             {/* Clear button */}
             <button 
                 onClick={handleClear} 
+                aria-label="Clear log view"
                 className="p-1.5 text-ink-muted hover:text-critical/85 dark:hover:text-critical/85 hover:bg-elevated dark:hover:bg-critical/10 rounded transition-colors"
                 title="Clear View"
             >
@@ -655,6 +755,7 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
             {/* Download button */}
             <button 
                 onClick={handleDownload} 
+                aria-label="Download logs"
                 className="p-1.5 text-ink-muted hover:text-info/85 dark:hover:text-info/85 hover:bg-elevated dark:hover:bg-info/10 rounded transition-colors"
                 title="Download Logs"
             >
@@ -666,8 +767,11 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
       {/* Main Log Area */}
       <div className="flex-1 min-h-0 relative bg-canvas">
           {viewMode === 'raw' ? (
-              <div 
-                  ref={terminalRef} 
+              <div
+                  ref={terminalRef}
+                  role="log"
+                  aria-label="Container log output"
+                  aria-busy={wsStatus === 'connecting'}
                   className="h-full w-full p-2"
                   style={{ minHeight: '300px' }}
               />
@@ -681,6 +785,44 @@ export const ContainerLogs = (props: ContainerLogsProps) => {
                   />
               </div>
           )}
+
+          {/* Stream states. Rendered as an overlay so the terminal host keeps its
+              measured size — swapping it out from under xterm is what desyncs the
+              fit addon. */}
+          {logsReason ? (
+              <div className="absolute inset-0 z-10 flex items-center justify-center bg-canvas p-6">
+                  <div className="max-w-md text-center">
+                      <ExclamationTriangleIcon className="mx-auto h-8 w-8 text-warning" />
+                      <p className="mt-3 text-sm font-medium text-ink">Log streaming is unavailable</p>
+                      <p className="mt-1 text-xs text-ink-muted">{logsReason}</p>
+                  </div>
+              </div>
+          ) : wsStatus === 'connecting' ? (
+              <div className="absolute inset-x-0 top-0 z-10 border-b border-border bg-canvas px-4 py-2">
+                  <p role="status" className="flex items-center gap-2 text-xs text-ink-muted">
+                      <span className="h-2 w-2 animate-pulse rounded-full bg-warning" aria-hidden="true" />
+                      Streaming logs…
+                  </p>
+              </div>
+          ) : totalLines === 0 && wsStatus === 'connected' ? (
+              <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6">
+                  <div className="max-w-md text-center">
+                      <p className="text-sm font-medium text-ink">No log output yet</p>
+                      <p className="mt-1 text-xs text-ink-muted">
+                          This container has not written anything to stdout or stderr in the selected window.
+                      </p>
+                  </div>
+              </div>
+          ) : wsStatus === 'error' || wsStatus === 'closed' ? (
+              <div className="absolute inset-x-0 bottom-0 z-10 border-t border-border bg-canvas px-4 py-2">
+                  <p role="status" className="flex items-center gap-2 text-xs text-critical">
+                      <ExclamationTriangleIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      {wsStatus === 'error'
+                          ? 'Log stream failed. Retrying…'
+                          : 'Log stream disconnected. Reconnecting…'}
+                  </p>
+              </div>
+          ) : null}
       </div>
     </div>
   );

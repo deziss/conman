@@ -38,8 +38,10 @@
     "src/license-gating.test.ts",
     "src/lib/sidebar.test.ts",
     "src/lib/hover.test.ts",
+    "src/lib/density.test.ts",
     "src/stackTimeouts.test.ts",
     "src/releaseVersion.test.ts",
-    "src/lib/themeBootstrap.test.ts"
+    "src/lib/themeBootstrap.test.ts",
+    "src/token-utilities.test.ts"
   ]
 }

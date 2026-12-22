@@ -292,10 +292,10 @@ export const ActivityTimeline: React.FC<ActivityTimelineProps> = ({
 
       {/* Activity Table / List */}
       {!loading && !accessNoticeData && (
-        <GlassCard className="p-0 overflow-hidden shadow-xl border border-border">
+        <GlassCard className="p-0 overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs text-ink">
-              <thead className="bg-elevated/90 text-ink border-b border-border uppercase font-semibold tracking-wider text-[11px] sticky top-0">
+              <thead className="bg-elevated text-ink border-b border-border uppercase font-semibold tracking-wider text-[11px] sticky top-0">
                 <tr>
                   <th className="px-4 py-3">Time</th>
                   <th className="px-4 py-3">Severity / Action</th>

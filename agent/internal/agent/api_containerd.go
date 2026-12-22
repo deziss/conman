@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -14,6 +15,7 @@ import (
 	"conman-agent/internal/hostenv"
 	"conman-agent/internal/installer"
 	"conman-agent/internal/paths"
+	conmanruntime "conman-agent/internal/runtime"
 	"conman-agent/pkg/protocol"
 )
 
@@ -291,6 +293,33 @@ func (a *Agent) handleContainerdSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	emit("verify", "done", "containerd is serving "+where)
-	emit("complete", "done", "containerd "+installer.Version+" installed and serving "+where)
-	log.Printf("containerd setup completed, endpoint %s", where)
+
+	// A serving socket is not a working host. containerd answers gRPC happily even
+	// with no usable OCI runtime: it accepts the task and then every container
+	// start fails when the shim cannot exec an engine, which is precisely the
+	// failure "installed and serving" used to cover up. So run one real container
+	// before claiming anything, in a namespace this probe owns and cleans up.
+	emit("smoke", "start", "Verifying a container can actually start")
+	smoke := conmanruntime.SmokeTest(context.Background(), where)
+	switch smoke.Verdict {
+	case conmanruntime.SmokePass:
+		emit("smoke", "done", fmt.Sprintf("%s (in %s)", smoke.Reason, smoke.Duration))
+		emit("complete", "done", "containerd "+installer.Version+" installed on "+where+
+			"; verified by running "+smoke.Image+" to exit 0")
+		log.Printf("containerd setup completed, endpoint %s, smoke test passed (%s)", where, smoke.Duration)
+	case conmanruntime.SmokeFail:
+		// The install itself worked, so this is not an error: it is an install that
+		// cannot yet run containers, stated as such instead of being called done.
+		emit("smoke", "error", smoke.Reason)
+		emit("complete", "done", "containerd "+installer.Version+" is installed and serving, "+
+			"but a container could NOT start: "+smoke.Reason)
+		log.Printf("containerd setup completed, endpoint %s, but smoke test FAILED: %s", where, smoke.Reason)
+	default:
+		// Usually no outbound registry access. Say plainly what was not proven, so
+		// nobody reads "done" as "verified".
+		emit("smoke", "progress", "Not verified: "+smoke.Reason)
+		emit("complete", "done", "containerd "+installer.Version+" installed and serving "+where+
+			"; container start NOT verified ("+smoke.Reason+")")
+		log.Printf("containerd setup completed, endpoint %s, smoke test inconclusive: %s", where, smoke.Reason)
+	}
 }

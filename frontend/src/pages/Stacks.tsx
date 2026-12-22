@@ -263,7 +263,11 @@ export const Stacks = () => {
                     <div>
                         <h1 className="text-xl sm:text-2xl font-bold text-ink flex items-center gap-2">
                             Compose Stacks
-                            <span className="text-xs font-mono font-medium px-2 py-0.5 rounded-full bg-elevated text-ink-muted border border-border">
+                            <span className="sr-only">{stacks.length} total</span>
+                            <span
+                                aria-hidden="true"
+                                className="text-xs font-mono font-medium px-2 py-0.5 rounded-full bg-elevated text-ink-muted border border-border"
+                            >
                                 {stacks.length}
                             </span>
                         </h1>
@@ -297,7 +301,7 @@ export const Stacks = () => {
             </div>
 
             {/* Filter Bar & View Toggle */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-surface/40 p-2.5 rounded-xl border border-border/80 backdrop-blur-md">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-surface p-2.5 rounded-xl border border-border/80">
                 {/* Search & Status Filters */}
                 <div className="flex flex-wrap items-center gap-2 flex-1">
                     <div className="relative min-w-[200px] flex-1 max-w-sm">
@@ -367,7 +371,7 @@ export const Stacks = () => {
                     <span className="text-sm">Loading stacks...</span>
                 </div>
             ) : filteredStacks.length === 0 ? (
-                <div className="text-center py-16 bg-surface/40 rounded-2xl border-2 border-dashed border-border">
+                <div className="text-center py-16 bg-surface rounded-ui border-2 border-dashed border-border">
                     <DocumentTextIcon className="w-10 h-10 mx-auto text-ink-muted mb-2 opacity-60" />
                     <h3 className="text-base font-semibold text-ink">
                         {stacks.length === 0 ? 'No Stacks Found' : 'No Matching Stacks'}
@@ -395,7 +399,7 @@ export const Stacks = () => {
                             <div 
                                 key={stack.Name} 
                                 className={clsx(
-                                    "group bg-surface/90 border border-border/90 hover:border-info/40 dark:hover:border-info/40 rounded-xl transition-all shadow-sm hover:shadow-md flex flex-col justify-between",
+                                    "group bg-surface border border-border/90 hover:border-info/40 dark:hover:border-info/40 rounded-xl transition-all flex flex-col justify-between",
                                     isCompactDensity ? "p-3.5" : "p-4"
                                 )}
                             >

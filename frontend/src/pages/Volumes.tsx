@@ -413,9 +413,9 @@ export const Volumes = () => {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h2 className="text-3xl font-bold tracking-tight text-ink">
+        <h1 className="page-title text-ink">
           Volumes
-        </h2>
+        </h1>
         <div className="flex items-center gap-3">
              <HostBadge name={currentHost?.name} />
 
@@ -606,7 +606,7 @@ export const Volumes = () => {
             <div className="fixed inset-0 bg-scrim/60 backdrop-blur-sm" />
             <div className="fixed inset-0 overflow-y-auto">
                 <div className="flex min-h-full items-center justify-center p-4">
-                    <Dialog.Panel className="w-full max-w-md transform overflow-hidden rounded-2xl bg-surface border border-border p-6 text-left align-middle shadow-2xl transition-all">
+                    <Dialog.Panel className="w-full max-w-md transform overflow-hidden rounded-ui bg-surface border border-border p-6 text-left align-middle shadow-2xl transition-all">
                         <Dialog.Title as="h3" className="text-lg font-semibold leading-6 text-ink mb-4">
                             Create Volume
                         </Dialog.Title>
@@ -677,7 +677,7 @@ export const Volumes = () => {
         <Dialog as="div" className="relative z-50" onClose={setBrowseModalOpen}>
             <div className="fixed inset-0 bg-scrim/60 backdrop-blur-sm" />
             <div className="fixed inset-0 overflow-hidden flex justify-center items-center p-4">
-                 <Dialog.Panel className="w-full max-w-5xl h-[80vh] transform overflow-hidden rounded-2xl bg-surface border border-border text-left align-middle shadow-2xl transition-all flex flex-col">
+                 <Dialog.Panel className="w-full max-w-5xl h-[80vh] transform overflow-hidden rounded-ui bg-surface border border-border text-left align-middle shadow-2xl transition-all flex flex-col">
                       <div className="flex justify-between items-center p-4 border-b border-border dark:border-white/5 bg-elevated/50">
                           <Dialog.Title as="h3" className="text-lg font-semibold leading-6 text-ink flex items-center space-x-2">
                               <ServerStackIcon className="w-5 h-5 text-warning" />

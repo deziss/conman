@@ -26,14 +26,42 @@
 }
 
 @layer utilities {
+  /* Panels are opaque, hairline-bordered, and unshadowed — the "Instrument"
+     surface model chosen in /design-lab.
+
+     This is not a taste change, it is arithmetic. The app canvas is a flat
+     colour (--bg-body), so `backdrop-blur-lg` was sampling a backdrop that
+     never varies: it cost a GPU composite pass per panel on every scroll and
+     changed no pixel. `shadow-xl` had the same problem — on a two-step ramp
+     that is 1-2% of luminance apart, a large soft shadow reads as smudge, not
+     as height, and on the light theme it greyed the gap between cards.
+
+     Depth now comes from the border plus the surface/canvas step, which is
+     stable in screenshots, survives Windows High Contrast, and keeps text on a
+     known opaque background instead of a translucent one. */
   .glass {
-    @apply backdrop-blur-lg shadow-xl;
-    background: color-mix(in oklab, var(--bg-surface) 82%, transparent);
+    background: var(--bg-surface);
     border: 1px solid var(--border-subtle);
   }
   .glass-hover {
-    @apply transition-colors duration-300;
-    background: color-mix(in oklab, var(--bg-elevated) 90%, transparent);
+    @apply transition-colors duration-200;
+    background: var(--bg-elevated);
+  }
+  /* Page titles. Cut from 30px to 18px because the title is not the data: on a
+     1080p screen a 30px title plus its subtitle plus the filter bar spent the
+     first 200px of vertical space saying something the sidebar already says.
+     Tracking is tightened and the weight kept so it still opens the page. */
+  .page-title {
+    font-size: 1.125rem;
+    line-height: 1.5rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  /* Every numeric cell aligns on the decimal point. Proportional digits make a
+     CPU or memory column ripple as values change, which is exactly the motion a
+     fleet operator is trying to read as *change in the fleet*. */
+  .num {
+    font-variant-numeric: tabular-nums;
   }
   /* Kept as a name because call sites exist; now follows the accent instead of
      a hardcoded cyan. */
@@ -131,29 +159,49 @@ html.no-animations *::after {
   scroll-behavior: auto !important;
 }
 
-/* When compact density is active globally */
+/* When compact density is active globally.
+   The table rule below was the only one with any effect: the selectors that
+   followed targeted `glass-card`, `compact-table-cell` and `compact-dense-py`,
+   and no component in the app has ever carried those classes, so the Settings
+   toggle visibly changed table rows and nothing else — a control that silently
+   did nothing. The dead selectors are gone and the rule that worked is joined by
+   one for the page chrome on <main>.
+
+   Card interiors are deliberately NOT touched. 66 of the 68 GlassCard call sites
+   state their own p-* on purpose (flush tables use p-0, detail panels p-6), and
+   forcing those to one value would flatten intentional differences. Compact
+   density means "tighter rows and less wasted page margin", not "every card
+   identical". */
 html.density-compact table th,
 html.density-compact table td {
   padding-top: 0.35rem !important;
   padding-bottom: 0.35rem !important;
   padding-left: 0.65rem !important;
   padding-right: 0.65rem !important;
-  font-size: 0.8125rem !important;
+  /* 11px, matching the smallest size used elsewhere in the app. This used to be
+     0.8125rem (13px), which — measured, not guessed — made the standard text-xs
+     cells *larger* when "compact" was switched on. Because the rule is
+     !important it beats the cell's own text-xs, so the direction has to be
+     correct here rather than left to the call site. */
+  font-size: 0.6875rem !important;
 }
 
-html.density-compact .compact-table-cell {
-  padding-top: 0.35rem !important;
-  padding-bottom: 0.35rem !important;
+/* Page chrome. DashboardLayout's <main> is the only <main> in the app, so this
+   is as targeted as it looks; it overrides the responsive p-4/sm:p-6/lg:p-8 for
+   the same reason the table rule above uses !important — the utilities are more
+   specific than a bare element selector would otherwise beat. */
+html.density-compact main {
+  padding: 0.75rem !important;
 }
 
-html.density-compact .glass-card {
-  padding: 1rem !important;
+/* Data rows read as a grid, not as prose: proportional digits make CPU and
+   memory columns ripple as values change, which makes a fleet hard to scan.
+   tabular-nums on the table body aligns every numeric column on the decimal. */
+table {
+  font-variant-numeric: tabular-nums;
 }
 
-html.density-compact .compact-dense-py {
-  padding-top: 0.375rem !important;
-  padding-bottom: 0.375rem !important;
-}
+
 
 
 /* =============================================================================

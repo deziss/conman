@@ -7,8 +7,10 @@ import {
   useState,
 } from 'react';
 import { clsx } from 'clsx';
+import { useLocation } from 'react-router-dom';
 import { Sidebar } from '../components/Sidebar';
 import { useLicense } from '../contexts/LicenseContext';
+import { useRouteTitle } from '../lib/usePageTitle';
 import { ExclamationTriangleIcon } from '@heroicons/react/24/solid';
 import {
   COLLAPSED_STORAGE_KEY,
@@ -61,6 +63,8 @@ function readInitialCollapse(): boolean {
 export const DashboardLayout = ({ children }: { children: ReactNode }) => {
   const [isCollapsed, setCollapsedState] = useState<boolean>(readInitialCollapse);
   const { license } = useLicense();
+  // One place keeps the tab label in step with the route for every page.
+  useRouteTitle(useLocation().pathname);
 
   const setIsCollapsed = useCallback((collapsed: boolean) => {
     persistCollapse(collapsed);
@@ -93,8 +97,18 @@ export const DashboardLayout = ({ children }: { children: ReactNode }) => {
   return (
     <SidebarContext.Provider value={{ isCollapsed, toggle, setIsCollapsed }}>
       <div className="flex h-screen overflow-hidden" style={sidebarWidthVars(isCollapsed)}>
+        {/* Keyboard users land here first. Without it, reaching page content
+            means tabbing through the whole rail on every navigation. */}
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-ui focus:bg-elevated focus:px-3 focus:py-2 focus:text-sm focus:text-ink focus:border focus:border-ice"
+        >
+          Skip to content
+        </a>
         <Sidebar isCollapsed={isCollapsed} toggle={toggle} />
         <main
+          id="main-content"
+          tabIndex={-1}
           className={clsx(
             'thin-scroll relative h-full flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8',
             mainInsetClass,
@@ -103,7 +117,7 @@ export const DashboardLayout = ({ children }: { children: ReactNode }) => {
           {/* Glow effect at top right */}
           <div className="pointer-events-none absolute top-0 right-0 -z-10 h-[500px] w-[500px] rounded-full bg-copper/10 blur-[100px]" />
           {license?.grace_period && (
-            <div className="mb-6 flex items-center gap-3 rounded-xl border border-warning/30 bg-warning/10 p-3 text-sm text-warning">
+            <div className="mb-6 flex items-center gap-3 rounded-ui border border-warning/30 bg-warning/10 p-3 text-sm text-warning">
               <ExclamationTriangleIcon className="h-5 w-5 shrink-0" />
               <span>
                 License validation offline. Grace period active until{' '}
