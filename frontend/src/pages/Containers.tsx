@@ -617,12 +617,14 @@ export const Containers = () => {
                       <tr 
                         key={container.id}
                         className={clsx(
-                          "transition-colors hover:bg-elevated dark:hover:bg-surface/[0.03] group",
+                          "transition-colors hover:bg-row-hover group",
                           isSystem && "bg-ice/[0.02]"
                         )}
                       >
                         {/* Name */}
-                        <td className="px-4 py-3 align-middle sticky left-0 z-10 bg-surface group-hover:bg-elevated dark:group-hover:bg-surface/[0.03] shadow-[2px_0_4px_-2px_rgba(0,0,0,0.1)]">
+                        {/* The pinned cell must paint an opaque hover colour, or the
+                            columns scrolling underneath it show through the name. */}
+                        <td className="px-4 py-3 align-middle sticky left-0 z-10 bg-surface group-hover:bg-row-hover shadow-[2px_0_4px_-2px_rgba(0,0,0,0.1)]">
                           <div className="flex items-center space-x-2.5 min-w-0">
                             <span className={clsx("w-2.5 h-2.5 rounded-full shrink-0", getStatusColor(container.state))} />
                             <div className="min-w-0">
@@ -731,7 +733,7 @@ export const Containers = () => {
                         </td>
 
                         {/* Actions */}
-                        <td className="px-4 py-3 align-middle text-right whitespace-nowrap sticky right-0 z-10 bg-surface group-hover:bg-elevated dark:group-hover:bg-surface/[0.03] shadow-[-2px_0_4px_-2px_rgba(0,0,0,0.1)]">
+                        <td className="px-4 py-3 align-middle text-right whitespace-nowrap sticky right-0 z-10 bg-surface group-hover:bg-row-hover shadow-[-2px_0_4px_-2px_rgba(0,0,0,0.1)]">
                           <div className="flex items-center justify-end space-x-1 opacity-90 group-hover:opacity-100">
                             {/* Start/Stop */}
                             <button 

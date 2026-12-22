@@ -322,7 +322,7 @@ export const ActivityTimeline: React.FC<ActivityTimelineProps> = ({
                       <tr 
                         key={act.ID}
                         className={clsx(
-                          "transition-colors hover:bg-elevated dark:hover:bg-surface/[0.03]",
+                          "transition-colors hover:bg-row-hover",
                           isOom && "bg-critical/5 hover:bg-critical/10",
                           isCrash && "bg-critical/5 hover:bg-critical/10"
                         )}

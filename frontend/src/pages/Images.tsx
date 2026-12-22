@@ -673,13 +673,15 @@ export const Images = () => {
                       <tr
                         key={img.id}
                         className={clsx(
-                          "transition-colors hover:bg-elevated dark:hover:bg-surface/[0.03] group",
+                          "transition-colors hover:bg-row-hover group",
                           isDeleting && "opacity-50 bg-critical/5",
                           isSystem && "bg-ice/[0.02]"
                         )}
                       >
                         {/* Repository & Tag */}
-                        <td className="px-4 py-3 align-middle sticky left-0 z-10 bg-surface group-hover:bg-elevated dark:group-hover:bg-surface/[0.03] shadow-[2px_0_4px_-2px_rgba(0,0,0,0.1)]">
+                        {/* Opaque hover colour: a translucent one lets the columns
+                            scrolling beneath the pinned cell show through. */}
+                        <td className="px-4 py-3 align-middle sticky left-0 z-10 bg-surface group-hover:bg-row-hover shadow-[2px_0_4px_-2px_rgba(0,0,0,0.1)]">
                           <div className="flex items-center gap-2 flex-wrap min-w-0">
                             <Link
                               to={`/images/${encodeURIComponent(img.id)}`}
@@ -741,7 +743,7 @@ export const Images = () => {
                         </td>
 
                         {/* Actions */}
-                        <td className="px-4 py-3 align-middle text-right whitespace-nowrap sticky right-0 z-10 bg-surface group-hover:bg-elevated dark:group-hover:bg-surface/[0.03] shadow-[-2px_0_4px_-2px_rgba(0,0,0,0.1)]">
+                        <td className="px-4 py-3 align-middle text-right whitespace-nowrap sticky right-0 z-10 bg-surface group-hover:bg-row-hover shadow-[-2px_0_4px_-2px_rgba(0,0,0,0.1)]">
                           <div className="flex items-center justify-end space-x-1 opacity-90 group-hover:opacity-100">
                             {/* Check Update */}
                             <button

@@ -199,7 +199,9 @@ export const EnvVariableTable: React.FC<EnvVariableTableProps> = ({
             <div className="flex-1 overflow-auto min-h-0">
                 {mode === 'table' ? (
                     <table className="w-full text-left border-collapse">
-                        <thead className="bg-canvas/60 sticky top-0 z-10 border-b border-border text-[11px] font-semibold text-ink-muted uppercase tracking-wider">
+                        {/* Opaque: the table scrolls under this row, so a translucent
+                            canvas would let the edited values bleed through. */}
+                        <thead className="bg-canvas sticky top-0 z-10 border-b border-border text-[11px] font-semibold text-ink-muted uppercase tracking-wider">
                             <tr>
                                 <th className="py-2 px-3 w-5/12">Key</th>
                                 <th className="py-2 px-3 w-6/12">Value</th>

@@ -27,6 +27,7 @@
   --color-canvas: var(--bg-canvas);
   --color-surface: var(--bg-surface);
   --color-elevated: var(--bg-elevated);
+  --color-row-hover: var(--bg-row-hover);
   --color-scrim: var(--bg-scrim);
   --color-on-accent: var(--text-on-accent);
   --color-body: var(--bg-body);
@@ -91,6 +92,11 @@
   --bg-canvas: #0f1419;
   --bg-surface: #161d24;
   --bg-elevated: #1f2933;
+  /* Row hover must be a solid colour, not a translucent white. The sticky name
+     and actions cells have to repaint it opaquely to hide the columns that
+     scroll underneath them; a translucent hover made those cells see-through
+     and the columns showed through the pinned cells. */
+  --bg-row-hover: #1e262e;
   --bg-body: #0f1419;
   /* Label placed on top of a saturated fill (copper/ice/status buttons).
      In dark mode every accent is a bright colour, so the label must be the dark
@@ -176,6 +182,7 @@
   --bg-canvas: #f8fafc;
   --bg-surface: #ffffff;
   --bg-elevated: #f1f5f9;
+  --bg-row-hover: #e9eff6;
   --bg-body: #f8fafc;
   --bg-scrim: #0f172a;
   /* Mirrors dark: light-mode accents are all deep colours, so white wins at

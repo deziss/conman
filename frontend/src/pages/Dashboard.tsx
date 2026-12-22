@@ -17,7 +17,7 @@ import { actionArrow, inlineAction } from '../lib/ui';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { SkeletonRow } from '../components/ui/Skeleton';
 import { useCache } from '../contexts/CacheContext';
-import type { DiskUsageReport } from '../types/host';
+import type { ContainerMetric, DiskUsageReport, HostNetwork, HostVolume } from '../types/host';
 
 const SectionHeader = ({ title, subTitle, actions }: any) => (
     <div className="flex items-center justify-between mb-6">
@@ -55,6 +55,12 @@ export const Dashboard = () => {
     // View state
     const [containers, setContainers] = useState<any[]>([]);
     const [images, setImages] = useState<any[]>([]);
+    // Volumes and networks arrive on the same agent detail response; the
+    // dashboard used to ignore them, so the only way to see them was to leave
+    // the page. `metrics` is the per-container CPU/memory sample keyed by id.
+    const [volumes, setVolumes] = useState<HostVolume[]>([]);
+    const [networks, setNetworks] = useState<HostNetwork[]>([]);
+    const [metrics, setMetrics] = useState<Record<string, ContainerMetric>>({});
 
     // No setLoading(true) here on purpose. `loading` starts true and is
     // cleared in `finally`, which gives exactly "first load in flight";
@@ -75,6 +81,9 @@ export const Dashboard = () => {
                      setDiskUsage(data.disk_usage ?? null);
                      setContainers(data.containers || []);
                      setImages(data.images || []);
+                     setVolumes(data.volumes || []);
+                     setNetworks(data.networks || []);
+                     setMetrics(data.metrics || {});
                 }
              } catch (e) {
                  console.error("Dashboard data load error", e);
@@ -103,6 +112,14 @@ export const Dashboard = () => {
     // Derived States
     const recentContainers = [...containers].slice(0, 5); 
     const largestImages = [...images].sort((a, b) => b.size - a.size).slice(0, 5);
+
+    // One decimal, but "0.0%" reads as dead when a container is simply idle
+    // between requests, so anything non-zero keeps a visible digit.
+    const formatCpu = (percent: unknown) => {
+        if (typeof percent !== 'number' || !Number.isFinite(percent)) return '—';
+        if (percent === 0) return '0%';
+        return `${percent < 0.1 ? percent.toFixed(2) : percent.toFixed(1)}%`;
+    };
 
     const formatSize = (bytes: number) => {
         if (!Number.isFinite(bytes)) return '0 B';
@@ -169,10 +186,19 @@ export const Dashboard = () => {
         if (typeof bytes !== 'number' || bytes < 0) return;
         // Suffixed with "size" rather than plain "Images"/"Volumes": this page
         // already has sections with those names, and the suffix says what the
-        // number is.
+        // number is. The count travels as the unit, because 5 volumes at 450 MB
+        // and 5 at 450 GB are different problems.
         const label = field === 'images_size' ? 'Image Size' : field === 'volumes_size' ? 'Volume Size' : 'Snapshots';
-        kpis.push({ label, value: formatSize(bytes) });
+        const count = field === 'images_size' ? images.length : field === 'volumes_size' ? volumes.length : null;
+        kpis.push({
+            label,
+            value: formatSize(bytes),
+            unit: count ? `${count} total` : undefined,
+        });
     });
+    if (networks.length > 0) {
+        kpis.push({ label: 'Networks', value: String(networks.length) });
+    }
     const diskUsed = systemStats?.disk_used > 0 ? systemStats.disk_used : null;
     const diskTotal = systemStats?.disk_total > 0 ? systemStats.disk_total : null;
     if (diskUsed !== null) {
@@ -351,7 +377,7 @@ export const Dashboard = () => {
                 <div>
                      <SectionHeader 
                         title="Containers" 
-                        subTitle="Recent containers"
+                        subTitle={`${containers.length} total \u00b7 most recent first`}
                         actions={
                              <button
                                 onClick={() => navigate('/containers')}
@@ -368,6 +394,11 @@ export const Dashboard = () => {
                                 <tr>
                                     <th className="px-6 py-3">Name</th>
                                     <th className="px-6 py-3">Image</th>
+                                    {/* Per-container samples, so a host that looks idle in
+                                        aggregate can still be traced to the one container
+                                        pinning a core. */}
+                                    <th className="px-6 py-3 text-right">CPU</th>
+                                    <th className="px-6 py-3 text-right">Mem</th>
                                     <th className="px-6 py-3 text-right">State</th>
                                     <th className="px-6 py-3 text-right">Status</th>
                                 </tr>
@@ -381,6 +412,15 @@ export const Dashboard = () => {
                                         </td>
                                         <td className="px-6 py-4 font-mono text-xs text-ink-muted truncate max-w-[150px]" title={c.image}>
                                             {c.image?.split(':')[0] || '<none>'}
+                                        </td>
+                                        <td className="px-6 py-4 text-right font-mono text-xs">
+                                            {formatCpu(metrics[c.id]?.cpu_percent)}
+                                        </td>
+                                        <td className="px-6 py-4 text-right font-mono text-xs">
+                                            {/* memory_percent is meaningless for a container with no
+                                                cgroup limit (the runtime reports ~0), so the raw
+                                                usage is what actually means something here. */}
+                                            {(metrics[c.id]?.memory_usage ?? 0) > 0 ? formatSize(metrics[c.id]!.memory_usage!) : '—'}
                                         </td>
                                         <td className="px-6 py-4 text-right">
                                              <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-bold border ${
@@ -397,9 +437,9 @@ export const Dashboard = () => {
                                     </tr>
                                 ))}
                                 {loading ? (
-                                    <SkeletonRow columns={4} label="Loading containers" />
+                                    <SkeletonRow columns={6} label="Loading containers" />
                                 ) : recentContainers.length === 0 ? (
-                                    <tr><td colSpan={4} className="text-center py-6 text-ink-muted">No containers found</td></tr>
+                                    <tr><td colSpan={6} className="text-center py-6 text-ink-muted">No containers found</td></tr>
                                 ) : null}
                             </tbody>
                         </table>
@@ -410,7 +450,7 @@ export const Dashboard = () => {
                  <div>
                      <SectionHeader 
                         title="Images" 
-                        subTitle="Largest images"
+                        subTitle={`${images.length} total \u00b7 largest first`}
                         actions={
                              <button
                                 onClick={() => navigate('/images')}
@@ -465,6 +505,110 @@ export const Dashboard = () => {
                     </GlassCard>
                 </div>
 
+            </div>
+
+            {/* Storage and connectivity, same agent detail response and same poll
+                as everything above, so the four sections agree with each other. */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                <div>
+                    <SectionHeader
+                        title="Volumes"
+                        subTitle={`${volumes.length} total`}
+                        actions={
+                            <button
+                                onClick={() => navigate('/volumes')}
+                                className={clsx(inlineAction({ tone: 'copper' }), 'group text-xs font-medium')}
+                            >
+                                View All
+                                <span aria-hidden className={actionArrow}>&rarr;</span>
+                            </button>
+                        }
+                    />
+                    <GlassCard className="p-0 overflow-hidden">
+                        <table className="w-full text-left text-sm text-ink-muted">
+                            <thead className="bg-elevated dark:bg-black/20 text-xs text-ink-muted uppercase font-medium">
+                                <tr>
+                                    <th className="px-6 py-3">Name</th>
+                                    <th className="px-6 py-3">Driver</th>
+                                    <th className="px-6 py-3 text-right">Used by</th>
+                                    <th className="px-6 py-3 text-right">Size</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-border dark:divide-white/5">
+                                {volumes.slice(0, 5).map((v) => {
+                                    // The runtime reports -1 when it could not size a
+                                    // volume; that is not the same as an empty volume.
+                                    const size = typeof v?.usage_data?.size === 'number' && v.usage_data.size >= 0 ? v.usage_data.size : null;
+                                    return (
+                                        <tr key={v.name} className="hover:bg-elevated dark:hover:bg-surface/5 transition-colors cursor-pointer" onClick={() => navigate('/volumes')}>
+                                            <td className="px-6 py-4 font-medium text-ink">
+                                                <span className="truncate max-w-[160px] block" title={v.name}>{v.name}</span>
+                                            </td>
+                                            <td className="px-6 py-4 font-mono text-xs">{v.driver || 'local'}</td>
+                                            <td className="px-6 py-4 text-right text-xs">
+                                                {(v.usage_data?.ref_count ?? 0) > 0 ? `${v.usage_data?.ref_count} container(s)` : 'unused'}
+                                            </td>
+                                            <td className="px-6 py-4 text-right font-mono text-ink">
+                                                {size === null ? 'unknown' : formatSize(size)}
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
+                                {volumes.length === 0 && (
+                                    <tr><td colSpan={4} className="text-center py-6 text-ink-muted">No volumes found</td></tr>
+                                )}
+                            </tbody>
+                        </table>
+                    </GlassCard>
+                </div>
+
+                <div>
+                    <SectionHeader
+                        title="Networks"
+                        subTitle={`${networks.length} total`}
+                        actions={
+                            <button
+                                onClick={() => navigate('/networks')}
+                                className={clsx(inlineAction({ tone: 'copper' }), 'group text-xs font-medium')}
+                            >
+                                View All
+                                <span aria-hidden className={actionArrow}>&rarr;</span>
+                            </button>
+                        }
+                    />
+                    <GlassCard className="p-0 overflow-hidden">
+                        <table className="w-full text-left text-sm text-ink-muted">
+                            <thead className="bg-elevated dark:bg-black/20 text-xs text-ink-muted uppercase font-medium">
+                                <tr>
+                                    <th className="px-6 py-3">Name</th>
+                                    <th className="px-6 py-3">Driver</th>
+                                    <th className="px-6 py-3">Subnet</th>
+                                    <th className="px-6 py-3 text-right">Attached</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-border dark:divide-white/5">
+                                {networks.slice(0, 5).map((n) => {
+                                    const attached = n.containers ?? 0;
+                                    return (
+                                    <tr key={n.id || n.name} className="hover:bg-elevated dark:hover:bg-surface/5 transition-colors cursor-pointer" onClick={() => navigate('/networks')}>
+                                        <td className="px-6 py-4 font-medium text-ink">{n.name}</td>
+                                        <td className="px-6 py-4 font-mono text-xs">{n.driver || 'bridge'}</td>
+                                        <td className="px-6 py-4 font-mono text-xs">{n?.ipam?.config?.[0]?.subnet || '—'}</td>
+                                        <td className="px-6 py-4 text-right text-xs">
+                                            <span className={clsx('inline-flex items-center px-2 py-0.5 rounded text-xs font-bold border', attached > 0 ? 'bg-elevated text-ink-muted border-border' : 'bg-surface-outlined text-ink-faint border-border')}>
+                                                {attached > 0 ? attached : 'empty'}
+                                            </span>
+                                        </td>
+                                    </tr>
+                                    );
+                                })}
+                                {networks.length === 0 && (
+                                    <tr><td colSpan={4} className="text-center py-6 text-ink-muted">No networks found</td></tr>
+                                )}
+                            </tbody>
+                        </table>
+                    </GlassCard>
+                </div>
             </div>
             <ConfirmModal
                 isOpen={confirmPrune}

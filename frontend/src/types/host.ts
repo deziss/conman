@@ -117,13 +117,38 @@ export interface Host {
   image_count?: number;
   containers?: any[];
   images?: any[];
-  volumes?: any[];
-  networks?: any[];
+  volumes?: HostVolume[];
+  networks?: HostNetwork[];
   /**
    * Per-container stats, keyed by container id. Only the single-host detail
    * response carries them; the list response omits them to stay small.
    */
   metrics?: Record<string, ContainerMetric>;
+}
+
+/**
+ * A volume as the agent reports it. `usage_data.size` is the runtime's own
+ * measurement and is -1 when the runtime could not size the volume, which is
+ * not the same as an empty one.
+ */
+export interface HostVolume {
+  name: string;
+  driver?: string;
+  mountpoint?: string;
+  created_at?: string;
+  labels?: Record<string, string>;
+  usage_data?: { size: number; ref_count: number };
+}
+
+/** A network as the agent reports it. `containers` is how many are attached. */
+export interface HostNetwork {
+  id?: string;
+  name: string;
+  driver?: string;
+  scope?: string;
+  internal?: boolean;
+  containers?: number;
+  ipam?: { driver?: string; config?: { subnet?: string; gateway?: string }[] };
 }
 
 /**

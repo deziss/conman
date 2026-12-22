@@ -360,7 +360,7 @@ export const ContainerProcesses = ({
                           "transition-colors group",
                           isPidOne 
                             ? "bg-info/5 hover:bg-info/10" 
-                            : "hover:bg-elevated dark:hover:bg-surface/[0.03]"
+                            : "hover:bg-row-hover"
                         )}
                       >
                         {proc.map((val, cellIdx) => {
