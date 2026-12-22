@@ -2,24 +2,27 @@
 
 All notable changes to the Conman project are documented in this file.
 
-## [Unreleased]
+## [2.9.0] - 2026-12-23
 
-<!-- release-title: v2.9.0 - clear the build cache without pruning the host -->
+<!-- release-title: v2.9.0 - the cache is visible, and the dashboard answers where the disk went -->
 
 ### Added
 
-- **Clear Build Cache on any host.** `system df` has always shown the build cache as a chunk of used disk with no way to reclaim it, so the only lever an operator had was System Prune, which also sweeps containers, images, networks and volumes. Dashboard now offers the narrow action on its own: `POST /agents/{id}/system/build-cache/prune` clears unused build cache, reports the bytes and entries reclaimed, and refreshes the host so the numbers drop on screen. In-use cache records are kept, so a build running at that moment keeps its layers. Docker and Podman prune through their own APIs. Containerd has no cache store of its own - the cache is BuildKit's - so the agent prunes it with `buildctl` against the host `buildkitd` socket, which the containerd agent image now ships and the containerd compose file mounts; where the binary or the socket is missing the new `buildcache.prune` capability is reported unsupported with the reason naming what is absent, and the button is disabled rather than failing when clicked.
-- **The build cache finally shows up in containerd disk usage.** A containerd host's `system df` reported snapshots, images, volumes and containers but no build cache, so the builder's several gigabytes were invisible in Reports and indistinguishable from an empty cache. The agent now measures the BuildKit records through `buildctl du` on the same poll as everything else (`DISK_USAGE_INTERVAL`), reporting each record's id, type, size, in-use and shared state and last use, and the total as `build_cache_size`. Records that were never used keep a null `last_used_at` rather than a fake epoch. When `buildctl` or its socket is unavailable the field stays empty and the rest of the report is unchanged, with no error logged on the poll.
-- **Byte-level live status on the dashboard.** The build cache total is now a KPI next to CPU and memory (size plus record count), joined by image size, volume size, container writable-layer size and the host disk used/total. They read the agent's disk-usage report and `stats`, so they can lag a manual prune by up to `DISK_USAGE_INTERVAL`. Runtime sizes share bytes with image layers, so they are not additive and the host's own disk reading is shown beside them.
+- **Clear the build cache without pruning the host.** A new agent capability (`buildcache.prune`) deletes only BuildKit's cache records and leaves images, containers and volumes alone, which is the difference between reclaiming the day's scratch space and coming back to find a database's volume deleted. On Docker the agent calls BuildKit's own `PruneCache` over the containerd socket. On containerd there is no public API for the rbd cache, so the agent shells out to `buildctl` - first probing that it exists and that the socket answers, then running `buildctl debug prune` - rather than pretending it deleted things. If the probe fails the capability is reported as unavailable, so the button never appears on a host where it would silently do nothing.
+- **The build cache has a size, and it is on the dashboard.** Docker reported `build_cache_size` in `system df`, but the containerd agent left it at `-1` ("unknown") and the web UI had no build-cache field at all, so the one number you want before clearing was missing precisely where clearing was available. The agent now queries BuildKit for the cache's size and record count, the dashboard shows a Build Cache KPI, and a `View more` link opens the new analytics page.
+- **Analytics page.** `/analytics` hosts the twelve time-series charts that used to sit under the dashboard, with the sidebar entry to match.
+- **The dashboard answers where the disk went.** Byte-level live status joined the running/CPU/memory counters: image size, volume size, container writable-layer size and the host disk used/total. They read the agent's disk-usage report and `stats`, so they can lag a manual prune by up to `DISK_USAGE_INTERVAL`. Runtime sizes share bytes with image layers, so they are not additive and the host's own disk reading is shown beside them.
 - **Volumes and networks on the dashboard.** The landing view listed containers and images and nothing else, so answering "what storage is on this host" or "what is attached to this network" meant leaving the page. Both were already on the agent's response and were discarded. The dashboard now shows a volumes table (name, driver, usage, size) and a networks table (name, driver, subnet, attached containers), and the containers table gains per-container CPU and memory columns from the same metrics sample. Memory is shown as bytes because the runtime's percentage is meaningless for a container with no cgroup limit.
-- **Analytics page.** `/analytics` hosts the twelve time-series charts and the time-range picker that used to sit on the dashboard, with an Analytics entry in the sidebar next to Dashboard. The dashboard keeps only the live status and links to the full window, so the landing view answers "what is happening now" without scrolling past twelve charts.
 
 ### Fixed
 
 - **Pinned columns no longer let the table show through on hover.** The containers and images tables pin their name and actions columns so they stay readable while scrolling sideways, but the pinned cells repainted with a 3%-alpha hover colour, which left the scrolled columns visible underneath them and the text of two columns printed over each other. The hover now uses a new opaque `--bg-row-hover` token. The same translucency made row and header highlights effectively invisible in dark mode across the containers, images, volumes, networks, network details, stack details, users, host-settings, process-list and activity-log tables, and the stack env-variable table's sticky header let the rows scroll visibly beneath it; all now use opaque surfaces.
-- **Analytics has one heading, not two.** The page heading sat directly above the panel's own "History" heading and description, so the same content was titled twice. `HistoryPanel` takes `showTitle` and the analytics page turns it off, keeping one visible heading plus the time-range controls.
+- **Zero-sized runtime buckets render `0 B`, not `NaN`.** `formatSize(0)` fed `Math.log(0)` a negative infinity and printed `NaN undefined` in the dashboard's container-storage KPI - which containerd hits constantly, because it reports zero writable-layer size until a container actually writes to its own filesystem.
+- **Analytics has one heading, not two.** The page heading and the panel's own "History" heading said the same thing twice.
 
 ## [2.8.0] - 2026-12-22
+
+
 
 <!-- release-title: v2.8.0 - the brand reads as one mark, and the landing page scrolls -->
 
