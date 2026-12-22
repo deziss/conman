@@ -73,15 +73,53 @@ describe('Dashboard live status', () => {
     expect(screen.getByText('2 entries')).toBeInTheDocument();
   });
 
-  it('omits the build cache KPI when the runtime cannot measure it', async () => {
-    hostFetch({ disk_usage: { build_cache_size: -1 } });
+  it('omits the byte-level KPIs when the runtime cannot measure them', async () => {
+    hostFetch({
+      disk_usage: { build_cache_size: -1, images_size: -1, volumes_size: -1, containers_size: -1 },
+    });
     render(
       <MemoryRouter>
         <Dashboard />
       </MemoryRouter>,
     );
     await waitFor(() => expect(get).toHaveBeenCalledWith('/agents/host-1'));
-    expect(screen.queryByText('Build Cache')).not.toBeInTheDocument();
+    for (const label of ['Build Cache', 'Image Size', 'Volume Size', 'Snapshots']) {
+      expect(screen.queryByText(label)).not.toBeInTheDocument();
+    }
+  });
+
+  it('shows the runtime byte-level footprint and the host disk alongside CPU and memory', async () => {
+    hostFetch({
+      disk_usage: { build_cache_size: 0, images_size: 3 * 1024 ** 3, volumes_size: 1024 ** 2, containers_size: 0 },
+    });
+    get.mockImplementation((url: string) =>
+      Promise.resolve({
+        data:
+          url === '/agents'
+            ? []
+            : {
+                name: 'prod-1',
+                host_info: { cpus: 2 },
+                containers: [],
+                images: [],
+                stats: { cpu_percent: 5, memory_used: 1024, memory_total: 2048, disk_used: 40 * 1024 ** 3, disk_total: 100 * 1024 ** 3, disk_percent: 40 },
+                disk_usage: { build_cache_size: 0, images_size: 3 * 1024 ** 3, volumes_size: 1024 ** 2, containers_size: 0 },
+              },
+      }),
+    );
+    render(
+      <MemoryRouter>
+        <Dashboard />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/agents/host-1'));
+
+    expect(screen.getByText('Image Size')).toBeInTheDocument();
+    expect(screen.getByText('3 GB')).toBeInTheDocument();
+    expect(screen.getByText('Volume Size')).toBeInTheDocument();
+    expect(screen.getByText('Snapshots')).toBeInTheDocument();
+    expect(screen.getByText('Host Disk')).toBeInTheDocument();
+    expect(screen.getByText('40 GB')).toBeInTheDocument();
   });
 
   it('links to the analytics page instead of embedding the charts', async () => {

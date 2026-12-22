@@ -17,7 +17,6 @@ import { actionArrow, inlineAction } from '../lib/ui';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { SkeletonRow } from '../components/ui/Skeleton';
 import { useCache } from '../contexts/CacheContext';
-import { TrendStrip } from '../components/dashboard/TrendStrip';
 import type { DiskUsageReport } from '../types/host';
 
 const SectionHeader = ({ title, subTitle, actions }: any) => (
@@ -159,6 +158,30 @@ export const Dashboard = () => {
             tone: buildCacheSize > 0 ? 'text-copper' : undefined,
         });
     }
+    // The rest of the runtime's byte-level footprint, same source and same
+    // caveat as the build cache: these are `system df` numbers, not filesystem
+    // numbers, so images and snapshots share bytes and the sum is not the disk
+    // usage. That is why the host's own disk reading is shown alongside them.
+    (['images_size', 'volumes_size', 'containers_size'] as const).forEach((field) => {
+        const bytes = diskUsage?.[field];
+        if (typeof bytes !== 'number' || bytes < 0) return;
+        // Suffixed with "size" rather than plain "Images"/"Volumes": this page
+        // already has sections with those names, and the suffix says what the
+        // number is.
+        const label = field === 'images_size' ? 'Image Size' : field === 'volumes_size' ? 'Volume Size' : 'Snapshots';
+        kpis.push({ label, value: formatSize(bytes) });
+    });
+    const diskUsed = systemStats?.disk_used > 0 ? systemStats.disk_used : null;
+    const diskTotal = systemStats?.disk_total > 0 ? systemStats.disk_total : null;
+    if (diskUsed !== null) {
+        const pct = typeof systemStats?.disk_percent === 'number' ? Math.round(systemStats.disk_percent) : null;
+        kpis.push({
+            label: 'Host Disk',
+            value: formatSize(diskUsed),
+            unit: diskTotal ? `/ ${formatSize(diskTotal)}` : (pct !== null ? `${pct}%` : undefined),
+            tone: pct !== null && pct >= 85 ? 'text-critical' : undefined,
+        });
+    }
 
     const problemParts = [
         unhealthy > 0 ? `${unhealthy} unhealthy` : null,
@@ -170,9 +193,6 @@ export const Dashboard = () => {
     const [isPruning, setIsPruning] = useState(false);
     const [confirmBuildCache, setConfirmBuildCache] = useState(false);
     const [isClearingCache, setIsClearingCache] = useState(false);
-    // Bumped after a prune so the trend charts drop the bucket that still shows
-    // the bytes we just reclaimed.
-    const [trendKey, setTrendKey] = useState(0);
     const { invalidateHost } = useCache();
 
     const handleSystemPrune = async () => {
@@ -210,7 +230,6 @@ export const Dashboard = () => {
             toast.success(`Build cache cleared, reclaimed ${mb.toFixed(1)} MB (${count} entr${count === 1 ? 'y' : 'ies'})`);
             invalidateHost(currentHost.id);
             await fetchData();
-            setTrendKey(k => k + 1);
         } catch {
             toast.error('Failed to clear build cache');
         } finally {
@@ -304,7 +323,10 @@ export const Dashboard = () => {
                             <span aria-hidden className={actionArrow}>&rarr;</span>
                         </Link>
                     </div>
-                    <div className="grid grid-cols-2 gap-px bg-border sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
+                    {/* Four across on a laptop (two rows once the byte-level cells
+                        join), one row on an ultrawide. Cells wrap, so the hairline
+                        dividers stay continuous either way. */}
+                    <div className="grid grid-cols-2 gap-px bg-border sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-4 2xl:grid-cols-8">
                         {kpis.map((kpi) => (
                             <div key={kpi.label} className="bg-surface px-4 py-3">
                                 <div className="flex flex-col gap-1 min-w-0">
@@ -319,27 +341,6 @@ export const Dashboard = () => {
                     </div>
                 </GlassCard>
             )}
-
-            {/* Trends under the live numbers. Same 24h window as the KPI strip, so
-                a spike here explains the value above it. */}
-            <div className="space-y-3">
-                <div className="flex items-baseline justify-between gap-4">
-                    <div>
-                        <h2 className="text-lg font-bold text-ink">Last 24 hours</h2>
-                        <p className="text-xs text-ink-muted">
-                            How the live numbers above moved, and what the build cache has been holding
-                        </p>
-                    </div>
-                    <Link
-                        to="/analytics"
-                        className={clsx(inlineAction({ tone: 'copper' }), 'group inline-flex flex-none items-center gap-1.5 text-xs font-medium')}
-                    >
-                        Full analytics
-                        <span aria-hidden className={actionArrow}>&rarr;</span>
-                    </Link>
-                </div>
-                <TrendStrip agentId={currentHost?.id} refreshKey={trendKey} />
-            </div>
 
             {/* Resources Grid */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
