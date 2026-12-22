@@ -6,10 +6,12 @@
    Two rules keep the two accents from fighting:
 
      Copper (--brand-accent)     → primary CTAs, active nav indicator,
-                                   destructive-confirm emphasis, wordmark.
+                                   destructive-confirm emphasis, and the
+                                   trailing "MAN" of the wordmark.
      Ice    (--accent-secondary) → focus rings, command-palette selection,
                                    inline links, telemetry sparklines,
-                                   secondary buttons, active filter chips.
+                                   secondary buttons, active filter chips,
+                                   and the leading "CON" of the wordmark.
 
    Theme is selected by the `dark` / `light` class that ThemeContext puts on
    <html> (see src/contexts/ThemeContext.tsx) — NOT by a data-mode attribute.

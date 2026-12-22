@@ -7,6 +7,21 @@ interface ConmanLogoProps {
   showText?: boolean;
 }
 
+/**
+ * The two-tone wordmark. "CON" carries the ice token and "MAN" the copper one,
+ * the same pairing the cube mark already uses, so the lockup reads as one
+ * brand rather than text pasted next to an icon.
+ */
+export const BrandWordmark: React.FC<{ className?: string }> = ({ className }) => (
+  <span className={clsx('font-mono font-bold tracking-tighter', className)}>
+    <span aria-hidden="true">
+      <span className="text-ice">CON</span>
+      <span className="text-copper">MAN</span>
+    </span>
+    <span className="sr-only">Conman</span>
+  </span>
+);
+
 export const ConmanLogo: React.FC<ConmanLogoProps> = ({
   size = 'md',
   className,
@@ -77,9 +92,7 @@ export const ConmanLogo: React.FC<ConmanLogoProps> = ({
         <circle cx="51" cy="40" r="1.8" fill="var(--status-healthy)" />
       </svg>
 
-      {showText && (
-        <span className="font-bold font-mono tracking-tighter text-2xl text-copper">CONMAN</span>
-      )}
+      {showText && <BrandWordmark className="text-2xl" />}
     </div>
   );
 };

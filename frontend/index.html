@@ -21,7 +21,11 @@
     <meta property="og:type" content="website" />
     <title>Conman · containerd control plane</title>
   </head>
-  <body class="h-full bg-body text-ink font-sans antialiased overflow-hidden transition-colors duration-300">
+  <!-- No overflow-hidden here. The console shell (DashboardLayout) is already
+       its own `h-screen overflow-hidden` box with an inner scroller, so it never
+       needed the body clipped; the clip only broke the document-flow pages
+       (Landing, Login), which are taller than the viewport and scroll with it. -->
+  <body class="h-full bg-body text-ink font-sans antialiased transition-colors duration-300">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

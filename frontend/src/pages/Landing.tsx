@@ -14,7 +14,7 @@ import {
   ArrowRightIcon,
   CheckIcon,
 } from '@heroicons/react/24/outline';
-import { ConmanLogo } from '../components/ConmanLogo';
+import { ConmanLogo, BrandWordmark } from '../components/ConmanLogo';
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
 import { formatTitle } from '../lib/usePageTitle';
@@ -325,7 +325,7 @@ export const Landing = () => {
 
       <footer className="border-t border-border">
         <div className="num mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-6 text-[11px] uppercase tracking-[0.12em] text-ink-muted sm:px-6">
-          <span>Conman</span>
+          <BrandWordmark className="text-[11px]" />
           <span>containerd control plane</span>
         </div>
       </footer>

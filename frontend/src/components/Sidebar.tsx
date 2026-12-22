@@ -12,7 +12,7 @@ import { HelpModal } from './modals/HelpModal';
 import { SupportModal } from './modals/SupportModal';
 import { ContactModal } from './modals/ContactModal';
 import { SubscriptionModal } from './modals/SubscriptionModal';
-import { ConmanLogo } from './ConmanLogo';
+import { ConmanLogo, BrandWordmark } from './ConmanLogo';
 import { RailTip } from './RailTip';
 import { focusRing, sectionLabel } from '../lib/ui';
 import {
@@ -173,12 +173,10 @@ export const Sidebar = ({ isCollapsed, toggle }: { isCollapsed: boolean; toggle:
               the frame rather than being painted outside it: the icon keeps its
               own size and no half-lettering is left at the rail's edge. */}
           <span className={railLabelClass(isCollapsed)}>
-            {/* One colour instead of `CON` white + `MAN` copper: the split read as
-                a rendering fault, and the token sheet already assigns the wordmark
-                to copper (tokens.css header). 6.6:1 on dark, 5.3:1 on light. */}
-            <span className="font-mono text-lg font-bold tracking-tighter text-copper">
-              CONMAN
-            </span>
+            {/* Two-tone, matching the cube mark: ice `CON` + copper `MAN`. Both
+                are brand tokens (tokens.css), which is what makes the split read
+                as the logo rather than a broken render. */}
+            <BrandWordmark className="text-lg" />
           </span>
         </NavLink>
 

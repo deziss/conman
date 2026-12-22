@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTimeRange, rangeSpanSeconds } from '../../hooks/useTimeRange';
 import { TimeRangePicker } from '../ui/TimeRangePicker';
-import { MultiSeriesChart, ChartPanel, type SeriesDef } from '../charts/MultiSeriesChart';
+import {
+  MultiSeriesChart,
+  ChartPanel,
+  type MultiSeriesChartProps,
+  type SeriesDef,
+} from '../charts/MultiSeriesChart';
 import { SERIES_COLORS } from '../charts/chartTheme';
 import { getHistory } from '../../services/reports';
 import type { HistoryResponse } from '../../types/reports';
@@ -29,6 +34,18 @@ const DOCKER_DISK_SERIES: SeriesDef[] = [
   { key: 'volumes', label: 'Volumes', color: SERIES_COLORS.copper },
   { key: 'build_cache', label: 'Build cache', color: SERIES_COLORS.containerd },
 ];
+
+/**
+ * Twelve charts is a lot of vertical space, so the grid runs three to a row on
+ * wide screens. Narrower cards need a shorter plot and a tighter legend/axes or
+ * they stop reading as one row, hence the compact wrapper below.
+ */
+const HISTORY_GRID = 'grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3';
+const HISTORY_CHART_HEIGHT = 124;
+
+const HistoryChart = (props: Omit<MultiSeriesChartProps, 'compact' | 'height'>) => (
+  <MultiSeriesChart {...props} compact height={HISTORY_CHART_HEIGHT} />
+);
 
 const isEmptyHistory = (h: HistoryResponse): boolean =>
   Object.values(h.series).every(rows => rows.length === 0);
@@ -102,13 +119,13 @@ export const HistoryPanel = ({ agentId, refreshKey = 0 }: HistoryPanelProps) => 
       )}
 
       {agentId && !error && data && !isEmptyHistory(data) && (
-        <div className={loading ? 'grid grid-cols-1 gap-4 md:grid-cols-2 opacity-70 transition-opacity' : 'grid grid-cols-1 gap-4 md:grid-cols-2'}>
-          <ChartPanel title="Containers" subtitle="Count by state">
-            <MultiSeriesChart data={data.series.containers} series={CONTAINER_SERIES} unit="count" stacked rangeSeconds={spanSeconds} />
+        <div className={loading ? `${HISTORY_GRID} opacity-70 transition-opacity` : HISTORY_GRID}>
+          <ChartPanel title="Containers" subtitle="Count by state" compact>
+            <HistoryChart data={data.series.containers} series={CONTAINER_SERIES} unit="count" stacked rangeSeconds={spanSeconds} />
           </ChartPanel>
 
-          <ChartPanel title="Images" subtitle="Total and unused">
-            <MultiSeriesChart
+          <ChartPanel title="Images" subtitle="Total and unused" compact>
+            <HistoryChart
               data={data.series.images}
               unit="count"
               rangeSeconds={spanSeconds}
@@ -119,8 +136,8 @@ export const HistoryPanel = ({ agentId, refreshKey = 0 }: HistoryPanelProps) => 
             />
           </ChartPanel>
 
-          <ChartPanel title="Image size" subtitle="Total and unused bytes">
-            <MultiSeriesChart
+          <ChartPanel title="Image size" subtitle="Total and unused bytes" compact>
+            <HistoryChart
               data={data.series.images}
               unit="bytes"
               rangeSeconds={spanSeconds}
@@ -131,8 +148,8 @@ export const HistoryPanel = ({ agentId, refreshKey = 0 }: HistoryPanelProps) => 
             />
           </ChartPanel>
 
-          <ChartPanel title="Volumes" subtitle="Count and unused">
-            <MultiSeriesChart
+          <ChartPanel title="Volumes" subtitle="Count and unused" compact>
+            <HistoryChart
               data={data.series.volumes}
               unit="count"
               rangeSeconds={spanSeconds}
@@ -143,8 +160,8 @@ export const HistoryPanel = ({ agentId, refreshKey = 0 }: HistoryPanelProps) => 
             />
           </ChartPanel>
 
-          <ChartPanel title="Volume size" subtitle="Total bytes across volumes">
-            <MultiSeriesChart
+          <ChartPanel title="Volume size" subtitle="Total bytes across volumes" compact>
+            <HistoryChart
               data={data.series.volumes}
               unit="bytes"
               rangeSeconds={spanSeconds}
@@ -152,8 +169,8 @@ export const HistoryPanel = ({ agentId, refreshKey = 0 }: HistoryPanelProps) => 
             />
           </ChartPanel>
 
-          <ChartPanel title="Networks" subtitle="Count">
-            <MultiSeriesChart
+          <ChartPanel title="Networks" subtitle="Count" compact>
+            <HistoryChart
               data={data.series.networks}
               unit="count"
               rangeSeconds={spanSeconds}
@@ -161,8 +178,8 @@ export const HistoryPanel = ({ agentId, refreshKey = 0 }: HistoryPanelProps) => 
             />
           </ChartPanel>
 
-          <ChartPanel title="Host disk" subtitle="Used percent of the host filesystem">
-            <MultiSeriesChart
+          <ChartPanel title="Host disk" subtitle="Used percent of the host filesystem" compact>
+            <HistoryChart
               data={data.series.disk}
               unit="percent"
               rangeSeconds={spanSeconds}
@@ -170,12 +187,12 @@ export const HistoryPanel = ({ agentId, refreshKey = 0 }: HistoryPanelProps) => 
             />
           </ChartPanel>
 
-          <ChartPanel title="Docker disk" subtitle="Bytes by category, stacked">
-            <MultiSeriesChart data={data.series.disk} unit="bytes" stacked rangeSeconds={spanSeconds} series={DOCKER_DISK_SERIES} />
+          <ChartPanel title="Docker disk" subtitle="Bytes by category, stacked" compact>
+            <HistoryChart data={data.series.disk} unit="bytes" stacked rangeSeconds={spanSeconds} series={DOCKER_DISK_SERIES} />
           </ChartPanel>
 
-          <ChartPanel title="CPU and memory" subtitle="Host percent">
-            <MultiSeriesChart
+          <ChartPanel title="CPU and memory" subtitle="Host percent" compact>
+            <HistoryChart
               data={data.series.host}
               unit="percent"
               rangeSeconds={spanSeconds}
@@ -186,8 +203,8 @@ export const HistoryPanel = ({ agentId, refreshKey = 0 }: HistoryPanelProps) => 
             />
           </ChartPanel>
 
-          <ChartPanel title="Network" subtitle="Combined container throughput">
-            <MultiSeriesChart
+          <ChartPanel title="Network" subtitle="Combined container throughput" compact>
+            <HistoryChart
               data={data.series.container_net ?? []}
               unit="rate"
               rangeSeconds={spanSeconds}
@@ -198,8 +215,8 @@ export const HistoryPanel = ({ agentId, refreshKey = 0 }: HistoryPanelProps) => 
             />
           </ChartPanel>
 
-          <ChartPanel title="Disk I/O" subtitle="Host read and write throughput">
-            <MultiSeriesChart
+          <ChartPanel title="Disk I/O" subtitle="Host read and write throughput" compact>
+            <HistoryChart
               data={data.series.host}
               unit="rate"
               rangeSeconds={spanSeconds}
@@ -211,15 +228,15 @@ export const HistoryPanel = ({ agentId, refreshKey = 0 }: HistoryPanelProps) => 
           </ChartPanel>
 
           {hasGpu && (
-            <ChartPanel title="GPU" subtitle="Utilisation and memory">
-              <MultiSeriesChart
+            <ChartPanel title="GPU" subtitle="Utilisation and memory" compact>
+              <HistoryChart
                 data={data.series.host}
                 unit="percent"
                 rangeSeconds={spanSeconds}
                 series={[{ key: 'gpu_util', label: 'Utilisation', color: SERIES_COLORS.healthy }]}
               />
-              <div className="mt-4">
-                <MultiSeriesChart
+              <div className="mt-3">
+                <HistoryChart
                   data={data.series.host}
                   unit="bytes"
                   rangeSeconds={spanSeconds}

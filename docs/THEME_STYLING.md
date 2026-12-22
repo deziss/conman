@@ -17,8 +17,15 @@ below exists because one of them was once load-bearing and wrong.
 
 | Accent | Where it goes |
 | --- | --- |
-| **Copper** `--brand-accent` | Primary CTAs, active nav indicator, destructive-confirm emphasis, wordmark |
-| **Glacial Ice** `--accent-secondary` | Focus rings, command-palette selection, inline links, telemetry sparklines, secondary buttons, active filter chips |
+| **Copper** `--brand-accent` | Primary CTAs, active nav indicator, destructive-confirm emphasis, the trailing **MAN** of the wordmark |
+| **Glacial Ice** `--accent-secondary` | Focus rings, command-palette selection, inline links, telemetry sparklines, secondary buttons, active filter chips, the leading **CON** of the wordmark |
+
+The wordmark is two-tone on purpose — ice `CON` + copper `MAN` — the same pairing
+the cube mark already uses, so text and icon read as one lockup. It lives in one
+place, [`BrandWordmark`](../frontend/src/components/ConmanLogo.tsx); never
+hand-roll the split elsewhere. Both halves clear AA in each theme (≥5:1 light,
+≥7:1 dark) at the sizes the app renders, and the split letters are `aria-hidden`
+with an `sr-only` "Conman" so it is announced once, not as "CONMAN" plus a word.
 
 Everything else is **semantic status** (`healthy` / `warning` / `critical` /
 `info`) or **runtime identity** (`containerd` / `podman` / `docker`). Status and

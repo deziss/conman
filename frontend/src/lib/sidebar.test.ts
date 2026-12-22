@@ -141,12 +141,17 @@ describe('sidebar rail geometry', () => {
     expect(source).toMatch(/aria-label="Conman dashboard"/);
   });
 
-  it('keeps the wordmark in one token colour', () => {
-    const source = readFileSync(resolve(__dirname, '../components/Sidebar.tsx'), 'utf8');
-    // `CON` in ink next to `MAN` in copper read as a broken render; the token
-    // sheet assigns the wordmark to copper.
-    expect(source).not.toMatch(/text-ink">CON<\/span>/);
-    expect(source).toMatch(/tracking-tighter text-copper">\s*CONMAN/);
+  it('renders the wordmark as the two-tone brand lockup', () => {
+    const sidebar = readFileSync(resolve(__dirname, '../components/Sidebar.tsx'), 'utf8');
+    // The wordmark lives in one place so every surface gets the same lockup.
+    expect(sidebar).toContain('<BrandWordmark');
+
+    const logo = readFileSync(resolve(__dirname, '../components/ConmanLogo.tsx'), 'utf8');
+    // `CON` in ice and `MAN` in copper - the same pairing the cube mark uses.
+    expect(logo).toMatch(/text-ice">CON<\/span>/);
+    expect(logo).toMatch(/text-copper">MAN<\/span>/);
+    // Split colouring must not double-read for screen readers.
+    expect(logo).toMatch(/aria-hidden="true">[\s\S]*?CON[\s\S]*?<\/span>\s*<span className="sr-only">Conman/);
   });
 
   it('files the activity log under Parameters, not Manage', () => {
