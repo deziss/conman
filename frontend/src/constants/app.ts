@@ -2,9 +2,9 @@
 export const APP_CONFIG = {
   // Application Info
   NAME: 'CONMAN',
-  VERSION: '2.6.0',
-  BUILD: 'v2.6.0',
-  FULL_VERSION: 'CONMAN v2.6.0',
+  VERSION: '2.7.0',
+  BUILD: 'v2.7.0',
+  FULL_VERSION: 'CONMAN v2.7.0',
   
   // Official Links & Support
   GITHUB_URL: 'https://github.com/deziss/conman',

@@ -72,6 +72,9 @@ debug_stats.go
 backend/server
 backend/main
 backend/conman-server
+# Cross-compiled server binaries get suffixed names when an agent builds one to
+# deploy into WSL (conman-server-linux); they are ~50 MB each and never tracked.
+backend/conman-server-*
 backend/conman-backend
 backend/agent
 agent/conman-agent

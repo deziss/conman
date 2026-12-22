@@ -2,6 +2,32 @@
 
 All notable changes to the Conman project are documented in this file.
 
+## [2.7.0] - 2026-12-22
+
+<!-- release-title: v2.7.0 - the product finally looks like what it does -->
+
+### Added
+
+- **A public landing page at `/`.** Until now the root path demanded a sign-in before it would say what Conman is. A signed-out visitor now gets a real page - what the product does, the capability list, and the principles behind it - while a signed-in operator landing on `/` still gets the full console, sidebar and host context intact. The page never calls the API and only links to routes that exist, so it cannot promise a screen that isn't there.
+- **`GET /api/v1/agents/{id}/images/{imageId}` on the agent.** The per-image inspect route was never registered, so clicking any image in the inventory navigated to a page whose only data source returned 404 - the primary route of an entire screen was dead. It now answers with a Docker-shaped payload built from containerd's own inventory.
+- **Every page has a title in the browser tab.** `usePageTitle` maps the route to a document title from one call in `DashboardLayout`, so all 24 authenticated routes are covered and a new page cannot forget to clean one up. Previously every screen reported the same static title, which made three open tabs indistinguishable.
+
+### Fixed
+
+- **Invented Tailwind utilities that compiled, built and shipped while styling nothing.** Tailwind v4 only emits a colour utility when a matching `--color-*` token exists, so `bg-success`, `text-text`, `bg-field` and friends were silently inert: green build, no green text. The states are `healthy`, `warning` and `critical`. A guard test (`src/token-utilities.test.ts`) now fails the suite for any colour utility without a real token behind it, because the compiler will not catch this one.
+- **Icon-only controls with no accessible name.** Three switches on Settings were announced as "switch" with nothing else (Headless UI renders a `role="switch"` button and a visible label beside it is not an accessible name), and several pages had count badges read back as part of their heading - "Containers" became "Containers12". The count is now spoken as a separate phrase with the visual chip hidden from assistive tech.
+- **Pages that rendered no heading at all.** Most list pages used `h2` for their title, so a screen-reader user reached the top of the document and heard "heading level 2"; NamespaceDetails had no heading whatsoever on its licence, no-selection and error branches. Each page now has exactly one `h1`.
+- **The Activities summary contradicted itself when filtered.** The workload-type tally was computed from the unfiltered window while the severity panel beside it respected the selected actor, so narrowing by actor changed the numbers on the left and not the ones on the right. Both now follow the filter.
+- **Image details survived the missing endpoint.** The page falls back to the list endpoint - which does work - and shows "Unavailable" for fields the agent does not populate (`Created`, `Architecture`, `Os`) instead of rendering `Invalid Date` or an error wall.
+- **`/dashboard` returned a 404.** It is the path operators type out of habit; it now redirects to the console root.
+- **`<title>` still said "Docker Container Manager"** on a product whose entire premise is that there is no Docker daemon in the path. Corrected, along with the description and social meta.
+
+### Changed
+
+- **The login form stopped fighting password managers.** It had `autoComplete="off"` on both fields, which is the opposite of what a security product should do; labels are now properly associated, there is a show/hide password control, and an auth failure reports a generic reason rather than leaking which half of the pair was wrong.
+- **Page titles promoted to `h1`** on Hosts, Profile, Users, Images, Networks and Volumes; the Images subtitle no longer calls the inventory "Docker".
+- **Design and accessibility conventions written down** in `docs/THEME_STYLING.md`: one `h1` per page, titles owned by the route, utility classes required to exist as real tokens, and real form semantics.
+
 ## [2.6.0] - 2026-12-15
 
 <!-- release-title: containerd hosts now report ports, and containers show their traffic -->
