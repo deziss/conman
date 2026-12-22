@@ -77,10 +77,31 @@ export interface SystemStats {
   disk_write?: number;
 }
 
+/**
+ * The runtime's `system df` view as the agent reports it. Declared with only the
+ * fields the UI reads; sizes are -1 when the runtime could not measure them,
+ * which must render as "unknown" rather than 0.
+ */
+export interface DiskUsageReport {
+  collected_at?: string;
+  layers_size?: number;
+  images_size?: number;
+  containers_size?: number;
+  volumes_size?: number;
+  build_cache_size?: number;
+  build_cache?: { id: string }[];
+}
+
 export interface Host {
   id: string;
   name: string;
   stats?: SystemStats;
+  /**
+   * The runtime's `system df` snapshot, refreshed on the agent's slower
+   * disk-usage cadence (5 min by default). Absent until the first report, or
+   * when the runtime cannot measure it.
+   */
+  disk_usage?: DiskUsageReport;
   host_info?: HostInfo;
   status: string;
   mode?: string;

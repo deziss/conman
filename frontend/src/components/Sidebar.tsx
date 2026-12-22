@@ -40,6 +40,7 @@ import {
 import {
   ArchiveBoxIcon,
   ArrowLeftOnRectangleIcon,
+  ChartBarIcon,
   ChartBarSquareIcon,
   BoltIcon,
   ChevronDoubleLeftIcon,
@@ -193,6 +194,14 @@ export const Sidebar = ({ isCollapsed, toggle }: { isCollapsed: boolean; toggle:
           <ul>
             <NavRow
               entry={{ to: '/', label: 'Dashboard', icon: HomeIcon }}
+              isCollapsed={isCollapsed}
+            />
+            {/* Analytics sits with Dashboard rather than in Manage: both are
+                read-only views of the host, not resources you operate on.
+                Reports keeps ChartBarSquareIcon, so Analytics takes the plain
+                bar chart to keep the icon-only rail unambiguous. */}
+            <NavRow
+              entry={{ to: '/analytics', label: 'Analytics', icon: ChartBarIcon }}
               isCollapsed={isCollapsed}
             />
           </ul>

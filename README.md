@@ -120,6 +120,7 @@ actual matrix, read off the runtime implementations.
 | Image update checks | yes | yes | **no** | yes |
 | Live container events | yes | yes | **no** | yes (all watched namespaces) |
 | Swarm services (scale, restart, rollback, logs) | yes (manager hosts) | no | no | no |
+| Clear build cache / build cache sizes | yes | yes | **no** | yes, via `buildctl` ⁶ |
 
 | Per-container live stats | yes | yes | **no** | **no** |
 | Start / stop / restart / kill / remove | yes | yes | yes | **stop and remove only** |
@@ -178,6 +179,12 @@ host**, which conman does not bundle:
   running container to a network is not supported: re-create the container with it.
 - **⁴ Volumes** use nerdctl's on-disk layout under `NERDCTL_DATA_ROOT`, so both
   tools see each other's volumes. A volume a container mounts cannot be removed.
+
+**⁶ Build cache** — clearing it and the size in `system df` — is a BuildKit
+concern rather than a containerd one: the agent runs `buildctl`, which the agent
+image ships, against the host `buildkitd` socket (`BUILDKIT_SOCKET`, default
+`/run/buildkit/buildkitd.sock`). A containerized agent needs that socket mounted;
+without it the capability reports the reason and the action stays disabled.
 
 Image scanning uses the host `trivy` binary when there is no docker CLI on the
 agent host. On Kubernetes nodes conman can act on kubelet-owned containers, but

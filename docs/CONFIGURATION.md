@@ -254,6 +254,7 @@ works; the table below is the reference for the variables themselves.
 | `CONMAN_AGENT_HOST_BIN_DIR` | *(unset)* | Host directory a containerized agent copies its binary into for containerd's log driver (default used when containerized: `/var/lib/conman-agent/bin`). Must be a host bind mount. Setting it also marks the agent as containerized |
 | `NERDCTL_DATA_ROOT` | `/var/lib/nerdctl` | nerdctl data root. Volumes live under `<root>/<hash>/volumes/<namespace>/<name>/_data`, the layout nerdctl uses |
 | `CNI_CONF_DIR` | `/etc/cni/net.d` | Directory of CNI conflists (`nerdctl-*.conflist`). Listing reads it, and network create and remove write into it |
+| `BUILDKIT_SOCKET` | `/run/buildkit/buildkitd.sock` | BuildKit daemon socket the containerd agent prunes and measures its build cache through, with `buildctl`. A containerized agent needs the host socket mounted at this path; without the socket or the binary, `buildcache.prune` is reported unsupported |
 | `K8S_CONTAINER_OPS` | `ops` | `ops` allows container operations on kubelet-owned containers. `observe` makes exec, start, stop, kill, restart, remove, pause and update return `501`; logs, stats and inspect stay available |
 | `K8S_PROTECTED_NAMESPACES` | `kube-system` | Kubernetes namespaces whose containers cannot be stopped, killed or restarted through conman |
 | `CLUSTER_NAME` | *(empty)* | Cluster label used to scope Kubernetes namespaces (`k8s/<cluster>/<namespace>`). Set it on every node of a cluster |
@@ -315,7 +316,7 @@ runtime gets no engine installed and no runtime override at create time.
 | `COLLECT_METRICS` | `true` | Enable CPU/memory metrics collection |
 | `COLLECT_EVENTS` | `true` | Enable Docker/containerd event watching |
 | `INSPECT_INTERVAL` | `60s` | Longest a cached container inspect result (restart count, exit code, OOM-killed, health, GPU request) is trusted. A container is also re-inspected when first seen, when its status changes and when an event arrives for it, so this only bounds staleness. Accepts Go durations. |
-| `DISK_USAGE_INTERVAL` | `5m` | How often the agent runs the runtime's `system df` for volume sizes, per-image and per-container sizes and the build cache. It is expensive, so it is polled on its own timer and attached to one report per poll. Docker and Podman over its socket only; containerd and Podman CLI mode never send it. Accepts Go durations. |
+| `DISK_USAGE_INTERVAL` | `5m` | How often the agent runs the runtime's `system df` for volume sizes, per-image and per-container sizes and the build cache. It is expensive, so it is polled on its own timer and attached to one report per poll. Docker and Podman over their sockets; containerd measures snapshots, images, volumes and the BuildKit build cache (the build cache needs `buildctl` and `BUILDKIT_SOCKET`). Podman CLI mode never sends it. Accepts Go durations. |
 | `COLLECT_GPU` | `auto` | NVIDIA GPU telemetry through `nvidia-smi`: `auto` collects only when `nvidia-smi` is found on the agent's `PATH`, `true` always tries (and logs once if it fails), `false` never does. See [GPU telemetry](#gpu-telemetry). |
 
 These three feed the history and reports pages (see [Metrics Storage and Retention](#metrics-storage-and-retention)).

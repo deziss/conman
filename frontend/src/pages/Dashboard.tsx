@@ -9,15 +9,15 @@ import {
 import api from '../services/api';
 import toast from 'react-hot-toast';
 import { getHostCapabilitiesAll } from '../lib/containerActions';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useSettings } from '../contexts/SettingsContext';
 import { useHost } from '../contexts/HostContext';
 import { clsx } from 'clsx';
 import { actionArrow, inlineAction } from '../lib/ui';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { SkeletonRow } from '../components/ui/Skeleton';
-import { HistoryPanel } from '../components/dashboard/HistoryPanel';
 import { useCache } from '../contexts/CacheContext';
+import type { DiskUsageReport } from '../types/host';
 
 const SectionHeader = ({ title, subTitle, actions }: any) => (
     <div className="flex items-center justify-between mb-6">
@@ -47,6 +47,10 @@ export const Dashboard = () => {
     const [loading, setLoading] = useState(true);
     const [, setSystemInfo] = useState<any>(null);
     const [systemStats, setSystemStats] = useState<any>(null);
+    // The runtime's `system df` snapshot, which the agent reports on its own
+    // slower cadence. It is the only place the build cache's size is visible —
+    // the container counts above say nothing about bytes the builder is holding.
+    const [diskUsage, setDiskUsage] = useState<DiskUsageReport | null>(null);
     
     // View state
     const [containers, setContainers] = useState<any[]>([]);
@@ -68,6 +72,7 @@ export const Dashboard = () => {
                          ...data.host_info
                      });
                      setSystemStats(data.stats); 
+                     setDiskUsage(data.disk_usage ?? null);
                      setContainers(data.containers || []);
                      setImages(data.images || []);
                 }
@@ -139,6 +144,20 @@ export const Dashboard = () => {
     if (memUsed !== null) {
         kpis.push({ label: 'Memory', value: formatSize(memUsed), unit: memTotal ? `/ ${formatSize(memTotal)}` : undefined });
     }
+    // The builder's cache is usually the single largest thing an operator can
+    // reclaim, so it belongs next to CPU and memory rather than buried in the
+    // storage page. A negative size means the runtime could not measure it,
+    // which is different from an empty cache: show nothing rather than 0 B.
+    const buildCacheSize = typeof diskUsage?.build_cache_size === 'number' ? diskUsage.build_cache_size : null;
+    if (buildCacheSize !== null && buildCacheSize >= 0) {
+        const entries = Array.isArray(diskUsage?.build_cache) ? diskUsage.build_cache.length : 0;
+        kpis.push({
+            label: 'Build Cache',
+            value: formatSize(buildCacheSize),
+            unit: entries > 0 ? `${entries} ${entries === 1 ? 'entry' : 'entries'}` : undefined,
+            tone: buildCacheSize > 0 ? 'text-copper' : undefined,
+        });
+    }
 
     const problemParts = [
         unhealthy > 0 ? `${unhealthy} unhealthy` : null,
@@ -150,7 +169,6 @@ export const Dashboard = () => {
     const [isPruning, setIsPruning] = useState(false);
     const [confirmBuildCache, setConfirmBuildCache] = useState(false);
     const [isClearingCache, setIsClearingCache] = useState(false);
-    const [historyKey, setHistoryKey] = useState(0);
     const { invalidateHost } = useCache();
 
     const handleSystemPrune = async () => {
@@ -166,7 +184,6 @@ export const Dashboard = () => {
             toast.success(`System pruned, reclaimed ${space.toFixed(1)} MB`);
             invalidateHost(currentHost.id);
             await fetchData();
-            setHistoryKey(k => k + 1);
         } catch {
             toast.error('Failed to system prune'); 
         } finally {
@@ -189,7 +206,6 @@ export const Dashboard = () => {
             toast.success(`Build cache cleared, reclaimed ${mb.toFixed(1)} MB (${count} entr${count === 1 ? 'y' : 'ies'})`);
             invalidateHost(currentHost.id);
             await fetchData();
-            setHistoryKey(k => k + 1);
         } catch {
             toast.error('Failed to clear build cache');
         } finally {
@@ -266,11 +282,24 @@ export const Dashboard = () => {
                 </div>
             )}
 
-            {/* KPI strip. One panel, hairline-separated cells; the gaps are painted
-                by the container so the divider weight matches the panel border. */}
+            {/* Live status only. The time-series charts moved to /analytics so that
+                this page answers "what is happening right now" in one screen,
+                instead of pushing the KPI strip off the top with twelve charts. */}
             {kpis.length > 0 && (
                 <GlassCard className="p-0 overflow-hidden" role="group" aria-label="Key metrics">
-                    <div className="grid grid-cols-2 gap-px bg-border sm:grid-cols-3 lg:grid-cols-3 xl:grid-cols-6">
+                    <div className="flex items-center justify-between gap-4 border-b border-border px-4 py-2.5">
+                        <p className="text-xs uppercase tracking-wide text-ink-muted">
+                            Live status &middot; {currentHost?.name || 'this host'}
+                        </p>
+                        <Link
+                            to="/analytics"
+                            className={clsx(inlineAction({ tone: 'copper' }), 'group inline-flex flex-none items-center gap-1.5 text-xs font-medium')}
+                        >
+                            View more
+                            <span aria-hidden className={actionArrow}>&rarr;</span>
+                        </Link>
+                    </div>
+                    <div className="grid grid-cols-2 gap-px bg-border sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
                         {kpis.map((kpi) => (
                             <div key={kpi.label} className="bg-surface px-4 py-3">
                                 <div className="flex flex-col gap-1 min-w-0">
@@ -285,9 +314,6 @@ export const Dashboard = () => {
                     </div>
                 </GlassCard>
             )}
-
-            {/* History (all tiers) */}
-            <HistoryPanel agentId={currentHost?.id} refreshKey={historyKey} />
 
             {/* Resources Grid */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">

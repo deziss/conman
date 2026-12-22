@@ -82,8 +82,9 @@ func mapDiskUsage(du types.DiskUsage, now time.Time) *protocol.DiskUsageReport {
 }
 
 // pollDiskUsage runs one system df and stores the result for the next report.
-// Runtimes without disk usage (containerd, Podman CLI) return ErrNotSupported,
-// which is not an error here.
+// Runtimes without disk usage (Podman CLI) return ErrNotSupported, which is not
+// an error here; containerd reports what it can and leaves the build cache empty
+// when buildctl or its socket is absent.
 func (a *Agent) pollDiskUsage(ctx context.Context) error {
 	du, err := a.runtime.SystemDiskUsage(ctx)
 	if err != nil {

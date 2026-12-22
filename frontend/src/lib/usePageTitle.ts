@@ -34,6 +34,7 @@ const SECTION_TITLES: ReadonlyArray<readonly [string, string]> = [
   ['/stacks', 'Stacks'],
   ['/activities', 'Activities'],
   ['/reports', 'Reports'],
+  ['/analytics', 'Analytics'],
   ['/hosts', 'Hosts'],
   ['/users', 'Users'],
   ['/profile', 'Profile'],

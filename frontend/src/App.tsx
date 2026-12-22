@@ -36,6 +36,7 @@ const Activities = lazyRetry(() => import('./pages/Activities').then(m => ({ def
 const Namespaces = lazyRetry(() => import('./pages/Namespaces').then(m => ({ default: m.Namespaces })));
 const NamespaceDetails = lazyRetry(() => import('./pages/NamespaceDetails').then(m => ({ default: m.NamespaceDetails })));
 const Reports = lazyRetry(() => import('./pages/Reports').then(m => ({ default: m.Reports })));
+const Analytics = lazyRetry(() => import('./pages/Analytics').then(m => ({ default: m.Analytics })));
 const NotFound = lazyRetry(() => import('./pages/NotFound').then(m => ({ default: m.NotFound })));
 const Landing = lazyRetry(() => import('./pages/Landing').then(m => ({ default: m.Landing })));
 // Design comparison lab. The `import.meta.env.DEV` guard is static at build
@@ -91,6 +92,7 @@ const ProtectedShell = () => (
               <Route path="/stacks" element={<Stacks />} />
               <Route path="/activities" element={<Activities />} />
               <Route path="/reports" element={<Reports />} />
+              <Route path="/analytics" element={<Analytics />} />
               <Route path="/hosts" element={<Hosts />} />
               <Route path="/hosts/:id" element={<HostDetails />} />
               <Route path="/users" element={<Users />} />

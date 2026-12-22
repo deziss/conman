@@ -267,6 +267,11 @@ so it is proxied on the long-timeout client alongside stack import/export rather
 than with the 30s status calls. A large host can take minutes, and cutting it
 short is indistinguishable to the operator from having no sizes at all.
 
+The `build_cache` entries and `build_cache_size` are the runtime's build cache.
+On containerd they come from BuildKit through `buildctl`, so they are empty when
+the agent has neither the binary nor the `BUILDKIT_SOCKET` socket; every other
+field of the report is unaffected.
+
 Stack import and export are also proxied per agent — `POST
 /agents/{id}/stacks/import/...` and `/agents/{id}/stacks/{stackName}/export/...`.
 They live with the rest of the stack documentation in
@@ -285,11 +290,14 @@ Returns the agent's report:
 ```
 
 `space_reclaimed` is bytes. Only *unused* cache is removed — in-use records are
-kept, so a build running on the host at that moment keeps its layers. Hosts whose
-runtime has no cache store (plain containerd, which has no buildkit cache to
-prune) report the `buildcache.prune` capability as unsupported and answer
-`501` with the standard capability body; the dashboard hides the button rather
-than showing a failure.
+kept, so a build running on the host at that moment keeps its layers. Docker and
+Podman prune through their own APIs; containerd prunes the BuildKit cache with
+`buildctl` against the host `buildkitd` socket, which the agent container needs
+mounted (`/run/buildkit/buildkitd.sock`, path overridable with `BUILDKIT_SOCKET`)
+and the `buildctl` binary, which the agent image ships. A host where either is
+missing reports the `buildcache.prune` capability as unsupported with the reason
+naming what is absent, and answers `501` with the standard capability body; the
+dashboard disables the button rather than showing a failure.
 
 ---
 

@@ -2,21 +2,12 @@ package runtime
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/containerd/containerd/v2/core/snapshots"
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/api/types/volume"
 )
-
-// PruneBuildCache is not available on plain containerd: there is no buildkit
-// cache to prune unless the operator opted into the buildkit worker, and the
-// agent does not own that worker's storage either way. The capability is
-// reported as unsupported, so the UI hides the action instead of failing on it.
-func (c *ContainerdProvider) PruneBuildCache(ctx context.Context) (types.BuildCachePruneReport, error) {
-	return types.BuildCachePruneReport{}, fmt.Errorf("%w: build cache is a buildkit/docker concept; containerd has no cache store to prune", ErrNotSupported)
-}
 
 // defaultSnapshotter is the snapshotter containerd uses when none is named.
 const defaultSnapshotter = "overlayfs"
@@ -26,7 +17,11 @@ const defaultSnapshotter = "overlayfs"
 //     namespaces (what the unpacked layers occupy on disk);
 //   - Images: each image with its content size (manifest, config and layers,
 //     walked through the content store by containerd);
-//   - Containers and Volumes: the same inventories the list endpoints return.
+//   - Containers and Volumes: the same inventories the list endpoints return;
+//   - BuildCache: the BuildKit records, read through buildctl. Build cache is a
+//     buildkit concept and lives in the buildkit namespace, so it is gathered
+//     out of band; when buildctl or its socket is absent the field stays empty
+//     and the rest of the report is unaffected.
 func (c *ContainerdProvider) SystemDiskUsage(ctx context.Context) (types.DiskUsage, error) {
 	var df types.DiskUsage
 	watched, err := c.watchedNamespaces(ctx)
@@ -87,5 +82,7 @@ func (c *ContainerdProvider) SystemDiskUsage(ctx context.Context) (types.DiskUsa
 			State: ct.State,
 		})
 	}
+
+	df.BuildCache = c.buildCacheRecords(ctx)
 	return df, nil
 }

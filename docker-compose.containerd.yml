@@ -134,6 +134,9 @@ services:
     volumes:
       - /run/containerd/containerd.sock:/run/containerd/containerd.sock
       - /run/containerd/fifo:/run/containerd/fifo
+      # Build cache pruning and reporting talk to buildkitd over its own
+      # socket; without it the agent reports buildcache.prune as unsupported.
+      - /run/buildkit/buildkitd.sock:/run/buildkit/buildkitd.sock
       # Mounted whole, so logs/ and bin/ land inside them at the same paths a
       # systemd-installed agent would use.
       - /var/lib/conman-agent:/var/lib/conman-agent

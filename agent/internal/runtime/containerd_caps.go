@@ -85,6 +85,15 @@ func (c *ContainerdProvider) capabilities(ctx context.Context) map[string]protoc
 
 	caps[protocol.CapSystemDF] = yes("native")
 
+	// Build cache is a BuildKit concept: containerd itself has no cache store.
+	// The agent reaches it through buildctl against the buildkitd socket, so the
+	// capability follows the same host-dependency rule as trivy and nerdctl.
+	if _, _, err := buildkitAvailable(); err == nil {
+		caps[protocol.CapBuildCachePrune] = yes("buildctl")
+	} else {
+		caps[protocol.CapBuildCachePrune] = no(buildkitUnavailableReason())
+	}
+
 	if _, ok := nerdctlOnHost(); ok {
 		caps[protocol.CapComposeApply] = yes("nerdctl")
 		caps[protocol.CapComposeScale] = yes("nerdctl")
