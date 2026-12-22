@@ -2,6 +2,20 @@
 
 All notable changes to the Conman project are documented in this file.
 
+## [2.8.0] - 2026-12-22
+
+<!-- release-title: v2.8.0 - the brand reads as one mark, and the landing page scrolls -->
+
+### Added
+
+- **The wordmark is two-tone, in one place.** `CON` carries the ice token and `MAN` the copper one - the same pairing the cube mark already used - so the text and the icon finally read as one lockup instead of an icon with copper lettering parked next to it. The split lives in a single `BrandWordmark` component that the sidebar, the landing header and footer, and both login panels now share, so the brand cannot drift surface by surface again. The split glyphs are `aria-hidden` with an `sr-only` "Conman", so assistive tech still announces one word rather than "CONMAN" followed by the word.
+- **Compact history charts, three to a row.** The dashboard's twelve history panels ran two-up at `md`, which meant a lot of scrolling to see one host's story. They now run three-up on wide screens (two-up on tablets, one-up on phones), with a shorter plot, a tighter legend and denser axis ticks so a narrow card stays readable. Nothing clips at 1920, 1440, 1024, 768 or 390px.
+
+### Fixed
+
+- **The landing and login pages scroll again.** `<body>` carried a global `overflow-hidden`, which the console never needed - `DashboardLayout` is already its own `h-screen overflow-hidden` box with an inner scroller - but which silently killed the document-flow pages: both are taller than the viewport, and every pixel below the fold was unreachable by mouse wheel, keyboard or touch. The clip is gone; the console still scrolls in its own pane with no new document scrollbar.
+- **Token sheet and theme guide match the brand.** Both documented the wordmark as copper-only, which is how the single-colour version slipped back in. They now name both halves and the rule for where the lockup is defined.
+
 ## [2.7.0] - 2026-12-22
 
 <!-- release-title: v2.7.0 - the product finally looks like what it does -->
