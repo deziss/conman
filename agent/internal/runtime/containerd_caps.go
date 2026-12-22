@@ -128,6 +128,7 @@ var allCapabilityKeys = []string{
 	protocol.CapNetworkConnect, protocol.CapNetworkPrune,
 	protocol.CapVolumeList, protocol.CapVolumeCreate, protocol.CapVolumeRemove,
 	protocol.CapVolumeBrowse, protocol.CapVolumePrune,
-	protocol.CapSystemDF, protocol.CapComposeApply, protocol.CapComposeScale,
-	protocol.CapStackAdopt, protocol.CapSwarmServices, protocol.CapEvents,
+	protocol.CapSystemDF, protocol.CapBuildCachePrune, protocol.CapComposeApply,
+	protocol.CapComposeScale, protocol.CapStackAdopt, protocol.CapSwarmServices,
+	protocol.CapEvents,
 }

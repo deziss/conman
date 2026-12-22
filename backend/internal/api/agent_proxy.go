@@ -954,6 +954,13 @@ func (h *AgentHandler) ProxySystemPrune(w http.ResponseWriter, r *http.Request) 
 	h.proxyMutation(w, r, "POST", "/api/system/prune")
 }
 
+// ProxyPruneBuildCache clears unused build cache on the agent. It refreshes the
+// host afterwards because system df is what the dashboard shows the cache size
+// from, so a stale snapshot would still report the reclaimed bytes as used.
+func (h *AgentHandler) ProxyPruneBuildCache(w http.ResponseWriter, r *http.Request) {
+	h.proxyMutation(w, r, "POST", "/api/system/build-cache/prune")
+}
+
 func (h *AgentHandler) ProxyContainerTop(w http.ResponseWriter, r *http.Request) {
 	containerID := chi.URLParam(r, "containerId")
 	path := fmt.Sprintf("/api/containers/top?id=%s", url.QueryEscape(containerID))

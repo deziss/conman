@@ -384,6 +384,7 @@ const (
 	CapVolumeBrowse        = "volume.browse"
 	CapVolumePrune         = "volume.prune"
 	CapSystemDF            = "system.df"
+	CapBuildCachePrune     = "buildcache.prune"
 	CapComposeApply        = "compose.apply"
 	CapComposeScale        = "compose.scale"
 	CapStackAdopt          = "stack.adopt"

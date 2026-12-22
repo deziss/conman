@@ -2,12 +2,21 @@ package runtime
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/containerd/containerd/v2/core/snapshots"
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/api/types/volume"
 )
+
+// PruneBuildCache is not available on plain containerd: there is no buildkit
+// cache to prune unless the operator opted into the buildkit worker, and the
+// agent does not own that worker's storage either way. The capability is
+// reported as unsupported, so the UI hides the action instead of failing on it.
+func (c *ContainerdProvider) PruneBuildCache(ctx context.Context) (types.BuildCachePruneReport, error) {
+	return types.BuildCachePruneReport{}, fmt.Errorf("%w: build cache is a buildkit/docker concept; containerd has no cache store to prune", ErrNotSupported)
+}
 
 // defaultSnapshotter is the snapshotter containerd uses when none is named.
 const defaultSnapshotter = "overlayfs"

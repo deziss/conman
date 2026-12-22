@@ -407,6 +407,7 @@ func (a *Agent) scrapeHandler() http.Handler {
 	mux.HandleFunc("/api/images/prune", a.handlePruneImages)
 	mux.HandleFunc("/api/volumes/prune", a.handlePruneVolumes)
 	mux.HandleFunc("/api/networks/prune", a.handlePruneNetworks)
+	mux.HandleFunc("/api/system/build-cache/prune", a.handlePruneBuildCache)
 
 	// Prometheus-compatible operational metrics for the agent itself
 	mux.HandleFunc("/prom/metrics", a.handlePromMetrics)

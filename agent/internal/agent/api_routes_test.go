@@ -48,8 +48,9 @@ func (unsupportedRuntime) Capabilities(context.Context) map[string]protocol.Capa
 		protocol.CapNetworkCreate, protocol.CapNetworkRemove, protocol.CapNetworkConnect,
 		protocol.CapNetworkPrune, protocol.CapVolumeList, protocol.CapVolumeCreate,
 		protocol.CapVolumeRemove, protocol.CapVolumeBrowse, protocol.CapVolumePrune,
-		protocol.CapSystemDF, protocol.CapComposeApply, protocol.CapComposeScale,
-		protocol.CapStackAdopt, protocol.CapSwarmServices, protocol.CapEvents,
+		protocol.CapSystemDF, protocol.CapBuildCachePrune, protocol.CapComposeApply,
+		protocol.CapComposeScale, protocol.CapStackAdopt, protocol.CapSwarmServices,
+		protocol.CapEvents,
 	} {
 		out[k] = protocol.Capability{Supported: false, Reason: "fake: unsupported"}
 	}
@@ -178,6 +179,9 @@ func (unsupportedRuntime) PruneVolumes(context.Context) (types.VolumesPruneRepor
 func (unsupportedRuntime) SystemDiskUsage(context.Context) (types.DiskUsage, error) {
 	return types.DiskUsage{}, errUnsupported
 }
+func (unsupportedRuntime) PruneBuildCache(context.Context) (types.BuildCachePruneReport, error) {
+	return types.BuildCachePruneReport{}, errUnsupported
+}
 func (unsupportedRuntime) WatchEvents(context.Context) (<-chan protocol.ContainerEvent, <-chan error) {
 	ch := make(chan protocol.ContainerEvent)
 	errCh := make(chan error, 1)
@@ -261,6 +265,7 @@ var agentRoutes = []routeCase{
 	{name: "images prune", method: "POST", path: "/api/images/prune", wantNotSupported: true},
 	{name: "volumes prune", method: "POST", path: "/api/volumes/prune", wantNotSupported: true},
 	{name: "networks prune", method: "POST", path: "/api/networks/prune", wantNotSupported: true},
+	{name: "build cache prune", method: "POST", path: "/api/system/build-cache/prune", wantNotSupported: true},
 	{name: "start container", method: "POST", path: "/api/containers/start?id=c1", wantNotSupported: true},
 	{name: "stop container", method: "POST", path: "/api/containers/stop?id=c1", wantNotSupported: true},
 	{name: "restart container", method: "POST", path: "/api/containers/restart?id=c1", wantNotSupported: true},

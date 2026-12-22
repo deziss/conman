@@ -510,6 +510,17 @@ func (p *PodmanProvider) PruneVolumes(ctx context.Context) (types.VolumesPruneRe
 	return d.PruneVolumes(ctx)
 }
 
+// PruneBuildCache goes through the same Docker-compatible endpoint as the other
+// prunes. Older Podman builds do not serve it; the resulting error is passed
+// through rather than masked, so the operator sees what the host actually did.
+func (p *PodmanProvider) PruneBuildCache(ctx context.Context) (types.BuildCachePruneReport, error) {
+	d, err := p.api()
+	if err != nil {
+		return types.BuildCachePruneReport{}, err
+	}
+	return d.PruneBuildCache(ctx)
+}
+
 // --- Streaming and in-container access ---
 
 func (p *PodmanProvider) ContainerLogs(ctx context.Context, id string, opts LogsOptions) (LogStream, error) {

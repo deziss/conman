@@ -835,6 +835,20 @@ func (d *DockerProvider) SystemDiskUsage(ctx context.Context) (types.DiskUsage, 
 	return d.cli.DiskUsage(ctx, types.DiskUsageOptions{})
 }
 
+// PruneBuildCache clears unused build cache. All=true is deliberately not set:
+// the daemon then also removes in-use records, and a build running on this host
+// would lose its intermediate layers mid-flight.
+func (d *DockerProvider) PruneBuildCache(ctx context.Context) (types.BuildCachePruneReport, error) {
+	rep, err := d.cli.BuildCachePrune(ctx, types.BuildCachePruneOptions{})
+	if err != nil {
+		return types.BuildCachePruneReport{}, err
+	}
+	if rep == nil {
+		return types.BuildCachePruneReport{}, nil
+	}
+	return *rep, nil
+}
+
 func (d *DockerProvider) WatchEvents(ctx context.Context) (<-chan protocol.ContainerEvent, <-chan error) {
 	eventsCh := make(chan protocol.ContainerEvent, 100)
 	errsCh := make(chan error, 1)

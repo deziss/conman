@@ -2,6 +2,14 @@
 
 All notable changes to the Conman project are documented in this file.
 
+## [Unreleased]
+
+<!-- release-title: v2.9.0 - clear the build cache without pruning the host -->
+
+### Added
+
+- **Clear Build Cache on any host.** `system df` has always shown the build cache as a chunk of used disk with no way to reclaim it, so the only lever an operator had was System Prune, which also sweeps containers, images, networks and volumes. Dashboard now offers the narrow action on its own: `POST /agents/{id}/system/build-cache/prune` clears unused build cache on docker and podman hosts, reports the bytes and entries reclaimed, and refreshes the host so the numbers drop on screen. In-use cache records are kept, so a build running at that moment keeps its layers. Hosts with no cache store - plain containerd, which has no buildkit cache to prune - report the new `buildcache.prune` capability as unsupported and the button is disabled with the runtime's own reason, rather than failing when clicked.
+
 ## [2.8.0] - 2026-12-22
 
 <!-- release-title: v2.8.0 - the brand reads as one mark, and the landing page scrolls -->

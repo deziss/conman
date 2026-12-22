@@ -688,6 +688,9 @@ func (h *AgentHandler) RegisterRoutes(r chi.Router, requirePermission func(obj, 
 	r.Group(func(r chi.Router) {
 		r.Use(requirePermission("containers", "write"))
 		r.Post("/agents/{id}/system/prune", h.ProxySystemPrune)
+		// Build cache only. Same destructive-write gate as the full prune, even
+		// though it touches no images or volumes: it still deletes host state.
+		r.Post("/agents/{id}/system/build-cache/prune", h.ProxyPruneBuildCache)
 	})
 
 	// containerd bootstrap. Reading the verdict is harmless, so it sits on

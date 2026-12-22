@@ -272,6 +272,25 @@ Stack import and export are also proxied per agent — `POST
 They live with the rest of the stack documentation in
 [Import and export](#import-and-export).
 
+### POST /agents/{id}/system/build-cache/prune
+
+Clear unused build cache on a remote agent. Gated on `containers:write`, the same
+group as the system-wide prune, because it still deletes host state even though it
+touches no images, containers or volumes.
+
+Returns the agent's report:
+
+```json
+{ "caches_deleted": ["abc123", "def456"], "space_reclaimed": 2097152 }
+```
+
+`space_reclaimed` is bytes. Only *unused* cache is removed — in-use records are
+kept, so a build running on the host at that moment keeps its layers. Hosts whose
+runtime has no cache store (plain containerd, which has no buildkit cache to
+prune) report the `buildcache.prune` capability as unsupported and answer
+`501` with the standard capability body; the dashboard hides the button rather
+than showing a failure.
+
 ---
 
 ## Namespaces (Workloads)
@@ -592,7 +611,8 @@ Volume count, total size, growth and usage over the range. Licence feature `repo
 The `POST` operations that change an agent's Docker state are proxied to the agent
 and now refresh that agent's stored state before the response is returned. This
 covers container start, stop, restart, remove and update; image pull and remove;
-volume and network create and remove; the prune endpoints and system prune; and
+volume and network create and remove; the prune endpoints, system prune and build
+cache prune; and
 network connect and duplicate. Clients that list containers, images, volumes or
 networks right after one of these calls see the change immediately. No client
 change is needed.

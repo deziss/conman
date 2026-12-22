@@ -3,7 +3,8 @@ import { GlassCard } from '../components/ui/GlassCard';
 import {
     TrashIcon,
     CubeIcon,
-    PhotoIcon
+    PhotoIcon,
+    CircleStackIcon
 } from '@heroicons/react/24/outline';
 import api from '../services/api';
 import toast from 'react-hot-toast';
@@ -34,6 +35,9 @@ export const Dashboard = () => {
     const { currentHost } = useHost();
     // System prune touches containers, images, volumes and networks; all four must be supported.
     const pruneCap = getHostCapabilitiesAll(currentHost, ['container.remove', 'image.prune', 'volume.remove', 'network.remove']);
+    // Clearing build cache is its own capability: docker/podman support it, plain
+    // containerd does not, and the button should hide rather than error there.
+    const buildCacheCap = getHostCapabilitiesAll(currentHost, ['buildcache.prune']);
     // `loading` is deliberately a *first load* flag, not a per-request flag: the
     // poller below calls fetchData() on an interval, and re-arming a spinner
     // every tick would blank a dashboard an operator is actively reading. It
@@ -144,6 +148,8 @@ export const Dashboard = () => {
 
     const [confirmPrune, setConfirmPrune] = useState(false);
     const [isPruning, setIsPruning] = useState(false);
+    const [confirmBuildCache, setConfirmBuildCache] = useState(false);
+    const [isClearingCache, setIsClearingCache] = useState(false);
     const [historyKey, setHistoryKey] = useState(0);
     const { invalidateHost } = useCache();
 
@@ -169,6 +175,29 @@ export const Dashboard = () => {
         }
     };
 
+    const handleClearBuildCache = async () => {
+        if (!currentHost) return;
+        if (!buildCacheCap.supported) {
+            toast.error(buildCacheCap.reason ?? 'Clearing build cache is not supported by this host');
+            return;
+        }
+        setIsClearingCache(true);
+        try {
+            const { data } = await api.post(`/agents/${currentHost.id}/system/build-cache/prune`);
+            const mb = (data?.space_reclaimed || 0) / 1024 / 1024;
+            const count = Array.isArray(data?.caches_deleted) ? data.caches_deleted.length : 0;
+            toast.success(`Build cache cleared, reclaimed ${mb.toFixed(1)} MB (${count} entr${count === 1 ? 'y' : 'ies'})`);
+            invalidateHost(currentHost.id);
+            await fetchData();
+            setHistoryKey(k => k + 1);
+        } catch {
+            toast.error('Failed to clear build cache');
+        } finally {
+            setIsClearingCache(false);
+            setConfirmBuildCache(false);
+        }
+    };
+
 
     return (
         <div className="space-y-8 pb-20">
@@ -182,15 +211,28 @@ export const Dashboard = () => {
                         Managing {currentHost?.name || 'Host'}
                      </p>
                 </div>
-                <button
-                    onClick={() => setConfirmPrune(true)}
-                    disabled={!pruneCap.supported}
-                    title={pruneCap.supported ? undefined : pruneCap.reason}
-                    className="inline-flex h-8 items-center gap-2 text-xs font-medium px-3.5 rounded-lg border border-critical/30 dark:border-critical/20 text-critical hover:bg-critical/10 dark:hover:bg-critical/10 transition-colors"
-                >
-                    <TrashIcon className="w-4 h-4" />
-                    System Prune
-                </button>
+                <div className="flex items-center gap-3">
+                    {/* Build cache first: it is the narrower, safer action, and
+                        reads as the thing to try before the destructive prune. */}
+                    <button
+                        onClick={() => setConfirmBuildCache(true)}
+                        disabled={!buildCacheCap.supported}
+                        title={buildCacheCap.supported ? undefined : buildCacheCap.reason}
+                        className="inline-flex h-8 items-center gap-2 text-xs font-medium px-3.5 rounded-lg border border-border text-ink-muted hover:bg-elevated hover:text-ink transition-colors"
+                    >
+                        <CircleStackIcon className="w-4 h-4" />
+                        Clear Build Cache
+                    </button>
+                    <button
+                        onClick={() => setConfirmPrune(true)}
+                        disabled={!pruneCap.supported}
+                        title={pruneCap.supported ? undefined : pruneCap.reason}
+                        className="inline-flex h-8 items-center gap-2 text-xs font-medium px-3.5 rounded-lg border border-critical/30 dark:border-critical/20 text-critical hover:bg-critical/10 dark:hover:bg-critical/10 transition-colors"
+                    >
+                        <TrashIcon className="w-4 h-4" />
+                        System Prune
+                    </button>
+                </div>
             </div>
 
             {/* Hosts used to be rendered here as cards. They live on /hosts now,
@@ -379,6 +421,17 @@ export const Dashboard = () => {
                 isDestructive={true}
                 isLoading={isPruning}
                 loadingText="Pruning System..."
+            />
+            <ConfirmModal
+                isOpen={confirmBuildCache}
+                onClose={() => { if (!isClearingCache) setConfirmBuildCache(false); }}
+                onConfirm={handleClearBuildCache}
+                title="Clear Build Cache"
+                message="Remove unused build cache entries on this host. Images, containers and volumes are untouched; in-use cache is kept, so a build running right now is safe."
+                confirmText="Clear Cache"
+                isDestructive={false}
+                isLoading={isClearingCache}
+                loadingText="Clearing cache..."
             />
         </div>
     );

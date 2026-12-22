@@ -65,6 +65,7 @@ func dockerAPICapabilities(via string, cliOK bool) map[string]protocol.Capabilit
 		protocol.CapVolumeBrowse:        yes(via),
 		protocol.CapVolumePrune:         yes(via),
 		protocol.CapSystemDF:            yes(via),
+		protocol.CapBuildCachePrune:     yes(via),
 		protocol.CapComposeApply:        cliCap,
 		protocol.CapComposeScale:        cliCap,
 		protocol.CapStackAdopt:          yes(via),

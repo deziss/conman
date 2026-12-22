@@ -93,6 +93,10 @@ type ContainerRuntime interface {
 
 	// System
 	SystemDiskUsage(ctx context.Context) (types.DiskUsage, error)
+	// PruneBuildCache drops build cache entries the runtime considers unused.
+	// Distinct from the other prunes: it never touches images, containers or
+	// volumes, only cache records, so it is safe to offer on its own.
+	PruneBuildCache(ctx context.Context) (types.BuildCachePruneReport, error)
 	WatchEvents(ctx context.Context) (<-chan protocol.ContainerEvent, <-chan error)
 
 	// Close connection

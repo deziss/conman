@@ -1295,6 +1295,23 @@ func (a *Agent) handlePruneNetworks(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handlePruneBuildCache drops unused build cache records. Unlike system prune it
+// touches nothing an operator can lose work to - no images, containers or
+// volumes - so it is offered as its own action for hosts whose df shows a large
+// but otherwise unreclaimable cache.
+func (a *Agent) handlePruneBuildCache(w http.ResponseWriter, r *http.Request) {
+	report, err := a.runtime.PruneBuildCache(context.Background())
+	if err != nil {
+		a.writeRuntimeError(w, r, protocol.CapBuildCachePrune, err, http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{
+		"caches_deleted":  report.CachesDeleted,
+		"space_reclaimed": report.SpaceReclaimed,
+	})
+}
+
 // handleSystemPrune removes all unused containers, images, networks, and volumes
 func (a *Agent) handleSystemPrune(w http.ResponseWriter, r *http.Request) {
 	ctx := context.Background()
