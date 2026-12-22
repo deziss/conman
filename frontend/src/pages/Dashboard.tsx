@@ -105,7 +105,9 @@ export const Dashboard = () => {
     const largestImages = [...images].sort((a, b) => b.size - a.size).slice(0, 5);
 
     const formatSize = (bytes: number) => {
-        if (!bytes && bytes !== 0) return '0 B';
+        if (!Number.isFinite(bytes)) return '0 B';
+        // Math.log(0) is -Infinity, which used to fall through and produce "NaN".
+        if (bytes === 0) return '0 B';
         const k = 1024;
         const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
         const i = Math.floor(Math.log(bytes) / Math.log(k));
