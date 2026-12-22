@@ -35,7 +35,9 @@ export const Analytics = () => {
         </Link>
       </div>
 
-      <HistoryPanel agentId={currentHost?.id} />
+      {/* The page heading already describes this content, so the panel drops its
+          own "History" title and keeps only the time-range controls. */}
+      <HistoryPanel agentId={currentHost?.id} showTitle={false} />
     </div>
   );
 };

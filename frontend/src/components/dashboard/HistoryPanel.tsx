@@ -18,6 +18,12 @@ interface HistoryPanelProps {
   agentId: string | undefined;
   /** Bump to force a refetch, e.g. after a prune changes the inventory. */
   refreshKey?: number;
+  /**
+   * Set false when the embedding page already titles this section. Without it,
+   * a page like /analytics ends up with two headings and two descriptions for
+   * the same content, and the second one wins the accessible name.
+   */
+  showTitle?: boolean;
 }
 
 const CONTAINER_SERIES: SeriesDef[] = [
@@ -55,7 +61,7 @@ const isEmptyHistory = (h: HistoryResponse): boolean =>
  * networks, disk and host telemetry over the selected window. GPU charts only
  * appear when the host reports a GPU.
  */
-export const HistoryPanel = ({ agentId, refreshKey = 0 }: HistoryPanelProps) => {
+export const HistoryPanel = ({ agentId, refreshKey = 0, showTitle = true }: HistoryPanelProps) => {
   const { range, query, setPreset, setCustom } = useTimeRange();
   const queryKey = JSON.stringify(query);
   const [data, setData] = useState<HistoryResponse | null>(null);
@@ -90,11 +96,13 @@ export const HistoryPanel = ({ agentId, refreshKey = 0 }: HistoryPanelProps) => 
     <section aria-labelledby="history-heading" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 id="history-heading" className="text-xl font-bold text-ink">History</h2>
-          <p className="text-sm text-ink-muted">
-            Containers, images, volumes, disk and host load over time
-            {data?.source ? ` (${data.source === 'raw' ? 'raw samples' : `${data.source} rollups`})` : ''}
-          </p>
+          <h2 id="history-heading" className={showTitle ? 'text-xl font-bold text-ink' : 'sr-only'}>History</h2>
+          {showTitle && (
+            <p className="text-sm text-ink-muted">
+              Containers, images, volumes, disk and host load over time
+              {data?.source ? ` (${data.source === 'raw' ? 'raw samples' : `${data.source} rollups`})` : ''}
+            </p>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <TimeRangePicker

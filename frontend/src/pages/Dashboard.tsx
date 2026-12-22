@@ -17,6 +17,7 @@ import { actionArrow, inlineAction } from '../lib/ui';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { SkeletonRow } from '../components/ui/Skeleton';
 import { useCache } from '../contexts/CacheContext';
+import { TrendStrip } from '../components/dashboard/TrendStrip';
 import type { DiskUsageReport } from '../types/host';
 
 const SectionHeader = ({ title, subTitle, actions }: any) => (
@@ -169,6 +170,9 @@ export const Dashboard = () => {
     const [isPruning, setIsPruning] = useState(false);
     const [confirmBuildCache, setConfirmBuildCache] = useState(false);
     const [isClearingCache, setIsClearingCache] = useState(false);
+    // Bumped after a prune so the trend charts drop the bucket that still shows
+    // the bytes we just reclaimed.
+    const [trendKey, setTrendKey] = useState(0);
     const { invalidateHost } = useCache();
 
     const handleSystemPrune = async () => {
@@ -206,6 +210,7 @@ export const Dashboard = () => {
             toast.success(`Build cache cleared, reclaimed ${mb.toFixed(1)} MB (${count} entr${count === 1 ? 'y' : 'ies'})`);
             invalidateHost(currentHost.id);
             await fetchData();
+            setTrendKey(k => k + 1);
         } catch {
             toast.error('Failed to clear build cache');
         } finally {
@@ -314,6 +319,27 @@ export const Dashboard = () => {
                     </div>
                 </GlassCard>
             )}
+
+            {/* Trends under the live numbers. Same 24h window as the KPI strip, so
+                a spike here explains the value above it. */}
+            <div className="space-y-3">
+                <div className="flex items-baseline justify-between gap-4">
+                    <div>
+                        <h2 className="text-lg font-bold text-ink">Last 24 hours</h2>
+                        <p className="text-xs text-ink-muted">
+                            How the live numbers above moved, and what the build cache has been holding
+                        </p>
+                    </div>
+                    <Link
+                        to="/analytics"
+                        className={clsx(inlineAction({ tone: 'copper' }), 'group inline-flex flex-none items-center gap-1.5 text-xs font-medium')}
+                    >
+                        Full analytics
+                        <span aria-hidden className={actionArrow}>&rarr;</span>
+                    </Link>
+                </div>
+                <TrendStrip agentId={currentHost?.id} refreshKey={trendKey} />
+            </div>
 
             {/* Resources Grid */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
