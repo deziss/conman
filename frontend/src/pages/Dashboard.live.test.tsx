@@ -83,7 +83,7 @@ describe('Dashboard live status', () => {
       </MemoryRouter>,
     );
     await waitFor(() => expect(get).toHaveBeenCalledWith('/agents/host-1'));
-    for (const label of ['Build Cache', 'Image Size', 'Volume Size', 'Snapshots']) {
+    for (const label of ['Build Cache', 'Image Size', 'Volume Size', 'Container RW']) {
       expect(screen.queryByText(label)).not.toBeInTheDocument();
     }
   });
@@ -117,7 +117,7 @@ describe('Dashboard live status', () => {
     expect(screen.getByText('Image Size')).toBeInTheDocument();
     expect(screen.getByText('3 GB')).toBeInTheDocument();
     expect(screen.getByText('Volume Size')).toBeInTheDocument();
-    expect(screen.getByText('Snapshots')).toBeInTheDocument();
+    expect(screen.getByText('Container RW')).toBeInTheDocument();
     expect(screen.getByText('Host Disk')).toBeInTheDocument();
     expect(screen.getByText('40 GB')).toBeInTheDocument();
   });

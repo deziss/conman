@@ -454,17 +454,17 @@ export const Volumes = () => {
             <table className="w-full text-left text-sm text-ink-muted">
                 <thead className="bg-black/5 dark:bg-surface/5 text-ink uppercase font-medium">
                     <tr>
-                        <th className="px-6 py-4 cursor-pointer group hover:bg-black/5 dark:hover:bg-surface/5 transition-colors" onClick={() => handleSort('name')}>
+                        <th className="px-6 py-4 cursor-pointer group hover:bg-row-hover transition-colors" onClick={() => handleSort('name')}>
                             <div className="flex items-center">Name <SortIcon field="name" /></div>
                         </th>
-                        <th className="px-6 py-4 cursor-pointer group hover:bg-black/5 dark:hover:bg-surface/5 transition-colors" onClick={() => handleSort('driver')}>
+                        <th className="px-6 py-4 cursor-pointer group hover:bg-row-hover transition-colors" onClick={() => handleSort('driver')}>
                              <div className="flex items-center">Driver <SortIcon field="driver" /></div>
                         </th>
-                         <th className="px-6 py-4 cursor-pointer group hover:bg-black/5 dark:hover:bg-surface/5 transition-colors" onClick={() => handleSort('mountpoint')}>
+                         <th className="px-6 py-4 cursor-pointer group hover:bg-row-hover transition-colors" onClick={() => handleSort('mountpoint')}>
                              <div className="flex items-center">Mountpoint <SortIcon field="mountpoint" /></div>
                         </th>
                         {showSizes && (
-                         <th className="px-6 py-4 cursor-pointer group hover:bg-black/5 dark:hover:bg-surface/5 transition-colors" onClick={() => handleSort('size')}>
+                         <th className="px-6 py-4 cursor-pointer group hover:bg-row-hover transition-colors" onClick={() => handleSort('size')}>
                              {/* One df call fills this entire column, so the spinner belongs
                                  on the header rather than on all ~24 visible rows. */}
                              <div className="flex items-center gap-1.5">
@@ -481,7 +481,7 @@ export const Volumes = () => {
                          <th className="px-6 py-4 hidden md:table-cell">
                              <div className="flex items-center">Used By</div>
                         </th>
-                         <th className="px-6 py-4 hidden md:table-cell cursor-pointer group hover:bg-black/5 dark:hover:bg-surface/5 transition-colors" onClick={() => handleSort('created_at')}>
+                         <th className="px-6 py-4 hidden md:table-cell cursor-pointer group hover:bg-row-hover transition-colors" onClick={() => handleSort('created_at')}>
                              <div className="flex items-center">Created <SortIcon field="created_at" /></div>
                         </th>
                         <th className="px-6 py-4 text-right">Actions</th>
@@ -496,7 +496,7 @@ export const Volumes = () => {
                         paginatedVolumes.map((vol) => {
                             const isDeleting = !!deletingVolumeIds[vol.name];
                             return (
-                            <tr key={vol.name} className={clsx("hover:bg-black/5 dark:hover:bg-surface/5 transition-colors group relative", isDeleting && "opacity-50 bg-critical/5")}>
+                            <tr key={vol.name} className={clsx("hover:bg-row-hover transition-colors group relative", isDeleting && "opacity-50 bg-critical/5")}>
                                 <td className="px-6 py-4 font-medium text-ink">
                                     <div className="flex items-center space-x-3">
                                         <ArchiveBoxIcon className="w-5 h-5 text-warning/50" />

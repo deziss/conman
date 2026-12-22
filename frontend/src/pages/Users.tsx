@@ -99,7 +99,7 @@ export const Users = () => {
                              {loading ? (
                                 <tr><td colSpan={5} className="p-8 text-center text-ink-muted">Loading...</td></tr>
                              ) : users.map((user) => (
-                                <tr key={user.ID} className="hover:bg-elevated/50 dark:hover:bg-surface/5 transition-colors group">
+                                <tr key={user.ID} className="hover:bg-row-hover transition-colors group">
                                     <td className="p-4 font-medium text-ink flex items-center gap-3">
                                         <div className="w-8 h-8 rounded-full bg-elevated flex items-center justify-center text-xs font-bold">
                                             {user.FullName ? user.FullName.substring(0, 2).toUpperCase() : 'U'}

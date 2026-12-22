@@ -372,19 +372,19 @@ export const Networks = () => {
             <table className="w-full text-left text-sm text-ink-muted">
                 <thead className="bg-black/5 dark:bg-surface/5 text-ink uppercase font-medium">
                     <tr>
-                        <th className="px-6 py-4 cursor-pointer group hover:bg-black/5 dark:hover:bg-surface/5 transition-colors" onClick={() => handleSort('name')}>
+                        <th className="px-6 py-4 cursor-pointer group hover:bg-row-hover transition-colors" onClick={() => handleSort('name')}>
                             <div className="flex items-center">Name <SortIcon field="name" /></div>
                         </th>
-                        <th className="px-6 py-4 cursor-pointer group hover:bg-black/5 dark:hover:bg-surface/5 transition-colors" onClick={() => handleSort('id')}>
+                        <th className="px-6 py-4 cursor-pointer group hover:bg-row-hover transition-colors" onClick={() => handleSort('id')}>
                              <div className="flex items-center">ID <SortIcon field="id" /></div>
                         </th>
-                        <th className="px-6 py-4 cursor-pointer group hover:bg-black/5 dark:hover:bg-surface/5 transition-colors" onClick={() => handleSort('driver')}>
+                        <th className="px-6 py-4 cursor-pointer group hover:bg-row-hover transition-colors" onClick={() => handleSort('driver')}>
                              <div className="flex items-center">Driver <SortIcon field="driver" /></div>
                         </th>
-                         <th className="px-6 py-4 cursor-pointer group hover:bg-black/5 dark:hover:bg-surface/5 transition-colors" onClick={() => handleSort('scope')}>
+                         <th className="px-6 py-4 cursor-pointer group hover:bg-row-hover transition-colors" onClick={() => handleSort('scope')}>
                              <div className="flex items-center">Scope <SortIcon field="scope" /></div>
                         </th>
-                         <th className="px-6 py-4 hidden md:table-cell cursor-pointer group hover:bg-black/5 dark:hover:bg-surface/5 transition-colors" onClick={() => handleSort('created')}>
+                         <th className="px-6 py-4 hidden md:table-cell cursor-pointer group hover:bg-row-hover transition-colors" onClick={() => handleSort('created')}>
                              <div className="flex items-center">Created <SortIcon field="created" /></div>
                         </th>
                         <th className="px-6 py-4 text-center">Connections</th>
@@ -403,7 +403,7 @@ export const Networks = () => {
                             <tr
                                 key={net.id}
                                 onClick={() => setDetailNetwork(net)}
-                                className={clsx("hover:bg-black/5 dark:hover:bg-surface/5 transition-colors group cursor-pointer", isPredefined && "bg-ice/[0.01]")}
+                                className={clsx("hover:bg-row-hover transition-colors group cursor-pointer", isPredefined && "bg-ice/[0.01]")}
                                 title="Show connections, traffic history and topology"
                             >
                                 <td className="px-6 py-4 font-medium text-ink">

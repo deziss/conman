@@ -217,7 +217,7 @@ export const NetworkDetailsPage = () => {
                             </thead>
                             <tbody className="divide-y divide-border dark:divide-white/5">
                                 {containers.map((c: any) => (
-                                    <tr key={c.Name} className="hover:bg-elevated dark:hover:bg-surface/5 transition-colors">
+                                    <tr key={c.Name} className="hover:bg-row-hover transition-colors">
                                         <td className="px-6 py-4 font-medium text-info">{c.Name}</td>
                                         <td className="px-6 py-4 font-mono">{c.IPv4Address || '-'}</td>
                                         <td className="px-6 py-4 font-mono">{c.IPv6Address || '-'}</td>

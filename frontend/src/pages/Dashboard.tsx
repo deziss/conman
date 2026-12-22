@@ -179,8 +179,8 @@ export const Dashboard = () => {
     }
     // The rest of the runtime's byte-level footprint, same source and same
     // caveat as the build cache: these are `system df` numbers, not filesystem
-    // numbers, so images and snapshots share bytes and the sum is not the disk
-    // usage. That is why the host's own disk reading is shown alongside them.
+    // numbers, so images and container layers share bytes and the sum is not
+    // the disk usage. That is why the host's own disk reading is shown here.
     (['images_size', 'volumes_size', 'containers_size'] as const).forEach((field) => {
         const bytes = diskUsage?.[field];
         if (typeof bytes !== 'number' || bytes < 0) return;
@@ -188,7 +188,10 @@ export const Dashboard = () => {
         // already has sections with those names, and the suffix says what the
         // number is. The count travels as the unit, because 5 volumes at 450 MB
         // and 5 at 450 GB are different problems.
-        const label = field === 'images_size' ? 'Image Size' : field === 'volumes_size' ? 'Volume Size' : 'Snapshots';
+        // "Container RW", not "Snapshots": containerd has no snapshot-bucket
+        // size in `system df`, and the field is the sum of container writable
+        // layers, which is what grows as a container writes to its filesystem.
+        const label = field === 'images_size' ? 'Image Size' : field === 'volumes_size' ? 'Volume Size' : 'Container RW';
         const count = field === 'images_size' ? images.length : field === 'volumes_size' ? volumes.length : null;
         kpis.push({
             label,
@@ -405,7 +408,7 @@ export const Dashboard = () => {
                             </thead>
                             <tbody className="divide-y divide-border dark:divide-white/5">
                                 {recentContainers.map(c => (
-                                    <tr key={c.id} className="hover:bg-elevated dark:hover:bg-surface/5 transition-colors cursor-pointer" onClick={() => navigate(`/containers/${c.id}`)}>
+                                    <tr key={c.id} className="hover:bg-row-hover transition-colors cursor-pointer" onClick={() => navigate(`/containers/${c.id}`)}>
                                         <td className="px-6 py-4 font-medium text-ink flex items-center space-x-3">
                                             <CubeIcon className="w-4 h-4 text-ink-muted" />
                                             <span className="truncate max-w-[120px]" title={c.name}>{c.name?.replace('/', '') || 'Unnamed'}</span>
@@ -413,10 +416,10 @@ export const Dashboard = () => {
                                         <td className="px-6 py-4 font-mono text-xs text-ink-muted truncate max-w-[150px]" title={c.image}>
                                             {c.image?.split(':')[0] || '<none>'}
                                         </td>
-                                        <td className="px-6 py-4 text-right font-mono text-xs">
+                                        <td className="px-6 py-4 text-right font-mono text-xs whitespace-nowrap">
                                             {formatCpu(metrics[c.id]?.cpu_percent)}
                                         </td>
-                                        <td className="px-6 py-4 text-right font-mono text-xs">
+                                        <td className="px-6 py-4 text-right font-mono text-xs whitespace-nowrap">
                                             {/* memory_percent is meaningless for a container with no
                                                 cgroup limit (the runtime reports ~0), so the raw
                                                 usage is what actually means something here. */}
@@ -473,7 +476,7 @@ export const Dashboard = () => {
                             </thead>
                             <tbody className="divide-y divide-border dark:divide-white/5">
                                  {largestImages.map(img => (
-                                    <tr key={img.id} className="hover:bg-elevated dark:hover:bg-surface/5 transition-colors cursor-pointer" onClick={() => navigate(`/images/${img.id}`)}>
+                                    <tr key={img.id} className="hover:bg-row-hover transition-colors cursor-pointer" onClick={() => navigate(`/images/${img.id}`)}>
                                         <td className="px-6 py-4 font-medium text-ink flex items-center space-x-3">
                                             <PhotoIcon className="w-4 h-4 text-ink-muted" />
                                             <span className="truncate max-w-[140px]" title={img.repo}>{img.repo || (img.repo_tags && img.repo_tags[0]?.split(':')[0]) || (img.RepoTags && img.RepoTags[0]?.split(':')[0]) || '<none>'}</span>
@@ -540,7 +543,7 @@ export const Dashboard = () => {
                                     // volume; that is not the same as an empty volume.
                                     const size = typeof v?.usage_data?.size === 'number' && v.usage_data.size >= 0 ? v.usage_data.size : null;
                                     return (
-                                        <tr key={v.name} className="hover:bg-elevated dark:hover:bg-surface/5 transition-colors cursor-pointer" onClick={() => navigate('/volumes')}>
+                                        <tr key={v.name} className="hover:bg-row-hover transition-colors cursor-pointer" onClick={() => navigate('/volumes')}>
                                             <td className="px-6 py-4 font-medium text-ink">
                                                 <span className="truncate max-w-[160px] block" title={v.name}>{v.name}</span>
                                             </td>
@@ -590,7 +593,7 @@ export const Dashboard = () => {
                                 {networks.slice(0, 5).map((n) => {
                                     const attached = n.containers ?? 0;
                                     return (
-                                    <tr key={n.id || n.name} className="hover:bg-elevated dark:hover:bg-surface/5 transition-colors cursor-pointer" onClick={() => navigate('/networks')}>
+                                    <tr key={n.id || n.name} className="hover:bg-row-hover transition-colors cursor-pointer" onClick={() => navigate('/networks')}>
                                         <td className="px-6 py-4 font-medium text-ink">{n.name}</td>
                                         <td className="px-6 py-4 font-mono text-xs">{n.driver || 'bridge'}</td>
                                         <td className="px-6 py-4 font-mono text-xs">{n?.ipam?.config?.[0]?.subnet || '—'}</td>

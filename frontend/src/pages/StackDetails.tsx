@@ -260,7 +260,7 @@ export const StackDetails = () => {
                         </thead>
                         <tbody className="divide-y divide-border dark:divide-white/5">
                             {stack.containers?.map((c) => (
-                                <tr key={c.Name} className="hover:bg-elevated dark:hover:bg-surface/5 transition-colors">
+                                <tr key={c.Name} className="hover:bg-row-hover transition-colors">
                                     <td className="px-6 py-3 font-medium text-ink">{c.Service}</td>
                                     <td className="px-6 py-3 text-ink-muted font-mono text-xs">{c.Name}</td>
                                     <td className="px-6 py-3">

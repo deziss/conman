@@ -55,7 +55,7 @@ export const HostSettings = () => {
                         </thead>
                         <tbody className="bg-surface/50 dark:bg-transparent divide-y divide-border">
                             {hosts.map((host) => (
-                                <tr key={host.id} className="hover:bg-elevated dark:hover:bg-surface/5 transition-colors">
+                                <tr key={host.id} className="hover:bg-row-hover transition-colors">
                                     <td className="px-6 py-4 whitespace-nowrap">
                                         <div className="flex items-center">
                                             <span className={`inline-flex h-2.5 w-2.5 rounded-full mr-2 ${host.status === 'healthy' ? 'bg-healthy' : 'bg-critical'}`}></span>
