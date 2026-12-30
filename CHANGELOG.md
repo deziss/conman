@@ -2,6 +2,12 @@
 
 All notable changes to the Conman project are documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- **MCP over HTTP, opt-in.** `POST /mcp` serves Model Context Protocol tools (Streamable HTTP, stateless) to agent hosts. It accepts a user API key as `Authorization: Bearer` or `X-API-Key`, and off by default (`MCP_ENABLED`). Tool calls run through the application's own routes, so permission, licence and per-user checks apply unchanged. Eleven tools cover hosts, containers, logs, images, stacks and alerts; environment values are masked. Start, stop and restart are offered only with `MCP_ALLOW_WRITES`. nginx and Kong route `/mcp` to the backend.
+
 ## [2.9.0] - 2026-12-23
 
 <!-- release-title: v2.9.0 - the cache is visible, and the dashboard answers where the disk went -->

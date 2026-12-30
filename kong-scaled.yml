@@ -8,6 +8,10 @@ services:
         paths:
           - /api
         strip_path: false
+      - name: conman-mcp
+        paths:
+          - /mcp
+        strip_path: false
       - name: conman-metrics
         paths:
           - /metrics
