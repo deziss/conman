@@ -51,6 +51,11 @@ type Config struct {
 	MetricsRetentionRaw string `mapstructure:"METRICS_RETENTION_RAW"`
 	MetricsRetention5m  string `mapstructure:"METRICS_RETENTION_5M"`
 	MetricsRetention1h  string `mapstructure:"METRICS_RETENTION_1H"`
+	// MCP over HTTP (POST /mcp, see internal/mcp). Off by default: without
+	// MCPEnabled the route is not registered at all. MCPAllowWrites adds the
+	// start/stop/restart tools; without it they are not listed.
+	MCPEnabled     bool `mapstructure:"MCP_ENABLED"`
+	MCPAllowWrites bool `mapstructure:"MCP_ALLOW_WRITES"`
 }
 
 var AppConfig *Config
@@ -103,6 +108,10 @@ func LoadConfig() {
 	viper.SetDefault("METRICS_RETENTION_RAW", "7d")
 	viper.SetDefault("METRICS_RETENTION_5M", "90d")
 	viper.SetDefault("METRICS_RETENTION_1H", "400d")
+	// MCP is opt-in: an operator must switch the endpoint on, and writes need a
+	// second, explicit switch. Both default to false.
+	viper.SetDefault("MCP_ENABLED", false)
+	viper.SetDefault("MCP_ALLOW_WRITES", false)
 	// Offline scanning: when true, Trivy reads only the vulnerability database
 	// already in its cache volume and never tries to download one. On a host
 	// with no egress the default (false) makes every scan burn the full timeout
