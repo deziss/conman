@@ -2,7 +2,9 @@
 
 All notable changes to the Conman project are documented in this file.
 
-## [Unreleased]
+## [2.10.0] - 2026-12-30
+
+<!-- release-title: v2.10.0 - agents can read your fleet over MCP -->
 
 ### Added
 
