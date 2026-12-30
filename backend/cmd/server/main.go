@@ -685,6 +685,13 @@ func main() {
 	// Auto-detect local host
 	go service.DetectAndRegisterLocalAgent(db, agentHandler)
 
+	// MCP over HTTP is opt-in (MCP_ENABLED). Without it /mcp is not routed.
+	if config.AppConfig.MCPEnabled {
+		if err := mountMCP(r, db); err != nil {
+			log.Fatal(err)
+		}
+	}
+
 	// Start Server with timeouts
 	srv := newHTTPServer(config.AppConfig.Port, r)
 
