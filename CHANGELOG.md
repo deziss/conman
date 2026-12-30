@@ -6,7 +6,11 @@ All notable changes to the Conman project are documented in this file.
 
 ### Added
 
-- **MCP over HTTP, opt-in.** `POST /mcp` serves Model Context Protocol tools (Streamable HTTP, stateless) to agent hosts. It accepts a user API key as `Authorization: Bearer` or `X-API-Key`, and off by default (`MCP_ENABLED`). Tool calls run through the application's own routes, so permission, licence and per-user checks apply unchanged. Eleven tools cover hosts, containers, logs, images, stacks and alerts; environment values are masked. Start, stop and restart are offered only with `MCP_ALLOW_WRITES`. nginx and Kong route `/mcp` to the backend.
+- **MCP over HTTP, opt-in.** `POST /mcp` serves Model Context Protocol tools (Streamable HTTP, stateless) to agent hosts. It accepts a user API key as `Authorization: Bearer` or `X-API-Key`, and is off by default (`MCP_ENABLED`). Tool calls run through the application's own routes, so permission, licence and per-user checks apply unchanged. Eleven tools cover hosts, containers, logs, images, stacks and alerts; environment values, credentials in addresses and values of secret-looking options are masked. Start, stop and restart are offered only with `MCP_ALLOW_WRITES`. nginx and Kong route `/mcp` to the backend.
+
+### Changed
+
+- The backend builds with Go 1.25 (was 1.24): the MCP library's versions for 1.24 have known vulnerabilities. The agent stays on 1.24.
 
 ## [2.9.0] - 2026-12-23
 

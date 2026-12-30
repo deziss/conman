@@ -89,7 +89,10 @@ func (h *Handler) sdkHandler(key string) http.Handler {
 	c := &caller{h: h, key: key}
 	c.register(srv)
 	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv },
-		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true,
+			// A reverse proxy on the same machine reaches us on loopback with the site's own
+			// Host, which the SDK would refuse. The key and originAllowed cover DNS rebinding.
+			DisableLocalhostProtection: true})
 }
 
 // checkKey accepts an active user API key. It never accepts the master key or

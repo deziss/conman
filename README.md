@@ -439,12 +439,15 @@ Conman can answer the [Model Context Protocol](https://modelcontextprotocol.io) 
 agent host can read your fleet with an API key. It is off by default.
 
 - **What it offers.** Eleven tools: `list_hosts`, `get_host` (with system stats), `list_containers` (with
-  current CPU and memory), `inspect_container` (environment values masked), `get_container_logs` (last lines,
+  current CPU and memory), `inspect_container` (environment values, credentials in
+  addresses and values of options such as `--password` masked; a secret written another way, like `mysql -pSECRET`,
+  stays visible), `get_container_logs` (last lines,
   marked as untrusted text), `list_images`, `list_stacks`, `list_alerts`. Three more change state and appear only
   when writes are switched on: `start_container`, `stop_container`, `restart_container`. There is no exec, no
   remove and no deploy.
 - **How it checks access.** A tool call is sent through the same router with the caller's key, so the same
-  permission, licence and per-user checks as the REST route apply. A user's role decides what a key can do.
+  permission, licence and per-user checks as the REST route apply. A user's role decides what a key can do. Without
+  the Enterprise roles every key is an admin's: with writes on, any key may then stop containers.
 - **Switch it on.** Set `MCP_ENABLED=true` on the backend. Set `MCP_ALLOW_WRITES=true` too only if agents may
   start, stop or restart containers. Without `MCP_ENABLED` there is no `/mcp` route at all.
 - **Credentials.** Send a user API key as `Authorization: Bearer <key>` (or `X-API-Key: <key>`). The master key,
